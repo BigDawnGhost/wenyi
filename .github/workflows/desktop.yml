@@ -43,8 +43,8 @@ permissions:
   contents: read
 
 jobs:
-  # A pull request needs feedback on Linux plus a Windows smoke check; only a
-  # release or a manual dispatch pays for every platform and the packaging run.
+  # Pull requests build the Windows installer only when it can change.
+  # Releases and manual dispatches package every platform.
   plan:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -72,10 +72,10 @@ jobs:
           fi
       # Full history so the path filter can diff a push; a pull request reads it
       # through the API, but the shallow clone costs little here.
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0
-      - uses: dorny/paths-filter@v4
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4
         id: filter
         with:
           filters: |
@@ -88,6 +88,11 @@ jobs:
               - "package.json"
               - "pnpm-lock.yaml"
               - ".github/workflows/desktop.yml"
+            windows_installer:
+              - "apps/desktop/installer.*"
+              - "apps/desktop/tauri.windows.conf.json"
+              - "scripts/dev/desktop_installer_smoke.py"
+              - ".github/workflows/desktop.yml"
       - id: set
         # The value must be a single line: a multi-line $GITHUB_OUTPUT entry is
         # rejected by the runner as an invalid output format.
@@ -95,10 +100,12 @@ jobs:
           # A business-code pull request does not need the Tauri release build;
           # it still runs cargo test, the menu test and the desktop suite.
           DESKTOP_CHANGED: ${{ steps.filter.outputs.desktop }}
+          WINDOWS_INSTALLER_CHANGED: ${{ steps.filter.outputs.windows_installer }}
         run: |
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             if [ "$DESKTOP_CHANGED" = "true" ]; then tier=full; else tier=test; fi
-            matrix="[{\"os\":\"ubuntu-22.04\",\"platform\":\"linux-x64\",\"tier\":\"${tier}\",\"bundles\":\"appimage,deb,rpm\"},{\"os\":\"windows-latest\",\"platform\":\"windows-x64\",\"tier\":\"smoke\",\"bundles\":\"nsis\"}]"
+            if [ "$WINDOWS_INSTALLER_CHANGED" = "true" ]; then windows_tier=full; else windows_tier=smoke; fi
+            matrix="[{\"os\":\"ubuntu-22.04\",\"platform\":\"linux-x64\",\"tier\":\"${tier}\",\"bundles\":\"appimage,deb,rpm\"},{\"os\":\"windows-latest\",\"platform\":\"windows-x64\",\"tier\":\"${windows_tier}\",\"bundles\":\"nsis\"}]"
           else
             matrix='[{"os":"ubuntu-22.04","platform":"linux-x64","tier":"full","bundles":"appimage,deb,rpm"},{"os":"windows-latest","platform":"windows-x64","tier":"full","bundles":"nsis"},{"os":"macos-15","platform":"macos-arm64","tier":"full","bundles":"dmg","signed_bundles":"dmg,app"},{"os":"macos-15-intel","platform":"macos-x64","tier":"full","bundles":"dmg","signed_bundles":"dmg,app"}]'
           fi
@@ -119,13 +126,13 @@ jobs:
       matrix:
         os: [ubuntu-22.04, windows-latest]
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0
       # The desktop build script shells out to uv during compilation to
       # resolve the Git version, so a runner without uv fails before cargo
       # writes a single object file. Same step as the packaging job.
-      - uses: astral-sh/setup-uv@v9.0.0
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
           python-version: "3.12"
           enable-cache: true
@@ -134,18 +141,16 @@ jobs:
       # must exist before cargo runs -- the packaging job builds it for the same
       # reason. pnpm/action-setup comes first because setup-node resolves the
       # pnpm binary when caching is enabled.
-      - uses: pnpm/action-setup@v5
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
-          version: 9
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
+          node-version-file: package.json
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Build the frontend the Tauri context embeds
         run: pnpm -C apps/desktop/frontend build
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: apps/desktop -> target
           # The cache has to be readable from the packaging job, so both jobs
@@ -176,11 +181,11 @@ jobs:
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0
           ref: ${{ inputs.tag || github.event.release.tag_name || github.ref }}
-      - uses: astral-sh/setup-uv@v9.0.0
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
           python-version: "3.12"
           enable-cache: true
@@ -215,26 +220,36 @@ jobs:
           else
             echo "signed=true" >> "$GITHUB_OUTPUT"
           fi
+      # Manual rebuilds check out the original tag, which may predate the pins.
+      - name: Resolve frontend toolchain for the checked-out ref
+        id: frontend-toolchain
+        shell: bash
+        run: |
+          node --input-type=commonjs <<'JS' >> "$GITHUB_OUTPUT"
+          const { engines, packageManager } = require("./package.json");
+          console.log(`node=${engines?.node ?? "22"}`);
+          console.log(`legacy-pnpm=${packageManager ? "" : "9.15.9"}`);
+          JS
       # pnpm/action-setup must run first: setup-node resolves the pnpm binary
       # when caching is enabled, so the reverse order fails on a clean runner.
-      - uses: pnpm/action-setup@v5
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
         with:
-          version: "9"
-      - uses: actions/setup-node@v5
+          version: ${{ steps.frontend-toolchain.outputs.legacy-pnpm }}
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
-          node-version: "22"
+          node-version: ${{ steps.frontend-toolchain.outputs.node }}
           cache: pnpm
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
       # nextest runs every test in its own process and reports per-test timings,
       # which the plain harness cannot do.
-      - uses: taiki-e/install-action@nextest
+      - uses: taiki-e/install-action@2b545d4fd42fdd72ed2a44eab8fedd1850e8f731 # nextest
       - name: Build and test the wenyi-locks native library
         # Runs per platform so each target's own lock implementation is executed,
         # not just compiled.
         run: |
           cargo build --release --manifest-path native/wenyi-locks/Cargo.toml
           cargo test --manifest-path native/wenyi-locks/Cargo.toml
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: apps/desktop -> target
           # Keep the key in step with cargo-warm, which writes this cache on
@@ -262,13 +277,47 @@ jobs:
           packages/core/tests/test_file_migrations.py
           packages/core/tests/test_precision_pipeline.py
           packages/core/tests/test_locks_contract.py
-          packages/core/tests/test_orchestrator.py
+          packages/core/tests/test_orchestrator_annotation.py
+          packages/core/tests/test_orchestrator_book_understanding.py
+          packages/core/tests/test_orchestrator_contract.py
+          packages/core/tests/test_orchestrator_glossary.py
+          packages/core/tests/test_orchestrator_pipeline.py
+          packages/core/tests/test_orchestrator_review.py
+          packages/core/tests/test_orchestrator_run_resume.py
       # loadgroup keeps tests that drive one runtime on the same worker; --dist
       # defaults to load, which would scatter them and race the scheduler.
       - name: Desktop backend suite
+        shell: bash
         env:
           WENYI_LOCKS_LIB: ${{ github.workspace }}/target/release/${{ runner.os == 'Windows' && 'wenyi_locks.dll' || 'libwenyi_locks.so' }}
-        run: uv run --no-sync pytest -q -n auto --dist loadgroup apps/desktop/backend/tests
+        run: |
+          uv run --no-sync python - <<'PY'
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          # Legacy tags compare TCP_NODELAY with 1; macOS returns the enabled flag 4.
+          # Correct only that assertion while testing, then restore the clean tag.
+          path = Path("apps/desktop/backend/tests/test_desktop_entry.py")
+          original = path.read_bytes()
+          legacy = b"assert observed == [1]"
+          portable = b"assert len(observed) == 1 and observed[0] != 0"
+          try:
+              if legacy in original:
+                  if original.count(legacy) != 1:
+                      raise ValueError("Ambiguous legacy TCP_NODELAY assertion")
+                  print("Applying test-only TCP_NODELAY boolean compatibility", flush=True)
+                  path.write_bytes(original.replace(legacy, portable))
+              subprocess.run(
+                  [
+                      sys.executable, "-m", "pytest", "-q", "-n", "auto",
+                      "--dist", "loadgroup", "apps/desktop/backend/tests",
+                  ],
+                  check=True,
+              )
+          finally:
+              path.write_bytes(original)
+          PY
       - run: pnpm -C apps/desktop/frontend typecheck
       - run: pnpm -C apps/desktop/frontend build
       - run: cargo nextest run --locked --manifest-path apps/desktop/Cargo.toml
@@ -318,6 +367,9 @@ jobs:
       - name: Verify native Windows GUI subsystem
         if: runner.os == 'Windows' && matrix.tier == 'full'
         run: uv run --no-project python scripts/dev/desktop_pe.py target/release/wenyi-desktop.exe
+      - name: Exercise Windows install scopes and profile cleanup
+        if: runner.os == 'Windows' && matrix.tier == 'full'
+        run: uv run --no-project python scripts/dev/desktop_installer_smoke.py
       - name: Verify native application version
         if: matrix.tier == 'full'
         shell: bash
@@ -344,7 +396,7 @@ jobs:
           --version "${{ steps.version.outputs.version }}"
           --platform "${{ matrix.platform }}"
           --source target/release/bundle
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: matrix.tier == 'full'
         with:
           name: wenyi-desktop-${{ steps.version.outputs.version }}-${{ matrix.platform }}
@@ -362,11 +414,11 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0
           ref: ${{ inputs.tag || github.event.release.tag_name }}
-      - uses: astral-sh/setup-uv@v9.0.0
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
           python-version: "3.12"
           enable-cache: true
@@ -376,7 +428,7 @@ jobs:
         env:
           WENYI_BUILD_TAG: ${{ inputs.tag || github.event.release.tag_name }}
         run: uv run --no-project --with hatch-vcs python scripts/release/release_version.py --github-output "$GITHUB_OUTPUT"
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           pattern: wenyi-desktop-*
           path: release-assets

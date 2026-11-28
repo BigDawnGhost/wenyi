@@ -18,10 +18,10 @@ CLI 读取当前工作目录的 `config.yaml`；使用 `wenyi --config PATH ...`
 | 配置节 | 控制内容 |
 |---|---|
 | `language` | 源语言与目标语言。 |
-| `llm` | 提供商连接、模型配置、档位、路由、配额和预算。 |
+| `llm` | 提供商连接、模型配置、操作路由、配额和预算。 |
 | `segment` | 源文分批与超长段落切分。 |
 | `pipeline` | 准备、翻译、润色、Review 和 PDF 后端。 |
-| `output` | 单／双语版本、双语样式、说明页和标点。 |
+| `output` | 单／双语版本、双语样式和说明页。 |
 | `paths` | CLI 状态位置。 |
 
 **平台边界**
@@ -32,15 +32,15 @@ CLI 读取当前工作目录的 `config.yaml`；使用 `wenyi --config PATH ...`
   [数据根目录的目录库](../guide/desktop.md#数据位置与备份)，
   不读取 CLI 当前目录配置，也不导入 Web 项目。
 - Web/Desktop 总设置管理连接、模型定义、预设与提供商配额。
-  项目通过 `llm.tiers`、`llm.routes` 及备用路由选用已注册模型，
-  可以设置 `llm.budget`，但不能定义私有模型注册库。自定义 ID 应先在总设置注册。
+  项目通过 `llm.routes` 及备用路由选用已注册模型，
+  可以设置 `llm.budget`，但不能定义私有模型注册库。请先在总设置登记模型。
 - 项目创建时复制默认值；之后修改全局默认值不会重置已有项目选择。
   模型库编辑影响新启动／恢复的任务；排队和运行中的任务保留其配置快照。
 - Web/Desktop 的翻译方式与提示词题材在创建时确定；只要选择仍有效，其他设置或默认值变化不改变它们。
   项目保存的 `pipeline.prompt_genre` **不属于** Core/CLI YAML 或总设置字段；
   CLI 使用 [`--prompt-genre literary|academic`](../guide/cli.md#prompt-genres)
   选择本次调用的风格，默认 `literary`。
-- 重命名注册 ID 会更新项目选择，历史用量和排队快照保留旧 ID。
+- 在设置界面修改已登记的连接名或模型名会更新项目选择，不改写历史用量和排队快照。
   被引用的注册项必须先调整引用才能删除。
 
 CLI/Web 的密钥只从环境变量读取。Desktop 另支持手动凭据：
@@ -94,8 +94,7 @@ language:
 
 ## 模型与操作路由
 
-连接描述请求发往哪里，模型配置（profile）描述一次模型请求，
-档位和操作路由负责选择模型配置。档位是便捷角色，不是质量或价格实测排名。
+模型用 `连接名/远端模型名` 唯一标识，不再另取模型 ID。只有第一个 `/` 用作分隔符，例如 `gateway/org/model:v2`。同一连接下模型名不能重复，不同连接可以使用同名模型。每个阶段单独指定模型，没有共享模型设置，也不继承其他阶段。旧档位、模型别名和 `llm.default_model` 不会转换。
 
 <a id="presets"></a>
 
@@ -107,14 +106,13 @@ llm:
 ```
 
 省略或留空 `llm` 会使用 DeepSeek 预设。
-每个预设展开为连接 `default`、模型配置 `default_strong`、
-`default_cheap`、`default_fast` 和三个档位映射：
+每个预设以提供商名称登记一个连接和一个模型，并为各阶段分别指定该模型：
 
-| 预设 | 三个档位的模型 | 模型选项 |
+| 预设 | 各阶段初始模型 | 模型选项 |
 |---|---|---|
-| `deepseek` | `deepseek-flash` | `thinking: true`、`reasoning_effort: high` |
-| `gemini` | `gemini-3.6-flash` | 不设置 thinking／temperature，沿用服务默认。 |
-| `fake` | `fake` | 离线测试适配器，无真实翻译、无需凭据。 |
+| `deepseek` | `deepseek/deepseek-flash` | `thinking: true`、`reasoning_effort: high` |
+| `gemini` | `gemini/gemini-3.6-flash` | 不设置 thinking／temperature，沿用服务默认。 |
+| `fake` | `fake/fake` | 离线测试适配器，无真实翻译、无需凭据。 |
 
 其他提供商没有内置预设，需要显式配置模型。
 预设不会向远端查询能力。
@@ -125,7 +123,7 @@ llm:
 
 | 设置 | 默认值／要求 |
 |---|---|
-| `llm.preset` | 可选；选择现有预设，或显式定义模型注册和全部档位。 |
+| `llm.preset` | 可选；不使用预设时，须登记模型并指定所有阶段的路由。 |
 | `llm.providers.<id>.kind` | 必填，已注册的提供商类型。 |
 | `llm.providers.<id>.base_url` | 适配器默认值，或显式 HTTP(S) 绝对 URL；不能含凭据、query 或 fragment。 |
 | `llm.providers.<id>.api_key_env` | 适配器默认环境变量名；保存名字而非密钥值。 |
@@ -133,24 +131,28 @@ llm:
 | `llm.providers.<id>.max_retries` | 额外传输尝试 `4` 次，整数 ≥ 0。 |
 | `llm.providers.<id>.max_concurrency` | 不设置则不限制；设置时为正整数。 |
 | `llm.providers.<id>.quota_group` | 默认不设置，否则引用已有配额组。 |
-| `llm.models.<id>.provider` | 必填连接 ID。 |
-| `llm.models.<id>.model` | 必填远端模型名。 |
-| `llm.models.<id>.max_output_tokens` | 默认不设置；设置时为正整数。 |
-| `llm.models.<id>.options` | `{}`，下文的适配器专属字段。 |
-| `llm.tiers` | 恰好包含 `strong`、`cheap`、`fast`，各自映射到模型配置。 |
-| `llm.routes.<operation>.model` / `.tier` | 每条显式路由必须且只能选择一个；省略路由则使用操作默认值。 |
-| `llm.routes.<operation>.fallbacks` | `[]`；按顺序填写模型配置 ID，受下文故障切换限制。 |
+| `llm.models.<连接名/模型名>` | `{}` 表示登记该模型并使用提供商默认参数。 |
+| `llm.models.<连接名/模型名>.max_output_tokens` | 默认不设置；设置时为正整数。 |
+| `llm.models.<连接名/模型名>.options` | `{}`，下文的适配器专属字段。 |
+| `llm.routes.<operation>.model` | 本操作使用的 `连接名/模型名`。 |
+| `llm.routes.<operation>.thinking` | 模型支持的思考强度，或用 `null` 沿用已登记模型自身的设置。 |
+| `llm.routes.<operation>.fallbacks` | `[]`；按顺序填写 `连接名/模型名`，受下文故障切换限制。 |
 | `llm.quotas` | `{}`，可选命名配额组。 |
 | `llm.budget` | 未设置则不限制。 |
 
-连接、模型和配额 ID 以字母开头，仅包含字母、数字、下划线或连字符。
+连接和配额 ID 以字母开头，仅包含字母、数字、下划线或连字符。
 路由模型中的未知操作、字段和引用会在校验时失败。
-三个档位可以全部指向同一模型，但不能缺失。
 
-覆盖预设时按 ID **整体替换连接／模型配置**，需要重复必填字段。
-模型选项不与旧配置合并。档位和路由按各自的键选择。
+覆盖预设时按键**整体替换连接、模型配置或路由**。项目 YAML 则**逐字段覆盖**
+`llm.routes` 和 `llm.budget`：即使项目为某个操作更换了主模型，未填写的字段仍沿用全局值。
+列表是整体替换，不会追加；用 `fallbacks: []` 清空继承的备用模型。
+用 `thinking: null` 清除继承的操作级思考强度，改用当前所选模型自身的设置。
+在项目表单更换主模型时，会显式清除不兼容的思考强度，并将新主模型从备用列表中移除。
+保存项目 YAML 时会存下解析后的路由和用量预算；未填写的字段在校验或保存时继承。
 
-例如保留默认翻译路由，另选润色与取证模型：
+思考强度只覆盖本阶段的主模型。同一个模型可在不同阶段使用不同强度，例如 `translation.body: {model: deepseek/deepseek-flash, thinking: high}` 与 `language.detect: {model: deepseek/deepseek-flash, thinking: "off"}`。DeepSeek 支持 `off`、`low`、`high`、`max`；其他适配器提供各自的选项，具体远端模型接受哪些值以提供商为准。Gemini 3 的阶段强度会在本次操作中取代模型的思考预算。若高级请求字段已指定思考参数，则沿用这些参数，不再设置阶段覆盖。备用模型使用各自登记的设置。
+
+例如保留预设中的翻译路由，另选润色与取证模型：
 
 ```yaml
 llm:
@@ -163,19 +165,16 @@ llm:
       max_retries: 2
       max_concurrency: 2
   models:
-    editor:
-      provider: editorial
-      model: YOUR_EDITOR_MODEL
+    editorial/YOUR_EDITOR_MODEL:
       max_output_tokens: 8192
       options:
         thinking_level: high
   routes:
-    polish.body: {model: editor}
-    review.verify: {model: editor}
+    polish.body: {model: editorial/YOUR_EDITOR_MODEL}
+    review.verify: {model: editorial/YOUR_EDITOR_MODEL}
 ```
 
-把模型占位符替换成端点支持的模型。未覆盖时，`autofix.verify`
-继承实际 `review.verify` 路由。
+把模型占位符替换成端点支持的模型。
 用 `wenyi models list`、`models explain --operation ID` 和
 `models check --for prepare|translate|review` 本地检查。
 只有 `models ping` 发起真实探测，详见 [CLI 命令](../guide/cli.md#model-commands)。
@@ -249,27 +248,25 @@ BabelDOC 是独立 HTTP 服务。
 以下是完整的当前路由 ID。即使阶段关闭，也可以配置其路由；
 可达性检查按所选流程开关进行。
 
-| 操作 | 默认档位／继承 | 用途 |
-|---|---|---|
-| `language.detect` | `cheap` | 源语言识别 |
-| `analysis.style` | `strong` | 风格与人物语气分析 |
-| `synopsis.chapter` | `fast` | 章节梗概 |
-| `synopsis.book` | `fast` | 全书概览 |
-| `translation.body` | `strong` | 正文翻译，包括精翻初稿 |
-| `translation.title` | `strong` | 章节与目录标题 |
-| `polish.body` | `strong` | 润色，包括精翻综合 |
-| `glossary.extract` | `fast` | 术语抽取 |
-| `glossary.align_history` | `fast` | 历史译法对齐 |
-| `terminology.discover` | `strong` | 基于原文的人物发现 |
-| `terminology.evidence` | `strong` | 全书原文取证 |
-| `terminology.merge` | `strong` | 证据备注综合 |
-| `annotation.align` | `cheap` | 注释定位 |
-| `review.scan` | `cheap` | 初审与盲审复查 |
-| `review.verify` | `strong` | 取证核查 |
-| `review.arbitrate` | `strong` | 矛盾建议仲裁 |
-| `review.fix` | `strong` | 本次运行内的影子修订 |
-| `autofix.verify` | 已解析的 `review.verify` 路由 | 发布取证核查 |
-| `autofix.fix` | 已解析的 `review.fix` 路由 | 发布修订 |
+| 操作 | 用途 |
+|---|---|
+| `language.detect` | 源语言识别 |
+| `analysis.style` | 风格与人物语气分析 |
+| `synopsis.chapter` | 章节梗概 |
+| `synopsis.book` | 全书概览 |
+| `translation.body` | 正文翻译，包括精翻初稿 |
+| `translation.title` | 章节与目录标题 |
+| `polish.body` | 润色，包括精翻综合 |
+| `glossary.extract` | 术语抽取 |
+| `glossary.align_history` | 历史译法对齐 |
+| `glossary.note` | 维护已译批次的术语备注 |
+| `annotation.align` | 注释定位 |
+| `review.scan` | 初审与盲审复查 |
+| `review.verify` | 取证核查 |
+| `review.arbitrate` | 矛盾建议仲裁 |
+| `review.fix` | 本次运行内的影子修订 |
+| `autofix.verify` | 发布取证核查 |
+| `autofix.fix` | 发布修订 |
 
 <a id="limits-and-failover"></a>
 
@@ -282,21 +279,19 @@ BabelDOC 是独立 HTTP 服务。
 | `llm.budget.max_requests` | 不设置 | 正整数 |
 | `llm.budget.max_tokens` | 不设置 | 正整数 |
 | `llm.budget.deadline_seconds` | 不设置 | 正的有限秒数 |
+| `llm.budget.token_estimate_divisor` | `2.0` | 提示词字节数估算使用的正有限除数 |
 
 ```yaml
 llm:
   preset: fake
   providers:
-    default:
+    fake:
       kind: fake
       max_concurrency: 2
       quota_group: account
   models:
-    bounded:
-      provider: default
-      model: fake
+    fake/fake:
       max_output_tokens: 2048
-  tiers: {strong: bounded, cheap: bounded, fast: bounded}
   quotas:
     account:
       requests_per_minute: 20
@@ -312,17 +307,18 @@ llm:
 连接并发上限覆盖使用该连接的全部操作。
 这些控制不协调其他进程，也不能代替提供商账号限制。
 
-Token 限额先按保守的提示词字节估算加配置的输出上限预留，
-再根据实际返回用量调整。启用 token 限制时，
+Token 限额按提示词的 UTF-8 字节数除以 `token_estimate_divisor` 后向下取整，
+再加上固定的 256 token 余量及配置的输出上限进行预留。收到实际用量时以其替换估算。
+如需保留之前更保守的字节数估算，将除数设为 `1.0`。启用 token 限制时，
 每个可达主模型和备用模型都必须有有限输出上限。
 预留量不是计费量或金额上限。截止时间与 Ctrl+C 为协作式取消，
 在途请求可能完成或超时；重新启动会获得新的一次调用预算。
 
-允许故障切换的无状态操作可在显式路由中填写 `fallbacks: [backup_profile]`。
+允许故障切换的无状态操作可在显式路由中填写 `fallbacks: [backup/backup-model]`。
 这些模型必须存在，不能与主模型或彼此重复。
 只有可重试传输错误耗尽重试才切换，不因认证、配置或输出结构错误切换。
 可续跑的 `review.verify`、`review.arbitrate` 和 `autofix.verify`
-对话不允许故障切换。继承路由也会继承备用选择。
+对话不允许故障切换。
 
 <a id="routing-and-resume"></a>
 
@@ -330,11 +326,10 @@ Token 限额先按保守的提示词字节估算加配置的输出上限预留�
 
 更换翻译、分析或概览模型保留已完成工作，待完成请求使用新路由。
 Review 身份匹配时可以复用或续跑；相关模型、端点、推理选项或协议变化会开启新 Review。
-无关路由、凭据轮换、别名重命名与并发调整本身不会使它失效。
+无关路由、凭据轮换、连接重命名与并发调整本身不会使它失效。
 未完成的 Autofix 模型规划需要原路由；已经写入索引的发布可从保存的候选继续。
 
-用量保持累计，并提供独立的档位、操作、提供商和模型视图；
-直接选模型的请求归入 `direct` 档位。推理身份按模型／端点／选项区分，不只看别名。
+用量保持累计，并提供独立的操作、提供商和模型视图。推理身份按模型／端点／选项区分。
 解析失败与重试仍可能消耗 token，缺失的提供商计数不会被虚构。
 用户操作见 [CLI 查看与迁移](../guide/cli.md#automation)，
 账本内部机制见[流程开发文档](../development/pipeline.md)。
@@ -358,7 +353,9 @@ CLI 只覆盖其参数明确支持的设置；Web/Desktop 项目限制见[作用
 | `pipeline.rolling_context_tokens` | `512` | 前文译文预算，整数 ≥ 0，按 `cl100k_base` 计数。 |
 | `pipeline.book_understanding` | `true` | 生成覆盖完整原文的章节梗概和全书概览。 |
 | `pipeline.prescan_concurrency` | `4` | 章节梗概并发；`1` 为顺序执行。 |
-| `pipeline.terminology_context` | `false` | 仅 CLI 可用的实验性全书人物证据。 |
+| `pipeline.synopsis_source_tokens` | `8000` | 每个章节梗概原文块的 token 预算，正整数。 |
+| `pipeline.synopsis_reduce_tokens` | `12000` | 每组摘要归并内容及生成摘要的 token 预算，正整数。 |
+| `pipeline.glossary_note_workers` | `0` | CLI：`0` 关闭；`1`–`16` 指定并行词条数。[Web/Desktop 项目开关](../guide/workspace.md#创建项目)开启时使用 4 个 worker。 |
 | `pipeline.annotation_alignment` | `true` | 定位译文链接／注释。EPUB 使用段末回退标记；PDF 忽略失败项，见 [PDF 格式说明](formats.md#babeldoc)。 |
 | `pipeline.annotation_alignment_concurrency` | `4` | 单个逻辑段内逐注释请求的并发数。 |
 
@@ -376,12 +373,17 @@ CLI 只覆盖其参数明确支持的设置；Web/Desktop 项目限制见[作用
 `book_understanding` 增加首次预扫工作，长章节尤甚。
 有原文的章节需要可用梗概才能翻译；全书概览失败不阻止翻译。
 失败梗概可在下次 prepare/translate 中补齐。
-无论是否开启 `terminology_context`，准备阶段都不抽取或预填术语。
+准备阶段不抽取或预填术语。
 
-术语证据在 CLI 待译工作中增加人物发现和原文备注，
-其他术语类型保持常规抽取，不产生多义项或逐次出现的译名选择。
-Web/API 不会仅因该 YAML 开关启用而生产证据。
-Review 可以使用已有备注，不生成新证据。
+概览预算使用 `cl100k_base`，不按字符数或 provider 专属分词器计算。
+超长原文及单条摘要在完整 Unicode 字符边界内尽量均分；
+8,001 个原文 token 在 8,000 上限下约分为 4,000 和 4,001。
+增大预算可减少请求次数，但会增加单次输入，可能超出所选模型的上下文窗口，并影响摘要质量。
+这些是内容预算，不是整个请求的上限，需为提示词指令、格式、文风／术语上下文及输出预留空间。
+`synopsis_reduce_tokens` 会拒绝超出预算的生成摘要，不覆盖模型的输出 token 上限。
+修改预算只影响待完成工作，本身不会重新生成已验证的完整章节梗概或已缓存的全书概览。
+
+旧配置中的 `terminology_context: false` 仍可读取。`true` 和 `terminology.*` 模型路由已移除；升级时删除这些设置，不会自动改为付费的 note 维护。
 
 正文翻译和新的 Reviewer 请求总是使用全量术语，没有范围选择器。
 注释定位可能增加模型请求，定位失败的处理取决于[格式](formats.md)。
@@ -396,7 +398,7 @@ Review 可以使用已有备注，不生成新证据。
 |---|---|---|
 | `pipeline.review` | `true` | 完整翻译后执行全书 Review。 |
 | `pipeline.review_concurrency` | `4` | Review 块及同轮 Fixer 并发；`1` 为顺序执行。 |
-| `pipeline.review_output_retries` | `2` | 单段 Review 输出无效的额外尝试次数；`0`–`5`。 |
+| `pipeline.review_output_retries` | `2` | 单段审校输出无效或被截断时的额外尝试次数。多段审校块会先拆分。范围为 `0`–`5`。 |
 | `pipeline.review_agent_loop` | `true` | 通过选择性取证核查初始候选。 |
 | `pipeline.review_agent_max_evidence_rounds` | `2` | 每个循环取证轮数；`0`–`2`。 |
 | `pipeline.review_conflict_arbitration` | `true` | 取证审校后仲裁矛盾的一致性建议。 |
@@ -434,7 +436,7 @@ Autofix 发布折叠后的 Review 修订，并可对更新后的文本核查、�
 | `pipeline.babeldoc_timeout` | `600` | 抽取／回填 HTTP 超时秒数。 |
 | `pipeline.babeldoc_pages` | 不设置（`null`） | 可选的 1-based 页码，如 `"15"`、`"6-8"`；不设置即全书。 |
 
-MinerU 将 PDF 转成 HTML，未缓存的导入需要单独凭据。
+MinerU 将 PDF 转成原文 EPUB，未缓存的导入需要单独凭据。
 BabelDOC 是可选的独立 AGPL 服务，用于尽量保留 PDF 版式。
 导出资格与默认格式由保存的解析身份决定；修改当前设置不会转换已有项目的后端。
 选择后端时请查阅 [PDF 要求与限制](formats.md#pdf)，而不是模型路由表。
@@ -450,15 +452,12 @@ BabelDOC 是可选的独立 AGPL 服务，用于尽量保留 PDF 版式。
 | `output.bilingual_order` | `target_first` | `target_first` 或 `source_first`；选择按段配对格式中在前的版本，以及 PDF 并列页中位于左侧的版本。 |
 | `output.bilingual_preserve_source_style` | `false` | 保留已记录的原文样式，替代该格式的默认原文显示方式。 |
 | `output.about_page` | `true` | 为 EPUB 添加“关于此翻译”项目说明页。 |
-| `output.punctuation_normalize` | `true` | 只在导出副本上规范简体中文标点。 |
 
 `bilingual_preserve_source_style` 与顺序独立。
 EPUB/HTML 中，`true` 用正常书籍样式替代淡化原文。
 DOCX 中，`false` 使用正常正文样式；`true` 恢复已记录的字符样式，
 包括段落／表格中的混合样式，无法恢复从未记录的样式。
 
-标点规范化不修改正式章节译文或 Review 输入。
-繁体中文和其他目标跳过该简体中文转换。
 EPUB 说明页在简体中文目标下为中文，其余目标目前使用英语。
 
 CLI 的 `translate` 和 `assemble` 可用 `--mono/--no-mono`、
@@ -516,17 +515,24 @@ CLI 加载已保存的 YAML，或 Web/Desktop 启动并读取全局、项目设�
 Web/Desktop 也会先备份再重置不支持的默认流程模板和无效的已存项目流程选择。
 有效的项目显式设置继续保留；重置不会复现已废弃流程的行为。
 
+旧项目路由只填写了部分字段时，Web/Desktop 启动重建会保留显式指定且有效的主模型。
+若继承的思考强度不兼容，则保存 `thinking: null`；若继承的备用列表包含主模型，
+则按原顺序保存剩余备用模型（没有剩余项则保存 `[]`）。这些修复会成为项目的显式覆盖；
+其余未填写且兼容的字段仍然继承。新提交的 YAML 若有冲突，会报错而不是自动修复。
+
 CLI 在所选文件旁保存原始字节备份，名称为 `<文件名>.backup-<sha256>.yaml`；
 注释保留在备份里，重建后的 YAML 只保存支持的设置。
 Web 备份保存在 PostgreSQL，Desktop 备份保存在所选数据根目录的目录库，
 与各自设置一起保存。Web 遇到不兼容的初始 YAML 时也在 PostgreSQL 备份，
-不改写挂载文件。有效设置不重写，重复启动不重复生成备份。
+不改写挂载文件。从初始 YAML 读取默认值时沿用相同重建规则，不修改文件或已保存设置。
+有效设置不重写，重复启动不重复生成备份。
 
 备份或替换保存失败时，原设置保持不变，加载／启动报错。
 语法损坏的 YAML 需要修正，不猜测其含义。
 重建不修改原书、章节译文、用量或冻结任务快照。
-若排队任务仍带有不兼容的旧快照，需要按重建后的设置重新启动任务，
-不会静默换一种模式执行。Web/Desktop 新设置提交与 Core 直接校验仍然严格。
+排队任务忽略已移除的导出标点开关，其余设置保持不变。
+若旧快照仍不兼容，需要按重建后的设置重新启动任务。
+Web/Desktop 新设置提交与 Core 直接校验仍然严格。
 
 可从备份取回当前 schema 仍支持的自定义选择，不再提供单独的配置转换命令。
 

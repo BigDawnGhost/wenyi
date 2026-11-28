@@ -20,7 +20,9 @@ from wenyi_backend.execution.bindings import workflow_dependencies
 from wenyi_backend.execution.contracts import ExecutionRequest
 from wenyi_core.models.document import Document
 from wenyi_core.storage.sqlite import SqliteStorage
+from wenyi_desktop.local_backend import LocalBackend
 from wenyi_desktop.main import create_context
+from wenyi_desktop.settings import DesktopSettings
 
 
 def upload(client, *, name="book.txt", content=b"A short paragraph.\n"):
@@ -52,6 +54,11 @@ def test_events_http_and_review_job_identity(desktop, monkeypatch):
     )
     current = job("2025-01-01T00:00:02.100000+00:00", "current")
     job("2025-01-01T00:00:02.150000+00:00", "export", "export")
+    # The hot workflow endpoint needs a single job and its review, not either history.
+    with monkeypatch.context() as patch:
+        patch.setattr(backend, "list_jobs", lambda *_: pytest.fail("read complete job history"))
+        patch.setattr(SqliteStorage, "list_events", lambda *a, **kw: pytest.fail("read event log"))
+        assert client.get(f"/projects/{pid}/workflow").json()["run_id"] == "current"
     assert backend.job_review_id(old) == "old"
     assert backend.job_review_id(current) is None
     store.append_artifact_record(
@@ -123,6 +130,43 @@ def test_upload_parse_preview_and_workflow_use_sqlite(desktop):
     store.close()
 
 
+def test_export_after_parse_uses_original_without_initializing(desktop):
+    client, backend, fake = desktop
+    pid = upload(client)
+    plan = client.post(f"/desktop/projects/{pid}/exports/plan", json={"format": "epub"})
+    assert plan.status_code == 200, plan.text
+    assert backend.list_exports(pid) == []
+    created = client.post(f"/projects/{pid}/exports", json=plan.json()["request"])
+    assert created.status_code == 200, created.text
+    assert wait_job(created.json()["job_id"])["status"] == "done"
+    content = client.get(f"/desktop/projects/{pid}/exports/{created.json()['export_id']}/content")
+    assert content.status_code == 200
+    with ZipFile(BytesIO(content.content)) as archive:
+        chapter = next(name for name in archive.namelist() if name.endswith("/ch0.xhtml"))
+        assert "A short paragraph." in archive.read(chapter).decode()
+    assert not backend.get_project(pid)["initialized"]
+    assert not fake.calls
+
+
+def test_missing_or_stale_parse_does_not_queue_an_empty_export(desktop):
+    client, backend, _ = desktop
+    pid = upload(client)
+    store = backend.storage_for(pid)
+    try:
+        parsed = store.read_artifact("parsed_document.json")
+        store.write_artifact("parsed_document.json", {**parsed, "source_sha256": "0" * 64})
+        for _ in range(2):
+            assert not client.get(f"/projects/{pid}").json()["output_formats"]
+            for url in (f"/desktop/projects/{pid}/exports/plan", f"/projects/{pid}/exports"):
+                response = client.post(url, json={})
+                assert response.status_code == 409
+                assert response.json()["code"] == "source_not_ready"
+            store.delete_artifact("parsed_document.json")
+        assert not backend.list_exports(pid)
+    finally:
+        store.close()
+
+
 def test_parse_completion_waits_for_run_lock_release(desktop, monkeypatch):
     client, backend, _ = desktop
     releasing, release = threading.Event(), threading.Event()
@@ -161,49 +205,53 @@ def test_parse_completion_waits_for_run_lock_release(desktop, monkeypatch):
         assert releasing.wait(5), "The parse worker did not reach its run-lock exit"
         job = current_context().repository.list_jobs(pid)[0]
         assert job["status"] == "running"
-        assert current_context().repository.get_project(pid)["status"] == "parsing"
+        project = current_context().repository.get_project(pid)
+        assert project is not None
+        assert project["status"] == "parsing"
         configuration = {"yaml": "pipeline: {review: false}"}
         assert client.put(f"/projects/{pid}/config", json=configuration).status_code == 409
     finally:
         release.set()
 
     assert wait_job(job["run_id"])["status"] == "done"
-    assert current_context().repository.get_project(pid)["status"] == "uploaded"
+    project = current_context().repository.get_project(pid)
+    assert project is not None
+    assert project["status"] == "uploaded"
     configured = client.put(f"/projects/{pid}/config", json=configuration)
     assert configured.status_code == 200, configured.text
     assert backend.get_job(job["id"])["status"] == "done"
 
 
 @pytest.mark.parametrize("status", ["error", "paused"])
-def test_terminal_failure_status_waits_for_run_lock_release(desktop_context, monkeypatch, status):
+def test_terminal_failure_rolls_back_both_catalog_rows(desktop_context, monkeypatch, status):
     pid = current_context().repository.create_project("Completion", "en", "zh", {})
     job = current_context().repository.create_job(
         pid, "translation", "terminal-run", run_id="terminal-run", status="running"
     )
     current_context().repository.set_project_status(pid, "translating")
-    storage_lock = SqliteStorage.lock
-    statuses_at_release = []
-
-    @contextmanager
-    def observe_lock_exit(storage, blocking=True):
-        with storage_lock(storage, blocking=blocking):
-            try:
-                yield
-            finally:
-                statuses_at_release.append(current_context().repository.get_job(job)["status"])
-
-    monkeypatch.setattr(SqliteStorage, "lock", observe_lock_exit)
     request = ExecutionRequest("translation", pid, "terminal-run")
     dependencies = workflow_dependencies(desktop_context)
-    runner.record_terminal_status(request, dependencies, RuntimeError("Stopped"), status=status)
+    outcome = runner.WorkflowOutcome(status, error=RuntimeError("Stopped"))
+    with monkeypatch.context() as patch:
 
-    assert statuses_at_release == ["running"]
-    assert current_context().repository.get_job(job)["status"] == status
-    assert current_context().repository.get_job(job)["error"] == "Stopped"
-    assert current_context().repository.get_project(pid)["status"] == status
+        def fail(*args, **kwargs):
+            raise OSError("catalog write failed")
 
-    runner.record_terminal_status(request, dependencies, RuntimeError("Stopped"), status=status)
-    assert statuses_at_release == ["running"]
+        patch.setattr(desktop_context.repository, "update_project", fail)
+        with pytest.raises(OSError, match="catalog write failed"):
+            runner.record_terminal_status(request, dependencies, outcome)
+    assert desktop_context.repository.get_job(job)["status"] == "running"
+    assert desktop_context.repository.get_project(pid)["status"] == "translating"
+    assert runner.record_terminal_status(request, dependencies, outcome) == outcome
+    terminal_job = current_context().repository.get_job(job)
+    assert terminal_job is not None
+    assert terminal_job["status"] == status
+    assert terminal_job["error"] == "Stopped"
+    project = current_context().repository.get_project(pid)
+    assert project is not None
+    assert project["status"] == status
+
+    assert runner.record_terminal_status(request, dependencies, outcome) is None
 
 
 def test_late_terminal_status_updates_only_its_own_job(desktop_context):
@@ -219,12 +267,18 @@ def test_late_terminal_status_updates_only_its_own_job(desktop_context):
     runner.record_terminal_status(
         ExecutionRequest("translation", pid, "old-run"),
         workflow_dependencies(desktop_context),
-        RuntimeError("Old failure"),
+        runner.WorkflowOutcome("error", error=RuntimeError("Old failure")),
     )
 
-    assert current_context().repository.get_job(old)["status"] == "error"
-    assert current_context().repository.get_job(latest)["status"] == "queued"
-    assert current_context().repository.get_project(pid)["status"] == "translating"
+    old_job = current_context().repository.get_job(old)
+    assert old_job is not None
+    assert old_job["status"] == "error"
+    latest_job = current_context().repository.get_job(latest)
+    assert latest_job is not None
+    assert latest_job["status"] == "queued"
+    project = current_context().repository.get_project(pid)
+    assert project is not None
+    assert project["status"] == "translating"
 
 
 def test_terminal_status_survives_unavailable_storage(desktop_context, monkeypatch):
@@ -238,15 +292,17 @@ def test_terminal_status_survives_unavailable_storage(desktop_context, monkeypat
         raise OSError("Storage unavailable")
 
     dependencies = replace(workflow_dependencies(desktop_context), storage_for=unavailable)
-    with pytest.raises(OSError, match="Storage unavailable"):
-        runner.record_terminal_status(
-            ExecutionRequest("translation", pid, "failed-run"),
-            dependencies,
-            RuntimeError("Worker failed"),
-        )
+    runner.record_terminal_status(
+        ExecutionRequest("translation", pid, "failed-run"),
+        dependencies,
+        runner.WorkflowOutcome("error", error=RuntimeError("Worker failed")),
+    )
+    assert desktop_context.repository.get_project(pid)["status"] == "error"
 
-    assert current_context().repository.get_job(job)["status"] == "error"
-    assert current_context().repository.get_job(job)["error"] == "Worker failed"
+    failed_job = current_context().repository.get_job(job)
+    assert failed_job is not None
+    assert failed_job["status"] == "error"
+    assert failed_job["error"] == "Worker failed"
 
 
 @pytest.mark.parametrize("name,fmt", [("book.txt", "text"), ("book.md", "markdown")])
@@ -436,7 +492,9 @@ def test_chapter_edits_history_glossary_and_review_are_project_scoped(desktop):
     response = client.put(glossary + "/Amy", json={"source": "Alice", "target": "爱丽丝"})
     assert response.status_code == 200, response.text
     assert store.get_term("Amy") is None
-    assert store.get_term("Alice").target == "爱丽丝"
+    alice_term = store.get_term("Alice")
+    assert alice_term is not None
+    assert alice_term.target == "爱丽丝"
     assert client.get(f"/projects/{other}/glossary/terms").json() == []
     assert client.delete(glossary + "/Alice").status_code == 200
     store.write_artifact(
@@ -474,18 +532,42 @@ def test_snapshot_export_download_and_ownership(desktop):
 
 
 @pytest.mark.parametrize("bilingual", [False, True])
-@pytest.mark.parametrize("punctuation_normalize", [False, True])
-def test_repeated_epub_export_with_leading_punctuation(desktop, bilingual, punctuation_normalize):
+def test_epub_export_preserves_long_filename(desktop, bilingual):
+    client, backend, _ = desktop
+    pid, store = initialize(backend)
+    store.close()
+    stem = "a" * 230
+    backend.update_project(pid, source_meta={"original_filename": f"{stem}.txt"})
+    filename = f"{stem}.zh{'-bi' if bilingual else ''}.epub"
+
+    plan = client.post(
+        f"/desktop/projects/{pid}/exports/plan", json={"format": "epub", "bilingual": bilingual}
+    )
+    assert plan.status_code == 200, plan.text
+    assert plan.json()["filename"] == filename
+
+    response = client.post(f"/projects/{pid}/exports", json=plan.json()["request"])
+    assert response.status_code == 200, response.text
+    job = wait_job(response.json()["job_id"])
+    assert job["status"] == "done", job
+    export_id = response.json()["export_id"]
+    download = client.get(f"/desktop/projects/{pid}/exports/{export_id}/content")
+    assert download.status_code == 200, download.text
+    with ZipFile(BytesIO(download.content)) as archive:
+        assert archive.testzip() is None
+        assert archive.read("mimetype") == b"application/epub+zip"
+    saved_plan = client.get(f"/desktop/projects/{pid}/exports/{export_id}/plan")
+    assert saved_plan.status_code == 200, saved_plan.text
+    assert saved_plan.json()["filename"] == filename
+
+
+@pytest.mark.parametrize("bilingual", [False, True])
+def test_repeated_epub_export_preserves_leading_punctuation(desktop, bilingual):
     client, backend, fake = desktop
     pid, store = initialize(backend)
     chapter = store.load_chapter(0)
     chapter.text_segments[0].target = "—你好。…再见。"
     store.save_chapter(chapter)
-    response = client.put(
-        f"/projects/{pid}/config",
-        json={"yaml": json.dumps({"output": {"punctuation_normalize": punctuation_normalize}})},
-    )
-    assert response.status_code == 200, response.text
     export_ids = []
     for _ in range(2):
         response = client.post(
@@ -506,8 +588,7 @@ def test_repeated_epub_export_with_leading_punctuation(desktop, bilingual, punct
                 if name.endswith(".xhtml")
                 for paragraph in BeautifulSoup(archive.read(name), "html.parser").find_all("p")
             ]
-        expected = "——你好。……再见。" if punctuation_normalize else "—你好。…再见。"
-        assert expected in paragraphs
+        assert "—你好。…再见。" in paragraphs
         assert ("A paragraph." in paragraphs) == bilingual
         assert store.load_chapter(0) == chapter
     assert len(set(export_ids)) == 2
@@ -581,6 +662,8 @@ def test_parallel_translation_isolates_pause_failure_resume_and_usage(
         create_context(tmp_path / "parallel", api_token="offline-test-token"),
         build_client=build_client,
     )
+    backend = context.repository
+    assert isinstance(backend, LocalBackend)
     with (
         use_context(context),
         TestClient(
@@ -621,7 +704,9 @@ def test_parallel_translation_isolates_pause_failure_resume_and_usage(
                 runs[pid] = response.json()["job_id"]
             assert all(event.wait(5) for event in saved.values())
             for pid in pids:
-                assert context.repository.get_job_by_arq_id(runs[pid])["status"] == "running"
+                parallel_job = backend.get_job_by_arq_id(runs[pid])
+                assert parallel_job is not None
+                assert parallel_job["status"] == "running"
                 assert client.get(f"/projects/{pid}/workflow").json()["run_id"] == runs[pid]
             assert len({id(clients[pid][0]) for pid in pids}) == 3
             assert client.get("/settings").status_code == 200
@@ -634,7 +719,9 @@ def test_parallel_translation_isolates_pause_failure_resume_and_usage(
             assert wait_job(runs[first])["status"] == outcome
             for pid in pids[1:]:
                 assert not cancelled[pid].is_set()
-                assert context.repository.get_job_by_arq_id(runs[pid])["status"] == "running"
+                parallel_job = backend.get_job_by_arq_id(runs[pid])
+                assert parallel_job is not None
+                assert parallel_job["status"] == "running"
 
             response = client.post(f"/projects/{first}/resume")
             assert response.status_code == 200, response.text
@@ -642,7 +729,9 @@ def test_parallel_translation_isolates_pause_failure_resume_and_usage(
             assert resumed != runs[first]
             assert wait_job(resumed)["status"] == "done"
             for pid in pids[1:]:
-                assert context.repository.get_job_by_arq_id(runs[pid])["status"] == "running"
+                parallel_job = backend.get_job_by_arq_id(runs[pid])
+                assert parallel_job is not None
+                assert parallel_job["status"] == "running"
         finally:
             for event in release.values():
                 event.set()
@@ -650,7 +739,7 @@ def test_parallel_translation_isolates_pause_failure_resume_and_usage(
         for pid in pids[1:]:
             assert wait_job(runs[pid])["status"] == "done"
         for pid in pids:
-            store = context.repository.storage_for(pid)
+            store = backend.storage_for(pid)
             try:
                 assert store.load_chapter(0).text_segments[0].target == "译0"
                 assert (
@@ -664,7 +753,9 @@ def test_parallel_translation_isolates_pause_failure_resume_and_usage(
                 expected = sum(
                     fake.usage.summary()["totals"]["total_tokens"] for fake in clients[pid]
                 )
-                assert store.load_usage()["totals"]["total_tokens"] == expected > 0
+                usage = store.load_usage()
+                assert usage is not None
+                assert usage["totals"]["total_tokens"] == expected > 0
             finally:
                 store.close()
 
@@ -715,7 +806,9 @@ def test_shutdown_waits_for_saved_translation_checkpoint(desktop, monkeypatch):
     stopped.result(timeout=5)
     job = wait_job(response.json()["job_id"])
     assert job["status"] == "paused", job
-    assert current_context().repository.get_project(pid)["status"] == "paused"
+    paused_project = current_context().repository.get_project(pid)
+    assert paused_project is not None
+    assert paused_project["status"] == "paused"
     store = backend.storage_for(pid)
     assert store.load_chapter(0).text_segments[0].target == "译0"
     assert store.list_events(event_type="task_paused")
@@ -732,6 +825,7 @@ def test_two_apps_isolate_same_project_requests_workers_and_thread_context(tmp_p
     from wenyi_backend.context import current_context
     from wenyi_backend.global_settings import load_settings, save_settings
     from wenyi_backend.workers import tasks
+    from wenyi_backend.workers.signing import SIGNATURE_FIELD, sign_task
     from wenyi_desktop.local_credentials import CredentialStore, credential_store
     from wenyi_desktop.main import create_app
 
@@ -745,12 +839,16 @@ def test_two_apps_isolate_same_project_requests_workers_and_thread_context(tmp_p
     def parse_with_owner_check(project_id, storage, config, progress, services):
         context = current_context()
         owner = contexts.index(context)
-        assert context.repository.get_project(project_id)["name"] == f"Owner {owner}"
+        owner_backend = context.repository
+        assert isinstance(owner_backend, LocalBackend)
+        owner_project = owner_backend.get_project(project_id)
+        assert owner_project is not None
+        assert owner_project["name"] == f"Owner {owner}"
         assert config.pipeline.polish is bool(owner)
         providers = load_settings().config.llm.providers
         name = next(iter(providers))
         assert credential_store().snapshot(providers)[name] == f"fake-owner-{owner}"
-        assert Path(storage.run_dir).is_relative_to(context.repository.workspace)
+        assert Path(storage.run_dir).is_relative_to(owner_backend.workspace)
         entered.wait(timeout=5)
         return parse(project_id, storage, config, progress, services)
 
@@ -765,17 +863,22 @@ def test_two_apps_isolate_same_project_requests_workers_and_thread_context(tmp_p
                 credentials=CredentialStore(workspace),
             )
             contexts.append(context)
-            stack.callback(context.repository.close)
+            owner_repository = context.repository
+            assert isinstance(owner_repository, LocalBackend)
+            stack.callback(owner_repository.close)
             with use_context(context):
                 settings = load_settings()
                 document = global_document(settings.config)
                 document["pipeline"]["polish"] = bool(owner)
                 save_settings(json.dumps(document), settings.default_template, settings.revision)
                 name = next(iter(settings.config.llm.providers))
-                context.settings_store.credentials.update(
+                owner_settings = context.settings_store
+                assert isinstance(owner_settings, DesktopSettings)
+                owner_settings.credentials.update(
                     name, mode="manual", storage="session", secret=f"fake-owner-{owner}"
                 )
                 backend = context.repository
+                assert isinstance(backend, LocalBackend)
                 backend.create_project(f"Owner {owner}", "en", "zh", {}, project_id=pid)
                 source = backend.project_dir(pid) / "source.txt"
                 source.parent.mkdir(parents=True)
@@ -813,12 +916,13 @@ def test_two_apps_isolate_same_project_requests_workers_and_thread_context(tmp_p
         async def workers():
             # Deliberately bind the wrong ambient owner for one worker: ctx must win.
             with use_context(contexts[0]):
-                await asyncio.gather(
-                    *(
-                        tasks.run_parse({"backend": context}, project_id=pid, run_id=run_id)
-                        for context in contexts
-                    )
-                )
+
+                def dispatch(context):
+                    payload = {"project_id": pid, "run_id": run_id}
+                    payload[SIGNATURE_FIELD] = sign_task("run_parse", payload, context.api_token)
+                    return tasks.run_parse({"backend": context}, **payload)
+
+                await asyncio.gather(*(dispatch(context) for context in contexts))
                 assert current_context() is contexts[0]
 
         with ThreadPoolExecutor(max_workers=3) as pool:

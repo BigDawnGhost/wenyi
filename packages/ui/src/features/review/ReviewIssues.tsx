@@ -85,7 +85,7 @@ export function ReviewIssues({
           </Select>
         </div>
       </div>
-      <ul aria-label={t("common.reviewIssues")} className="divide-y border-y">
+      <ul aria-label={t("common.reviewIssues")} className="divide-y divide-subtle border-y border-subtle">
         {filtered.map((item) => {
           const state = itemStatuses[item.status || "pending"];
           return (
@@ -102,7 +102,7 @@ export function ReviewIssues({
                 </span>
                 <Badge variant={state.tone}>{t(state.key)}</Badge>
               </div>
-              <p className="text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">
+              <p className="select-text text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">
                 {item.detail || t(itemType(item))}
               </p>
               <details>

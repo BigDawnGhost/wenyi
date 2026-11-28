@@ -16,7 +16,6 @@ from .writer_common import _ch_title, _manifest_target_lang, output_backend
 WRITER_OPERATIONS = MappingProxyType(
     {
         "export.style": ("docx.chinese_font",),
-        "export.source_markup": ("markup.japanese_ruby",),
         "export.metadata": ("export.language_metadata",),
     }
 )
@@ -40,7 +39,6 @@ def export_plan(
     store: AssembleStore,
     format: str,
     *,
-    punctuation_normalize: bool = True,
     bilingual: bool = False,
     order: Literal["target_first", "source_first"] = "target_first",
     preserve_source_style: bool = False,
@@ -83,7 +81,6 @@ def export_plan(
             phase="export",
             format=format,
             backend=backend,
-            punctuation_normalize=punctuation_normalize,
             source_identity=identity,
             bilingual=bilingual,
             order=order,

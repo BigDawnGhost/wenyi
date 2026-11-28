@@ -29,7 +29,7 @@ async function desktop(page: Page, pending = false) {
   }, { origin, token, pending });
 }
 
-test("Desktop settings replaces app navigation and keeps structured drafts between categories", async ({ page }) => {
+test("Desktop settings replaces app navigation and persists workflow edits across reloads", async ({ page }) => {
   await desktop(page);
   await fakeApi(page, {}, origin);
   await page.goto("/");
@@ -42,34 +42,38 @@ test("Desktop settings replaces app navigation and keeps structured drafts betwe
   await expect(page).toHaveURL("/settings");
   const sidebar = page.getByRole("complementary");
   await expect(sidebar).toHaveCount(1);
+  await expect(page.locator("#sidebar-navigation")).toBeVisible();
   expect(await shell!.evaluate(node => node === document.querySelector("#sidebar-navigation"))).toBe(true);
   await expect(page.getByRole("navigation", { name: "Settings navigation" })).toBeVisible();
   await expect(nav).toHaveCount(0);
   await page.getByRole("link", { name: "Workflow", exact: true }).click();
   await page.getByLabel("Polishing", { exact: true }).uncheck();
+  await expect(page.getByText("Global settings saved", { exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Models & connections", exact: true }).click();
-  await page.locator("#provider-models").getByLabel("API provider", { exact: true }).click();
+  await page.getByRole("button", { name: "Edit provider deepseek" }).click();
+  await page.getByLabel("API provider", { exact: true }).click();
   await expect(page.getByRole("listbox")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page).toHaveURL("/settings/providers");
   await expect(page.locator('[role="listbox"]')).toHaveCount(0);
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await page.getByRole("link", { name: "Workflow", exact: true }).click();
   await expect(page.getByLabel("Polishing", { exact: true })).not.toBeChecked();
   await page.reload();
   await expect(page).toHaveURL("/settings/workflow");
-  await expect(page.getByLabel("Polishing", { exact: true })).toBeChecked();
+  await expect(page.getByLabel("Polishing", { exact: true })).toBeEnabled();
+  await expect(page.getByLabel("Polishing", { exact: true })).not.toBeChecked();
   await page.getByRole("button", { name: "Back", exact: true }).click();
   await expect(page).toHaveURL("/");
   await page.goto(`/projects/${pid}`);
-  await expect(nav.getByRole("link")).toHaveCount(1);
-  await expect(nav.getByRole("link")).toHaveText("Projects");
+  await expect(nav.getByRole("link")).toHaveText(["Projects", "Settings"]);
 });
 
 test("lazy credentials do not blank settings after its configuration loads", async ({ page }) => {
   await desktop(page);
   await fakeApi(page, {
     "/desktop/credentials": {
-      default: { mode: "environment", available: false, storage: "environment" },
+      deepseek: { mode: "environment", available: false, storage: "environment" },
     },
   }, origin);
   let releaseConfig = () => {};
@@ -106,12 +110,13 @@ test("lazy credentials do not blank settings after its configuration loads", asy
     await expect(page.getByRole("heading", { name: "General", exact: true })).toBeVisible();
     await expect(page.getByLabel("Interface language")).toBeVisible();
     await page.getByRole("link", { name: "Models & connections", exact: true }).click();
-    await expect(page.locator("#provider-models").getByLabel("API provider", { exact: true })).toBeVisible();
-    await expect(page.locator("#key-default")).toBeVisible();
+    await page.getByRole("button", { name: "Edit provider deepseek" }).click();
+    await expect(page.getByLabel("API provider", { exact: true })).toBeVisible();
+    const env = page.getByLabel("API key environment variable", { exact: true });
+    await expect(env).toHaveCount(0);
     releaseCredential();
-    // The native field keeps environment controls visible alongside the masked API key.
-    await expect(page.locator("#credential-secret-default")).toBeVisible();
-    await expect(page.locator("#key-default")).toBeVisible();
+    await expect(page.getByLabel("API key", { exact: true })).toBeVisible();
+    await expect(env).toHaveCount(0);
   } finally {
     releaseConfig();
     releaseCredential();
@@ -307,8 +312,8 @@ test("Desktop healthy socket reduces requests, retains reconciliation and resume
   await page.clock.runFor(1000);
   await expect.poll(() => total() - beforeStats).toBeGreaterThanOrEqual(1);
   await settleQueries();
-  // Desktop translation frames refresh chapters and workflow, not project or stats.
-  const translationPaths = ["/chapters", "/workflow"].map(path => `/projects/${pid}${path}`);
+  // Saved batch frames refresh chapter counts and usage; the stage label is already live.
+  const translationPaths = ["/chapters", "/stats"].map(path => `/projects/${pid}${path}`);
   const beforeTranslation = translationPaths.map(path => counts[path] || 0);
   socket!.send(JSON.stringify({ kind: "translation", project_id: pid, run_id: "run-a", label: "Saved local batch" }));
   await expect(page.getByRole("status")).toContainText("Saved local batch");
@@ -343,6 +348,120 @@ test("Desktop healthy socket reduces requests, retains reconciliation and resume
   await expect.poll(() => total() - beforeFallback).toBeGreaterThanOrEqual(8);
   console.log(`Desktop fixture: quiet healthy 10s=0 requests; disconnected 10s=${total() - beforeFallback}`);
 });
+
+test("a matching first socket snapshot does not repeat the initial HTTP reads", async ({ page }) => {
+  await desktop(page);
+  await fakeApi(page, {}, origin);
+  await page.routeWebSocket("**/ws/**", socket => {
+    socket.onMessage(() => socket.send(JSON.stringify({ kind: "snapshot", project })));
+  });
+  const counts: Record<string, number> = {};
+  page.on("request", request => {
+    if (request.url().startsWith(origin))
+      counts[request.url()] = (counts[request.url()] || 0) + 1;
+  });
+  await page.goto(`/projects/${pid}`);
+  await expect(page.getByRole("heading", { name: "Test Book" })).toBeVisible();
+  await expect(page.getByText("Progress connection: Live")).toBeVisible();
+  await page.waitForTimeout(1200);
+  for (const suffix of ["", "/chapters", "/workflow", "/stats"])
+    expect(counts[`${origin}/projects/${pid}${suffix}`]).toBe(1);
+});
+
+for (const connection of ["initial", "reconnected"]) {
+  test(`the ${connection} socket snapshot reconciles a stale in-flight project read`, async ({ page }) => {
+    await desktop(page);
+    await fakeApi(page, {}, origin);
+    const sockets: WebSocketRoute[] = [];
+    await page.routeWebSocket("**/ws/**", ws => {
+      sockets.push(ws);
+      if (connection === "reconnected" && sockets.length === 1)
+        ws.onMessage(() => ws.send(JSON.stringify({ kind: "snapshot", project })));
+    });
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const latest = { ...project, name: "Project updated during subscription" };
+    const heldRead = connection === "initial" ? 1 : 2;
+    let reads = 0;
+    await page.route(`${origin}/projects/${pid}`, async route => {
+      const current = ++reads;
+      if (current === heldRead) await held;
+      await route.fulfill({ json: current <= heldRead ? project : latest });
+    });
+    await page.goto(`/projects/${pid}`);
+    if (connection === "reconnected") {
+      await expect(page.getByRole("heading", { name: "Test Book" })).toBeVisible();
+      await expect(page.getByText("Progress connection: Live")).toBeVisible();
+      sockets[0].close();
+    }
+    await expect.poll(() => reads).toBe(heldRead);
+    await expect(page.getByText("Progress connection: Live")).toBeVisible();
+    sockets.at(-1)!.send(JSON.stringify({ kind: "snapshot", project: latest }));
+    release();
+    await expect(page.getByRole("heading", { name: latest.name })).toBeVisible();
+    expect(reads).toBe(heldRead + 1);
+  });
+}
+
+test("a final socket event follows an initial chapter read before going idle", async ({ page }) => {
+  await desktop(page);
+  await fakeApi(page, {}, origin);
+  let socket!: WebSocketRoute;
+  await page.routeWebSocket("**/ws/**", ws => {
+    socket = ws;
+    ws.onMessage(() => ws.send(JSON.stringify({ kind: "snapshot", project })));
+  });
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  let reads = 0;
+  await page.route(`${origin}/projects/${pid}/chapters`, async route => {
+    const first = ++reads === 1;
+    if (first) await held;
+    await route.fulfill({ json: [{
+      index: 0, title: first ? "Old chapter" : "Final chapter",
+      status: "done", word_count: 1, target_word_count: first ? 0 : 1,
+      review_status: "pending", review_issue_count: 0,
+    }] });
+  });
+  await page.goto(`/projects/${pid}`);
+  await expect.poll(() => reads).toBe(1);
+  await expect(page.getByText("Progress connection: Live")).toBeVisible();
+  const refreshed = page.waitForResponse(`${origin}/projects/${pid}`);
+  socket.send(JSON.stringify({ kind: "final", project_id: pid, run_id: "run-a" }));
+  // Observe the event-triggered refresh before releasing the pre-event body.
+  await refreshed;
+  release();
+  await expect(page.getByRole("cell", { name: "Final chapter", exact: true })).toBeVisible();
+  expect(reads).toBe(2);
+});
+
+for (const kind of ["state", "final", "error"]) {
+  test(`Desktop ${kind} bypasses the batch refresh delay`, async ({ page }) => {
+    await desktop(page);
+    await page.clock.install({ time: new Date("2025-01-01T00:00:00Z") });
+    await page.clock.pauseAt(new Date("2025-01-02T00:00:00Z"));
+    await fakeApi(page, {}, origin);
+    let socket!: WebSocketRoute;
+    await page.routeWebSocket("**/ws/**", ws => { socket = ws; });
+    let reads = 0;
+    await page.route(`${origin}/projects/${pid}`, route => {
+      reads++;
+      return route.fulfill({ json: project });
+    });
+    await page.goto(`/projects/${pid}`);
+    await expect.poll(async () => {
+      await page.clock.runFor(50);
+      return page.getByRole("heading", { name: "Test Book" }).count();
+    }).toBe(1);
+    await expect(page.getByText("Progress connection: Live")).toBeVisible();
+    await page.clock.runFor(1000);
+    await page.clock.runFor(0);
+    const before = reads;
+    socket.send(JSON.stringify({ kind, project_id: pid, run_id: "run-a" }));
+    // The browser clock stays paused: a 500ms timer cannot satisfy this.
+    await expect.poll(() => reads).toBeGreaterThan(before);
+  });
+}
 
 test("lazy route failure is visible", async ({ page }) => {
   await desktop(page);
@@ -406,27 +525,6 @@ for (const kind of ["state", "final"]) {
   });
 }
 
-test("navigating between routes keeps the sidebar shell as the same node", async ({ page }) => {
-  await desktop(page);
-  await fakeApi(page, {}, origin);
-  await page.goto("/");
-  await page.locator("#sidebar-navigation").waitFor();
-  await page.evaluate(() => {
-    (window as unknown as { __shellNav?: Element | null }).__shellNav =
-      document.querySelector("#sidebar-navigation");
-  });
-  await page.locator('a[href="/settings"]').click();
-  await expect(page).toHaveURL("/settings");
-  await expect(page.locator("#sidebar-navigation")).toBeVisible();
-  expect(
-    await page.evaluate(
-      () =>
-        (window as unknown as { __shellNav?: Element | null }).__shellNav ===
-        document.querySelector("#sidebar-navigation"),
-    ),
-  ).toBe(true);
-});
-
 test("Desktop HTTP errors remain visible", async ({ page }) => {
   await desktop(page);
   await fakeApi(page, {}, origin);
@@ -436,10 +534,7 @@ test("Desktop HTTP errors remain visible", async ({ page }) => {
   await expect(page.getByText("Local database is unavailable")).toBeVisible();
 });
 
-// Every shared suite the Desktop host no longer registers still needs proof that the
-// Desktop bootstrap can render it. One parameterised smoke covers each module with a
-// real route, so a shared component that breaks only under the native bootstrap is not
-// left with a Web-only guard.
+// Web runs the full suites. Check their targets under a cold Desktop bootstrap once per route.
 type SharedRenderSmoke = {
   module: string;
   route: string;
@@ -463,18 +558,21 @@ const SHARED_RENDER_SMOKE: SharedRenderSmoke[] = [
   { module: "sidebar", route: "/", slot: "sidebar" },
   { module: "sidebar-motion", route: "/", slot: "sidebar" },
   { module: "style-editing", route: `/projects/${pid}/style`, slot: "page.header" },
+  { module: "tabs", route: "/tests/tabs-harness.html", role: "tablist" },
 ] as const;
 
-for (const smoke of SHARED_RENDER_SMOKE) {
-  test(`Desktop bootstrap renders the shared ${smoke.module} suite`, async ({ page }) => {
+for (const route of new Set(SHARED_RENDER_SMOKE.map(smoke => smoke.route))) {
+  const suites = SHARED_RENDER_SMOKE.filter(smoke => smoke.route === route);
+  test(`Desktop bootstrap renders ${suites.map(smoke => smoke.module).join(", ")}`, async ({ page }) => {
     await desktop(page);
     await fakeApi(page, {}, origin);
-    await page.goto(smoke.route);
-    const target = smoke.role ? page.getByRole(smoke.role).first()
-      : smoke.testId ? page.getByTestId(smoke.testId)
-        : page.locator(`[data-slot="${smoke.slot}"]`);
-    await expect(target).toBeVisible();
-    // The bootstrap must survive the render: no fallback to the Web transport.
+    await page.goto(route);
+    for (const smoke of suites) {
+      const target = smoke.role ? page.getByRole(smoke.role).first()
+        : smoke.testId ? page.getByTestId(smoke.testId)
+          : page.locator(`[data-slot="${smoke.slot}"]`);
+      await expect(target, smoke.module).toBeVisible();
+    }
     await expect(page.locator('[data-runtime-state="pending"]')).toHaveCount(0);
   });
 }

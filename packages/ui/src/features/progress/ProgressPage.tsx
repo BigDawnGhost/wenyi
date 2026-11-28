@@ -2,6 +2,7 @@ import { StatusBadge } from "../../components/StatusBadge";
 import { useI18n } from "../../i18n";
 import { useParams, Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Pause, Play, type LucideIcon } from "lucide-react";
 import { api, isProjectBusy } from "../../api/client";
 import type { ChapterSummary } from "../../api/types";
 import { useProjectQuery } from "../../lib/projectQuery";
@@ -51,7 +52,7 @@ export default function ProgressPage() {
       invalidate();
       toast.success(
         kind === "pause"
-          ? tr("progress.pauseRequestedSavingCompletedWork")
+          ? tr("progress.pauseRequested")
           : tr("progress.taskSubmitted"),
       );
     },
@@ -64,6 +65,31 @@ export default function ProgressPage() {
     project?.total_word_count ||
     0;
   const paused = project?.status === "paused";
+  // Which control the header offers, as data rather than as three conditional
+  // elements: the button survives the switch and keeps its hover state.
+  const taskControl =
+    busy && project?.status !== "parsing"
+      ? {
+          kind: "pause" as const,
+          label: "progress.pause" as const,
+          icon: Pause,
+          pending: action.isPending || project?.status === "pausing",
+        }
+      : paused || project?.status === "error"
+        ? {
+            kind: "resume" as const,
+            label: "progress.resumeTask" as const,
+            icon: Play,
+            pending: action.isPending,
+          }
+        : !busy && !paused && project?.status !== "error" && project?.fmt
+          ? {
+              kind: "translate" as const,
+              label: "common.startTranslation" as const,
+              icon: Play,
+              pending: action.isPending,
+            }
+          : null;
   const pct = total > 0 ? Math.round((done / total) * 100) : 0;
 
   return (
@@ -76,39 +102,22 @@ export default function ProgressPage() {
           title: project?.title || tr("progress.waitingForSource"),
         })}
         actions={
-          <>
-            {!busy &&
-              !paused &&
-              project?.status !== "error" &&
-              project?.fmt && (
-                <Button
-                  disabled={action.isPending}
-                  onClick={() => action.mutate("translate")}
-                >
-                  {tr("common.startTranslation")}
-                </Button>
-              )}
-            {busy && project?.status !== "parsing" && (
-              <Button
-                variant="outline"
-                disabled={action.isPending || project?.status === "pausing"}
-                onClick={() => action.mutate("pause")}
-              >
-                {tr("progress.pause")}
-              </Button>
-            )}
-            {(paused || project?.status === "error") && (
-              <Button
-                disabled={action.isPending}
-                onClick={() => action.mutate("resume")}
-              >
-                {tr("progress.resumeTask")}
-              </Button>
-            )}
-          </>
+          /* One button that changes role, not three that take turns being
+             mounted. Swapping the element under a stationary cursor unmounts the
+             hovered control and mounts a fresh one, and the replacement has never
+             been hovered, so its background animates in from transparent — the
+             flash. Keeping the same node keeps the hover state with it. */
+          taskControl && (
+            <TaskControlButton
+              label={tr(taskControl.label)}
+              icon={taskControl.icon}
+              pending={taskControl.pending}
+              onClick={() => action.mutate(taskControl.kind)}
+            />
+          )
         }
       />
-      <PageContainer className="space-y-4">
+      <PageContainer className="mx-auto w-full max-w-5xl space-y-4">
         <ErrorNotice
           error={
             projectQuery.error ||
@@ -126,10 +135,12 @@ export default function ProgressPage() {
               {project && <StatusBadge status={project.status} />}
             </div>
             <div className="text-sm">
-              {done} / {total}
+              {/* Held until the chapter list arrives, so the pair does not read
+                  "0 / 0" and then jump to real numbers a beat later. */}
+              {chapterQuery.isPending ? "—" : `${done} / ${total}`}
             </div>
             <Progress value={pct} />
-            <div className="border-t pt-4 space-y-3">
+            <div className="pt-4 space-y-3">
               <h3 className="text-sm font-medium">
                 {tr("progress.totalUsageRunTime")}
               </h3>
@@ -145,20 +156,20 @@ export default function ProgressPage() {
           connected={connected}
           busy={busy}
         />
-        <p className="text-xs text-muted-foreground">
-          {tr("progress.progressConnection")}:{" "}
-          {connected ? tr("progress.live") : tr("progress.polling")}
-        </p>
-        {chapters.length > 0 && (
-          <div className="space-y-2">
+        <Card className="flex flex-wrap items-center justify-between gap-2 p-4 text-xs text-muted-foreground">
+          <p>
+            {tr("progress.progressConnection")}:{" "}
+            {connected ? tr("progress.live") : tr("progress.polling")}
+          </p>
+          {chapterQuery.isPending ? null : chapters.length > 0 && (
             <Link
-              className="text-sm text-primary underline"
+              className="text-xs text-primary underline underline-offset-4"
               to={`/projects/${pid}/contents`}
             >
               {tr("contents.readContentsSource")}
             </Link>
-          </div>
-        )}
+          )}
+        </Card>
         <ChapterTable
           pid={pid}
           chapters={chapters}
@@ -166,6 +177,40 @@ export default function ProgressPage() {
         />
       </PageContainer>
     </>
+  );
+}
+
+function TaskControlButton({
+  label,
+  icon,
+  pending,
+  onClick,
+}: {
+  label: string;
+  icon: LucideIcon;
+  pending: boolean;
+  onClick: () => void;
+}) {
+  const Idle = icon;
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      className="relative shrink-0 border border-border text-muted-foreground"
+      aria-label={label}
+      title={label}
+      aria-busy={pending || undefined}
+      // Not `disabled`: that applies the disabled face (half opacity, no shadow)
+      // for the length of the request, so the icon dims and comes back — a blink
+      // at the corner of the header. The ref guard stops the second press instead.
+      onClick={() => { if (!pending) onClick(); }}
+    >
+      {/* Play or pause, nothing else. A spinner in between added a third glyph —
+          one that also animates — for the length of the request, so the control
+          flickered through a state the role never has. */}
+      <Idle className="h-4 w-4" aria-hidden="true" />
+    </Button>
   );
 }
 
@@ -192,8 +237,8 @@ function ChapterTable({
     <Card>
       <CardContent className="p-0 overflow-x-auto">
         <ErrorNotice error={translate.error} />
-        <table className="w-full min-w-[704px] text-sm">
-          <thead className="border-b text-xs text-muted-foreground">
+        <table className="w-full min-w-176 text-sm">
+          <thead className="border-b border-subtle text-xs tracking-wide text-muted-foreground">
             <tr>
               {[
                 tr("common.chapter"),
@@ -204,7 +249,7 @@ function ChapterTable({
               ].map((h) => (
                 <th
                   key={h}
-                  className="whitespace-nowrap text-left p-3 font-medium"
+                  className="whitespace-nowrap text-left px-4 py-3.5 font-medium"
                 >
                   {h}
                 </th>
@@ -213,17 +258,17 @@ function ChapterTable({
           </thead>
           <tbody>
             {chapters.map((c) => (
-              <tr key={c.index} className="border-b last:border-0">
-                <td className="w-full min-w-64 max-w-0 p-3 [overflow-wrap:anywhere]">
+              <tr key={c.index} className="border-b border-subtle last:border-0">
+                <td className="w-full min-w-64 max-w-0 px-4 py-3.5 [overflow-wrap:anywhere]">
                   {c.title_translated?.trim() ||
                     c.title.trim() ||
                     tr("common.untitledChapter")}
                 </td>
-                <td className="p-3 tabular-nums">{c.word_count}</td>
-                <td className="p-3">
+                <td className="px-4 py-3.5 tabular-nums">{c.word_count}</td>
+                <td className="px-4 py-3.5">
                   <StatusBadge status={c.status} context="chapter" />
                 </td>
-                <td className="p-3">
+                <td className="px-4 py-3.5">
                   {c.review_issue_count > 0 ? (
                     <Badge variant="warning">
                       {tr("progress.reviewIssueCount", {
@@ -240,13 +285,14 @@ function ChapterTable({
                     </Badge>
                   )}
                 </td>
-                <td className="p-3">
+                <td className="px-4 py-3.5">
                   {c.status !== "done" && (
                     <Button
                       size="sm"
                       variant="outline"
-                      disabled={busy || translate.isPending}
-                      onClick={() => translate.mutate(c.index)}
+                      disabled={busy}
+                      aria-busy={translate.isPending || undefined}
+                      onClick={() => { if (!translate.isPending) translate.mutate(c.index); }}
                     >
                       {tr("progress.translateChapter")}
                     </Button>

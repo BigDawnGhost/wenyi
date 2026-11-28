@@ -16,7 +16,7 @@ from urllib.parse import unquote, urlsplit
 
 from bs4 import BeautifulSoup
 
-from .export_view import AssembleStore
+from wenyi_core.markup import _epub_native
 
 # File kinds that travel inside the source container and must be packaged beside the
 # export. XHTML/OPF/NCX stay out so the whole book is never resident in memory.
@@ -174,8 +174,13 @@ def _package_html_resources(
     href_prefix: str,
     zip_resources: dict[str, bytes] | None = None,
     inline: bool = False,
+    warnings: list[str] | None = None,
 ) -> tuple[str, dict[str, tuple[str, bytes]]]:
-    """Package references using the exclusive source contract of ``_load_html_resource``."""
+    """Package references using the exclusive source contract of ``_load_html_resource``.
+
+    Internal references that fail to resolve are appended to ``warnings`` when given.
+    Fragment and remote references stay exempt because they are kept by design.
+    """
     soup = BeautifulSoup(html, "html.parser")
     packaged: dict[str, tuple[str, bytes]] = {}
     href_by_reference: dict[str, str] = {}
@@ -187,6 +192,13 @@ def _package_html_resources(
             return href_by_reference[reference]
         loaded = _load_html_resource(reference, source_dir=source_dir, zip_resources=zip_resources)
         if loaded is None:
+            stripped = reference.strip()
+            if (
+                warnings is not None
+                and stripped
+                and not stripped.startswith(("#", "http://", "https://", "//"))
+            ):
+                warnings.append(f"unresolved media reference: {reference}")
             return reference
         media_type, payload = loaded
         if inline:
@@ -220,8 +232,20 @@ def _embed_html_resources(
     *,
     source_dir: str,
     zip_resources: dict[str, bytes] | None = None,
+    prefer_native: bool = False,
 ) -> str:
     """Inline readable local/container media while retaining data and remote references."""
+    if prefer_native and zip_resources is None:
+
+        def load(reference: str) -> tuple[str, bytes] | None:
+            if reference.lstrip().lower().startswith("data:"):
+                return None
+            return _load_html_resource(reference, source_dir=source_dir)
+
+        rendered = _epub_native.html_inline_media(html, load)
+        if rendered is not None:
+            return rendered
+
     rewritten, _packaged = _package_html_resources(
         html,
         source_dir=source_dir,
@@ -230,19 +254,3 @@ def _embed_html_resources(
         inline=True,
     )
     return rewritten
-
-
-def _template_resource_source(
-    store: AssembleStore,
-    manifest: dict,
-    source_path: str,
-) -> str:
-    """Return the HTML file whose directory resolves template media references."""
-    if manifest.get("fmt") == "pdf":
-        from ..ingest.pdf_reader import pdf_cache_html_path
-
-        source_hash = manifest.get("source_sha256")
-        if not isinstance(source_hash, str):
-            raise ValueError("PDF manifest has no valid source_sha256")
-        return pdf_cache_html_path(store.source_dir, source_hash)
-    return source_path

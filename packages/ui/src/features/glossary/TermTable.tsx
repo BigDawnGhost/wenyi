@@ -3,6 +3,7 @@ import { useI18n } from "../../i18n";
 import { Button } from "../../components/ui/button";
 import { Card, CardContent } from "../../components/ui/card";
 import { Badge } from "../../components/ui/badge";
+import { EmptyState } from "../../components/ui/misc";
 import { Eye, Pencil, Trash2 } from "lucide-react";
 import { PAGE_SIZE, termTypes } from "./termTypes";
 
@@ -74,7 +75,7 @@ export function TermTable({
   return (
     <Card>
       <CardContent className="overflow-x-auto p-0">
-        <table className="w-full min-w-[640px] table-fixed text-sm">
+        <table className="w-full min-w-160 table-fixed text-sm">
           <colgroup>
             <col className="w-10" />
             <col />
@@ -82,9 +83,9 @@ export function TermTable({
             <col className="w-36" />
             <col className="w-24" />
           </colgroup>
-          <thead className="whitespace-nowrap border-b text-xs text-muted-foreground">
+          <thead className="whitespace-nowrap border-b border-subtle text-xs tracking-wide text-muted-foreground">
             <tr>
-              <th className="text-left p-3 font-medium">
+              <th className="text-left px-4 py-3.5 font-medium">
                 <input
                   type="checkbox"
                   aria-label={tr("glossary.selectPage")}
@@ -97,16 +98,16 @@ export function TermTable({
                   onChange={onToggleSelectAll}
                 />
               </th>
-              <th className="text-left p-3 font-medium">
+              <th className="text-left px-4 py-3.5 font-medium">
                 {tr("glossary.sourceTerm")}
               </th>
-              <th className="text-left p-3 font-medium">
+              <th className="text-left px-4 py-3.5 font-medium">
                 {tr("glossary.translatedTerm")}
               </th>
-              <th className="text-left p-3 font-medium">
+              <th className="text-left px-4 py-3.5 font-medium">
                 {tr("common.type")}
               </th>
-              <th className="text-right p-3 font-medium">
+              <th className="text-right px-4 py-3.5 font-medium">
                 {tr("common.actions")}
               </th>
             </tr>
@@ -115,36 +116,35 @@ export function TermTable({
             {(terms || []).map((t: Term) => (
               <tr
                 key={t.source}
-                className="border-b last:border-0 hover:bg-muted/40"
+                className="border-b border-subtle last:border-0 transition-colors hover:bg-hover"
               >
-                <td className="p-3">
+                <td className="px-4 py-3.5">
                   <input
                     type="checkbox"
                     checked={selected.has(t.source)}
                     onChange={() => onToggleSelect(t.source)}
                   />
                 </td>
-                <td className="p-3 font-medium">
-                  <span className="block truncate" title={t.source}>
+                <td className="px-4 py-3.5 font-medium">
+                  <span className="block select-text truncate" title={t.source}>
                     {t.source}
                   </span>
                 </td>
-                <td className="p-3">
-                  <span className="block truncate" title={t.target}>
+                <td className="px-4 py-3.5">
+                  <span className="block select-text truncate" title={t.target}>
                     {t.target}
                   </span>
                 </td>
-                <td className="p-3">
+                <td className="px-4 py-3.5">
                   <Badge variant="outline">
                     {termTypes()[t.type || ""] || t.type}
                   </Badge>
                 </td>
-                <td className="p-3 text-right">
+                <td className="px-4 py-3.5 text-right">
                   <div className="flex justify-end gap-1">
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="h-8 w-8"
                       aria-label={tr(readOnly ? "glossary.termDetails" : "glossary.editTerm")}
                       onClick={() => onEdit(t)}
                     >
@@ -155,7 +155,6 @@ export function TermTable({
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="h-8 w-8"
                       disabled={readOnly}
                       aria-label={tr("glossary.deleteTerm")}
                       onClick={() => onDelete(t.source)}
@@ -168,15 +167,14 @@ export function TermTable({
             ))}
             {terms && terms.length === 0 && (
               <tr>
-                <td
-                  colSpan={5}
-                  className="p-8 text-center text-muted-foreground text-sm"
-                >
-                  {tr(
-                    searchQuery || type
-                      ? "glossary.noMatchingTerms"
-                      : "glossary.noTermsYetTermsAreExtractedDuring",
-                  )}
+                <td colSpan={5}>
+                  <EmptyState>
+                    {tr(
+                      searchQuery || type
+                        ? "glossary.noMatchingTerms"
+                        : "glossary.noTermsYetTermsAreExtractedDuring",
+                    )}
+                  </EmptyState>
                 </td>
               </tr>
             )}

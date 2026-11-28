@@ -6,6 +6,7 @@ mod diagnostics;
 mod diagnostics_ui;
 mod graphics;
 mod instance;
+mod interface_zoom;
 mod ipc_error;
 mod library_choose;
 mod local_connection;
@@ -13,10 +14,14 @@ mod migration;
 mod mutex;
 mod native_drop;
 mod native_export;
+mod native_preferences;
+mod notifications;
 mod paths;
 mod process;
 mod profile;
 mod publish;
+#[cfg(any(windows, test))]
+mod uninstall;
 mod updates;
 
 use crate::mutex::lock;
@@ -39,7 +44,7 @@ fn trusted(url: &tauri::Url) -> bool {
 #[derive(Default)]
 struct State {
     connection: Option<String>,
-    error: Option<&'static str>,
+    error: Option<String>,
     closing: bool,
     background: bool,
 }
@@ -58,7 +63,7 @@ impl State {
     fn script(&self) -> String {
         let status: String = if self.closing {
             "window.__WENYI_DESKTOP_CLOSING__=true;window.dispatchEvent(new Event('wenyi:desktop-closing'));".into()
-        } else if let Some(error) = self.error {
+        } else if let Some(error) = &self.error {
             format!("window.__WENYI_DESKTOP_ERROR__={};window.dispatchEvent(new CustomEvent('wenyi:desktop-error',{{detail:window.__WENYI_DESKTOP_ERROR__}}));", serde_json::to_string(error).unwrap())
         } else if let Some(connection) = &self.connection {
             format!("window.__WENYI_DESKTOP_CLOSING__=false;window.__WENYI_DESKTOP_ERROR__=undefined;window.__WENYI_DESKTOP_STATUS__=undefined;window.__WENYI_DESKTOP__={connection};window.dispatchEvent(new Event('wenyi:desktop-ready'));")
@@ -80,12 +85,9 @@ struct Engine {
 }
 
 /// The same launch path is used at startup and to recover a failed installation.
-fn start_backend(
-    app: &tauri::AppHandle,
-    engine: &Engine,
-    recovery: bool,
-) -> Result<(), &'static str> {
+fn start_backend(app: &tauri::AppHandle, engine: &Engine, recovery: bool) -> Result<(), String> {
     let diagnostics = app.state::<diagnostics::Diagnostics>();
+    let notifications = app.state::<notifications::Center>();
     let resources = app.path().resource_dir().map_err(|_| {
         process::Failure::Setup("Local resources unavailable.").report(&diagnostics)
     })?;
@@ -94,16 +96,17 @@ fn start_backend(
         if engine.closed.load(Ordering::SeqCst)
             || (!recovery && engine.closing.load(Ordering::SeqCst))
         {
-            return Err("Wenyi is closing.");
+            return Err("Wenyi is closing.".into());
         }
         if owner.as_mut().is_some_and(|backend| !backend.exited()) {
-            return Err("The previous local engine has not stopped. Quit and reopen Wenyi.");
+            return Err("The previous local engine has not stopped. Quit and reopen Wenyi.".into());
         }
         let (backend, ready) = process::Backend::spawn(
             &resources,
             engine.workspace.as_deref(),
             &engine.native_owner,
             diagnostics.inner().clone(),
+            notifications.inner(),
         )
         .map_err(|failure| failure.report(&diagnostics))?;
         *owner = Some(backend);
@@ -119,12 +122,14 @@ fn start_backend(
                 diagnostics::Event::EngineReady,
                 serde_json::json!({}),
             );
+            notifications.arm();
             let state = app.state::<Arc<Mutex<State>>>();
             let mut state = lock(&state);
             state.connected(connection);
             Ok(())
         }
         Err(failure) => {
+            notifications.disarm();
             let message = failure.report(&diagnostics);
             let mut owner = lock(&engine.child);
             if let Some(backend) = owner.as_mut() {
@@ -158,8 +163,8 @@ fn publish_background(app: &tauri::AppHandle, state: &Mutex<State>) {
     }
 }
 
-fn fail(app: &tauri::AppHandle, state: &Mutex<State>, error: &'static str) {
-    lock(state).error = Some(error);
+fn fail(app: &tauri::AppHandle, state: &Mutex<State>, error: &str) {
+    lock(state).error = Some(error.to_string());
     publish(app, state);
 }
 
@@ -253,6 +258,10 @@ fn main() {
     let data_dir = match args.as_slice() {
         [] => None,
         [flag, path] if flag == "--data-dir" => Some(std::path::PathBuf::from(path)),
+        #[cfg(windows)]
+        [flag, selection] if flag == "--uninstall-user-data" => {
+            std::process::exit(uninstall::run(selection));
+        }
         [flag] if flag == "--version" || flag == "-V" => {
             println!("Wenyi Desktop {}", env!("WENYI_DESKTOP_VERSION"));
             return;
@@ -316,6 +325,8 @@ fn main() {
         diagnostics_ui::startup_failure(&diagnostics);
         return;
     }
+    #[cfg(windows)]
+    notifications::set_process_app_user_model_id();
     graphics::configure();
     let state = Arc::new(Mutex::new(State::default()));
     let closing = Arc::new(AtomicBool::new(false));
@@ -331,6 +342,7 @@ fn main() {
     };
     let startup_engine = engine.clone();
     let startup_state = state.clone();
+    let notification_workspace = workspace.clone();
     let tray_available = Arc::new(AtomicBool::new(false));
     let setup_tray = tray_available.clone();
     let app = tauri::Builder::default()
@@ -339,6 +351,7 @@ fn main() {
         .manage(diagnostics.clone())
         .manage(Arc::new(diagnostics_ui::ExportControl::default()))
         .manage(engine)
+        .manage(interface_zoom::InterfaceZoom::new(&workspace))
         .manage(updates::Updates::new())
         .plugin(tauri_plugin_updater::Builder::new()
             .pubkey(env!("WENYI_UPDATER_PUBLIC_KEY"))
@@ -362,6 +375,11 @@ fn main() {
             diagnostics_ui::desktop_diagnostics_cancel,
             diagnostics_ui::desktop_diagnostics_clear,
             diagnostics_ui::desktop_diagnostics_open,
+            notifications::desktop_notifications_set_locale,
+            notifications::desktop_notifications_permission,
+            notifications::desktop_notifications_enabled,
+            notifications::desktop_notifications_set_enabled,
+            interface_zoom::desktop_interface_zoom,
         ])
         .on_window_event(|window, event| {
             // A WebviewWindow's native drops are emitted as window events.
@@ -378,11 +396,35 @@ fn main() {
             let reload_state = startup_state.clone();
             let webview_data = paths::webview(&workspace);
             std::fs::create_dir_all(&webview_data)?;
+            // The center owns policy and the platform sink; the engine and the
+            // tray keep their existing lifecycles. It must be managed before the
+            // engine thread starts, because start_backend reads it from state.
+            let notifications = notifications::install(
+                app.handle(),
+                app.state::<diagnostics::Diagnostics>().inner().clone(),
+                &notification_workspace,
+            );
+            app.manage(notifications);
+            // Overlap Python startup with WebView creation. State retains an
+            // early ready/error result for the initialization/page-load scripts;
+            // the UI still cannot issue requests before the owned engine is ready.
+            let handle = app.handle().clone();
+            let backend_engine = startup_engine.clone();
+            let backend_state = startup_state.clone();
+            std::thread::spawn(move || {
+                if backend_engine.closing.load(Ordering::SeqCst) { return; }
+                if let Err(error) = start_backend(&handle, &backend_engine, false) {
+                    fail(&handle, &backend_state, &error);
+                    return;
+                }
+                publish(&handle, &backend_state);
+            });
             // The shared shell reserves 752 logical px for content plus the 240 px
             // expanded sidebar, so a narrower minimum would clip settings behind a
             // horizontal scrollbar; 1024 leaves room for both scrollbar styles.
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+            let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("Wenyi").inner_size(1280.0, 850.0).min_inner_size(1024.0, 600.0)
+                .visible(false)
                 .data_directory(webview_data)
                 .initialization_script(lock(&startup_state).script())
                 .on_navigation(trusted)
@@ -395,6 +437,8 @@ fn main() {
                     }
                 })
                 .build()?;
+            app.state::<interface_zoom::InterfaceZoom>().restore(&window);
+            window.show()?;
             setup_tray.store(background::install(app.handle())?, Ordering::SeqCst);
             let handle = app.handle().clone();
             updates::check_on_startup(&handle);
@@ -408,6 +452,8 @@ fn main() {
                 let mut health_ticks = 0;
                 while !monitor_engine.closed.load(Ordering::SeqCst) {
                     // Updates temporarily own closing and can restore this same engine.
+                    // Their owner manages notification admission synchronously;
+                    // this poll must not disarm an engine that just recovered.
                     if monitor_engine.closing.load(Ordering::SeqCst) {
                         reported_exit = false;
                         std::thread::sleep(std::time::Duration::from_millis(250));
@@ -422,6 +468,9 @@ fn main() {
                     }
                     if !reported_exit && lock(&monitor_engine.child).as_mut().is_some_and(|backend| backend.is_ready() && backend.exited()) {
                         reported_exit = true;
+                        let center = monitor_handle.state::<notifications::Center>();
+                        center.engine_stopped();
+                        center.disarm();
                         monitor_handle.state::<diagnostics::Diagnostics>().record(
                             diagnostics::Source::Native, diagnostics::Event::EngineFailed,
                             serde_json::json!({"stage": "running", "reason": "process_exited"}),
@@ -431,21 +480,20 @@ fn main() {
                     std::thread::sleep(std::time::Duration::from_millis(250));
                 }
             });
-            std::thread::spawn(move || {
-                // Serialize spawning with close so quit never outruns child ownership.
-                if startup_engine.closing.load(Ordering::SeqCst) { return; }
-                if let Err(error) = start_backend(&handle, &startup_engine, false) {
-                    fail(&handle, &startup_state, error);
-                    return;
-                }
-                publish(&handle, &startup_state);
-            });
             Ok(())
         })
         .build(application_context());
     let app = match app {
         Ok(app) => app,
         Err(_) => {
+            // Setup may fail after spawning, before any event-loop shutdown
+            // handler exists. Close admission first, then take the same ownership
+            // mutex used by start_backend so a late spawn cannot escape cleanup.
+            closing.store(true, Ordering::SeqCst);
+            closed.store(true, Ordering::SeqCst);
+            if let Some(mut backend) = lock(&child).take() {
+                backend.shutdown();
+            }
             diagnostics_ui::startup_failure(&diagnostics);
             return;
         }
@@ -483,6 +531,7 @@ fn main() {
             _ => false,
         };
         if begin_shutdown(requested, &closing) {
+            handle.state::<notifications::Center>().stop();
             handle.state::<native_drop::Grants>().clear();
             handle.state::<native_export::Saves>().close();
             lock(&state).closing = true;
@@ -559,7 +608,7 @@ mod tests {
             connection: Some("secret".into()),
             ..Default::default()
         };
-        state.error = Some("Safe failure");
+        state.error = Some("Safe failure".to_string());
         assert!(!state.script().contains("secret"));
         assert!(state.script().contains("__WENYI_DESKTOP_ERROR__"));
         state.closing = true;
@@ -604,7 +653,7 @@ mod tests {
         state.background = true;
         for status in 0..4 {
             state.connection = (status == 1).then(|| "{}".into());
-            state.error = (status == 2).then_some("Safe failure");
+            state.error = (status == 2).then(|| "Safe failure".to_string());
             state.closing = status == 3;
             assert!(state
                 .script()

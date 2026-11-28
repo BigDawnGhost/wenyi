@@ -1,4 +1,4 @@
-import { createTranslator, type Locale, type MessageKey } from "./catalog";
+import { createTranslator, isMessageKey, type Locale, type MessageKey } from "./catalog";
 
 type Translator = ReturnType<typeof createTranslator>;
 
@@ -25,7 +25,18 @@ export function workflowStageLabel(
   fallback: string,
   t: Translator,
 ) {
-  return stages[id] ? t(stages[id]) : fallback;
+  // Two shapes arrive here. A bare stage id ("translation") names one of the fixed
+  // stages. A message key, optionally carrying an argument such as
+  // "progress.stage.arbitration:2", is one the pipeline raised for a specific run,
+  // and needs the key translated with that argument interpolated.
+  if (id.startsWith("progress.stage.")) {
+    // Cached progress from older engines encoded the first round without an argument.
+    const label = id === "progress.stage.reviewRound1" ? "progress.stage.reviewRound:1" : id;
+    const [key, argument] = label.split(":");
+    if (!isMessageKey(key)) return t("workflow.unknownStage");
+    return t(key, argument ? { round: argument, count: argument } : undefined);
+  }
+  return Object.hasOwn(stages, id) ? t(stages[id]) : fallback;
 }
 
 const operations: Record<string, MessageKey> = {
@@ -38,6 +49,7 @@ const operations: Record<string, MessageKey> = {
   "polish.body": "settings.polishing",
   "glossary.extract": "workflow.terms",
   "glossary.align_history": "accounting.alignTerms",
+  "glossary.note": "createProject.glossaryNotes",
   "annotation.align": "settings.paragraphAnnotationAlignment",
   "review.scan": "accounting.reviewScan",
   "review.verify": "accounting.reviewVerify",
@@ -52,7 +64,7 @@ const operations: Record<string, MessageKey> = {
 
 /** Keep unfamiliar operation IDs visible until a translation is registered. */
 export function operationLabel(id: string, t: Translator) {
-  return operations[id]
+  return Object.hasOwn(operations, id)
     ? t(operations[id])
     : workflowStageLabel(id, id || "—", t);
 }

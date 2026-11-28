@@ -1,39 +1,33 @@
 import { useI18n, type MessageKey } from "../../i18n";
 import { statusLabel } from "../../i18n/status";
 import { errorMessage } from "../../lib/error-codes";
-import { Lock } from "lucide-react";
-export function ErrorNotice({ error }: { error?: unknown }) {
+import { cn } from "../../lib/utils";
+
+export function ErrorNotice({
+  error,
+  children,
+  className,
+}: {
+  error?: unknown;
+  /** A caller-built message, for notices that are not a caught error. */
+  children?: React.ReactNode;
+  className?: string;
+}) {
   // The hook runs before the early return so the call order stays stable.
   const { t } = useI18n();
-  if (!error) return null;
+  // Either an error to format or a caller-built message: both are this same
+  // panel, and a page that had its own copy was one edit away from drifting.
+  if (!error && !children) return null;
   return (
     <div
       role="alert"
-      className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
+      className={cn(
+        "rounded-md border-l-4 border-l-destructive bg-destructive/10 p-3 text-sm text-destructive",
+        className,
+      )}
     >
-      {errorMessage(error, t)}
+      {children ?? errorMessage(error, t)}
     </div>
-  );
-}
-
-/** One consistent line for every page that becomes read-only while a project task runs. */
-export function ReadOnlyNotice({
-  className,
-  reason = "running",
-}: {
-  className?: string;
-  /** "source": the source is parsed but AI preparation has not finished yet. */
-  reason?: "running" | "source";
-}) {
-  const { t } = useI18n();
-  return (
-    <p
-      role="status"
-      className={`flex items-center gap-2 text-sm text-muted-foreground ${className ?? ""}`}
-    >
-      <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-      {t(reason === "source" ? "common.readOnlyUntilPrepared" : "common.readOnlyWhileRunning")}
-    </p>
   );
 }
 
@@ -61,7 +55,7 @@ export function StructuredData({
     );
   if (typeof value !== "object")
     return (
-      <span className="whitespace-pre-wrap break-words text-sm">
+      <span className="select-text whitespace-pre-wrap break-words text-sm">
         {typeof value === "boolean"
           ? value
             ? tr("data.yes")
@@ -73,21 +67,21 @@ export function StructuredData({
     return (
       <div className="space-y-3">
         {value.map((item, i) => (
-          <div key={i} className="rounded border p-3">
+          <div key={i} className="rounded border border-subtle p-3">
             <StructuredData value={item} depth={depth + 1} />
           </div>
         ))}
       </div>
     );
   return (
-    <dl className="space-y-2 text-sm">
+    <dl className="select-text space-y-2 text-sm">
       {Object.entries(value as Record<string, unknown>).map(([key, item]) => (
         <div
           key={key}
           className={
             depth < 2
               ? "grid grid-cols-[minmax(100px,180px)_1fr] gap-1"
-              : "space-y-1 border-l pl-3"
+              : "space-y-1 border-l border-subtle pl-3"
           }
         >
           <dt className="break-words text-muted-foreground">

@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import pytest
 import yaml
 from pydantic import ValidationError
 from wenyi_core.config import _DEFAULT_CONFIG_YAML, Config
@@ -34,18 +35,19 @@ class TestConfigFileCreation(unittest.TestCase):
 
             self.assertTrue(created)
             self.assertTrue(path.is_file())
-            self.assertEqual(cfg.llm.providers["default"].kind, "deepseek")
+            self.assertEqual(set(cfg.llm.providers), {"deepseek"})
+            self.assertEqual(cfg.llm.providers["deepseek"].kind, "deepseek")
             self.assertEqual(
                 resolve_routes(cfg.llm)["translation.body"].endpoint, "https://api.deepseek.com"
             )
             self.assertEqual(
                 provider_spec("deepseek").adapter_type().default_api_key_env, "DEEPSEEK_API_KEY"
             )
-            self.assertEqual(set(cfg.llm.tiers), {"strong", "cheap", "fast"})
-            self.assertEqual(cfg.llm.models[cfg.llm.tiers["strong"]].model, "deepseek-flash")
-            self.assertEqual(cfg.llm.models[cfg.llm.tiers["cheap"]].model, "deepseek-flash")
-            self.assertEqual(cfg.llm.models[cfg.llm.tiers["fast"]].model, "deepseek-flash")
-            self.assertTrue(cfg.llm.models[cfg.llm.tiers["fast"]].options["thinking"])
+            self.assertEqual(set(cfg.llm.models), {"deepseek/deepseek-flash"})
+            self.assertEqual(
+                {route.model for route in cfg.llm.routes.values()}, {"deepseek/deepseek-flash"}
+            )
+            self.assertTrue(cfg.llm.models["deepseek/deepseek-flash"].options["thinking"])
             for profile in cfg.llm.models.values():
                 self.assertEqual(profile.options["reasoning_effort"], "high")
             self.assertFalse(hasattr(cfg.llm, "api_key"))
@@ -58,8 +60,7 @@ class TestConfigFileCreation(unittest.TestCase):
             self.assertEqual(cfg.output.bilingual_order, "target_first")
             self.assertFalse(cfg.output.bilingual_preserve_source_style)
             self.assertTrue(cfg.output.about_page)
-            self.assertTrue(cfg.output.punctuation_normalize)
-            self.assertIn("  punctuation_normalize: true", generated)
+            self.assertNotIn("punctuation_normalize", generated)
             self.assertNotIn("\npunctuation:\n", generated)
             self.assertTrue(cfg.pipeline.review)
             self.assertEqual(cfg.pipeline.align_retry_limit, 2)
@@ -69,7 +70,9 @@ class TestConfigFileCreation(unittest.TestCase):
             self.assertEqual(cfg.pipeline.review_concurrency, 4)
             self.assertEqual(cfg.pipeline.review_output_retries, 2)
             self.assertTrue(cfg.pipeline.review_agent_loop)
-            self.assertEqual(resolve_routes(cfg.llm)["review.verify"].tier, "strong")
+            self.assertEqual(
+                resolve_routes(cfg.llm)["review.verify"].profile, "deepseek/deepseek-flash"
+            )
             self.assertEqual(cfg.pipeline.review_agent_max_evidence_rounds, 2)
             self.assertTrue(cfg.pipeline.review_conflict_arbitration)
             self.assertTrue(cfg.pipeline.review_fix_loop)
@@ -85,13 +88,17 @@ class TestConfigFileCreation(unittest.TestCase):
             self.assertEqual(cfg.pipeline.rolling_context_tokens, 512)
             self.assertIn("rolling_context_tokens: 512", generated)
             self.assertNotIn("rolling_context_segments", generated)
+            self.assertEqual(cfg.pipeline.synopsis_source_tokens, 8000)
+            self.assertEqual(cfg.pipeline.synopsis_reduce_tokens, 12000)
+            self.assertIn("synopsis_source_tokens: 8000", generated)
+            self.assertIn("synopsis_reduce_tokens: 12000", generated)
             self.assertNotIn("glossary_scope", generated)
             self.assertNotIn("glossary_scope", cfg.pipeline.model_dump())
 
     def test_removed_glossary_scope_is_rejected(self):
         for scope in ("chapter", "full", None):
             with self.subTest(scope=scope):
-                with self.assertRaisesRegex(ValidationError, "glossary_scope"):
+                with pytest.raises(ValidationError, match="glossary_scope"):
                     Config.from_dict({"pipeline": {"glossary_scope": scope}})
 
     def test_removed_segment_char_keys_are_rejected(self):
@@ -101,13 +108,34 @@ class TestConfigFileCreation(unittest.TestCase):
     def test_rolling_context_tokens_accept_zero_and_reject_negative_budgets(self):
         cfg = Config.from_dict({"pipeline": {"rolling_context_tokens": 0}})
         self.assertEqual(cfg.pipeline.rolling_context_tokens, 0)
-        with self.assertRaisesRegex(ValidationError, "rolling_context_tokens"):
+        with pytest.raises(ValidationError, match="rolling_context_tokens"):
             Config.from_dict({"pipeline": {"rolling_context_tokens": -1}})
+
+    def test_synopsis_token_budgets_load_from_yaml(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "config.yaml"
+            path.write_text(
+                "pipeline:\n  synopsis_source_tokens: 16000\n  synopsis_reduce_tokens: 24000\n",
+                encoding="utf-8",
+            )
+            cfg = Config.load(str(path))
+        self.assertEqual(cfg.pipeline.synopsis_source_tokens, 16000)
+        self.assertEqual(cfg.pipeline.synopsis_reduce_tokens, 24000)
+        self.assertEqual(cfg.pipeline.prescan_concurrency, 4)
+
+    def test_synopsis_token_budgets_require_positive_integers(self):
+        for key in ("synopsis_source_tokens", "synopsis_reduce_tokens"):
+            for value in (0, -1, 1.5, "invalid", None):
+                with self.subTest(key=key, value=value):
+                    with pytest.raises(ValidationError, match=key):
+                        Config.from_dict({"pipeline": {key: value}})
+            cfg = Config.from_dict({"pipeline": {key: 1}})
+            self.assertEqual(getattr(cfg.pipeline, key), 1)
 
     def test_segment_budgets_guard_batch_only(self):
         # max_tokens_per_batch=0 would degrade packing to one request per segment
         # (audit Y-3); max_tokens_per_segment=0 legitimately disables splitting.
-        with self.assertRaisesRegex(ValidationError, "max_tokens_per_batch"):
+        with pytest.raises(ValidationError, match="max_tokens_per_batch"):
             Config.from_dict({"segment": {"max_tokens_per_batch": 0}})
         cfg = Config.from_dict({"segment": {"max_tokens_per_segment": 0}})
         self.assertEqual(cfg.segment.max_tokens_per_segment, 0)
@@ -118,7 +146,7 @@ class TestConfigFileCreation(unittest.TestCase):
             {"rolling_context_segments": 0, "rolling_context_tokens": 128},
         ):
             with self.subTest(pipeline=pipeline):
-                with self.assertRaisesRegex(ValidationError, "rolling_context_segments"):
+                with pytest.raises(ValidationError, match="rolling_context_segments"):
                     Config.from_dict({"pipeline": pipeline})
 
     def test_load_never_overwrites_existing_config(self):
@@ -144,7 +172,9 @@ class TestConfigFileCreation(unittest.TestCase):
         self.assertEqual(cfg.pipeline.review_concurrency, 4)
         self.assertEqual(cfg.pipeline.review_output_retries, 2)
         self.assertTrue(cfg.pipeline.review_agent_loop)
-        self.assertEqual(resolve_routes(cfg.llm)["review.verify"].tier, "strong")
+        self.assertEqual(
+            resolve_routes(cfg.llm)["review.verify"].profile, "deepseek/deepseek-flash"
+        )
         self.assertEqual(cfg.pipeline.review_agent_max_evidence_rounds, 2)
         self.assertTrue(cfg.pipeline.review_conflict_arbitration)
         self.assertTrue(cfg.pipeline.review_fix_loop)
@@ -152,25 +182,22 @@ class TestConfigFileCreation(unittest.TestCase):
         self.assertEqual(cfg.pipeline.review_clean_confirmations, 2)
         self.assertTrue(cfg.pipeline.review_autofix)
         self.assertEqual(cfg.pipeline.pdf_backend, "mineru")
+        self.assertEqual(cfg.pipeline.synopsis_source_tokens, 8000)
+        self.assertEqual(cfg.pipeline.synopsis_reduce_tokens, 12000)
 
     def test_about_page_can_be_disabled(self):
         cfg = Config.from_dict({"output": {"about_page": False}})
 
         self.assertFalse(cfg.output.about_page)
 
-    def test_export_punctuation_normalization_can_be_disabled(self):
-        cfg = Config.from_dict({"output": {"punctuation_normalize": False}})
-
-        self.assertFalse(cfg.output.punctuation_normalize)
-
     def test_unknown_config_sections_are_rejected(self):
         for section in ("punctuation", "pipline"):
             with self.subTest(section=section):
-                with self.assertRaisesRegex(ValueError, "Unknown configuration sections"):
+                with pytest.raises(ValueError, match="Unknown configuration sections"):
                     Config.from_dict({section: {}})
 
     def test_config_root_must_be_a_mapping(self):
-        with self.assertRaisesRegex(ValueError, "must be a mapping"):
+        with pytest.raises(ValueError, match="must be a mapping"):
             Config.from_dict(["pipeline"])
 
     def test_compatible_reasoning_style_is_loaded(self):
@@ -178,8 +205,8 @@ class TestConfigFileCreation(unittest.TestCase):
             {
                 "llm": {
                     "providers": {"local": {"kind": "ollama", "reasoning_style": "deepseek"}},
-                    "models": {"m": {"provider": "local", "model": "m"}},
-                    "tiers": {tier: "m" for tier in ("strong", "cheap", "fast")},
+                    "models": {"local/m": {}},
+                    "routes": {op: {"model": "local/m"} for op in Config().llm.routes},
                 }
             }
         )

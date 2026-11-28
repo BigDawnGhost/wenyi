@@ -67,15 +67,17 @@ class ReviewChunkService:
         target_overrides: Mapping[tuple[int, int], str] | None = None,
         review_round: int | None = None,
         on_chunk_finished: Callable[[int], None] | None = None,
+        flush_usage: Callable[[], Any] | None = None,
     ) -> list[dict]:
         """Review contiguous chapter blocks in parallel and return chapter-local issue indices.
         Use blocks around three translation batches to reduce calls and repeated context.
         Convert valid block-local indices by the block offset and reject invalid positions.
         Supply the full glossary to every fresh reviewer request and share the same
         snapshot across workers. Completed chunks and initial traces bypass model calls.
-        Read fixed target/glossary snapshots. Recursively bisect malformed output and retry
+        Read fixed target/glossary snapshots. Recursively bisect invalid output and retry
         single paragraphs a bounded number of times. Merge results in original block order
-        for determinism.
+        for determinism. When ``flush_usage`` is provided it runs on the main thread after
+        each completed chunk checkpoint so interrupted scans keep finished-chunk usage.
         """
         budget = self._config.segment.max_tokens_per_batch * 3
         chunks = self.pack_contiguous(text_segs, budget)
@@ -176,6 +178,19 @@ class ReviewChunkService:
                 ):
                     reused_initial = existing_initial
                 else:
+                    if (
+                        len(chunk) > 1
+                        and existing_initial
+                        and existing_initial.get("status") == "failed"
+                    ):
+                        failure = existing_initial.get("error")
+                        # Older runs stored the provider error type directly.
+                        if isinstance(failure, dict) and (
+                            failure.get("reason") == "truncated_response"
+                            or failure.get("type")
+                            in ("TruncatedResponseError", "_SafeTruncatedResponseError")
+                        ):
+                            raise ReviewOutputError("truncated_response")
                     initial_trace = {
                         "agent_id": initial_id,
                         "chapter": chapter_index,
@@ -193,6 +208,7 @@ class ReviewChunkService:
                 # into fallback during recovery. Session-level content fingerprints guard against
                 # ordinary source-content changes.
                 local_issues = [dict(issue) for issue in reused_initial["issues"]]
+                glossary_alerts = reused_initial.get("glossary_alerts", [])
                 repaired = bool(reused_initial.get("json_repaired"))
                 if repaired:
                     buffer_event(
@@ -220,11 +236,17 @@ class ReviewChunkService:
                     debug.write_json(initial_path, initial_trace)
 
                 try:
+                    object_contexts = (
+                        evidence.object_contexts(chapter_index, chunk_base, len(chunk))
+                        if evidence is not None and chapter_index is not None
+                        else []
+                    )
                     review_result = self._reviewer.review_result(
                         srcs,
                         tgts,
                         terms,
                         trace=trace if debug is not None else None,
+                        **({"object_contexts": object_contexts} if any(object_contexts) else {}),
                     )
                 except Exception as error:
                     if debug is not None and initial_trace is not None:
@@ -233,6 +255,8 @@ class ReviewChunkService:
                             "type": type(error).__name__,
                             "message": str(error),
                         }
+                        if isinstance(error, ReviewOutputError):
+                            initial_trace["error"]["reason"] = error.reason
                         debug.write_json(initial_path, initial_trace)
                     raise
                 repaired = review_result.repaired
@@ -251,10 +275,12 @@ class ReviewChunkService:
                     else:
                         raise ReviewOutputError("invalid_issue_index")
                 initial_issue_count = len(review_result.issues)
+                glossary_alerts = review_result.glossary_alerts
                 if debug is not None and initial_trace is not None:
                     initial_trace["status"] = "finished"
                     initial_trace["json_repaired"] = repaired
                     initial_trace["issues"] = local_issues
+                    initial_trace["glossary_alerts"] = glossary_alerts
                     debug.write_json(initial_path, initial_trace)
                     if chapter_index is not None:
                         debug.record_initial_issues(
@@ -329,6 +355,10 @@ class ReviewChunkService:
                         "initial_issues": local_issues_before_agent,
                         "dismissed": dismissed,
                         "fallback_reason": fallback_reason,
+                        "glossary_alerts": [
+                            {**a, "chapter": chapter_index, "index": chunk_base + a["index"]}
+                            for a in glossary_alerts
+                        ],
                     },
                 )
             return mapped
@@ -402,6 +432,8 @@ class ReviewChunkService:
                     results.append(review_one(job))
                     if on_chunk_finished:
                         on_chunk_finished(len(job[1]))
+                    if flush_usage:
+                        flush_usage()
             else:
                 ordered_results: list[list[dict] | None] = [None] * len(jobs)
                 with ThreadPoolExecutor(max_workers=workers) as ex:
@@ -414,6 +446,8 @@ class ReviewChunkService:
                         ordered_results[position] = future.result()
                         if on_chunk_finished:
                             on_chunk_finished(segment_count)
+                        if flush_usage:
+                            flush_usage()
                 results = [result for result in ordered_results if result is not None]
         finally:
             if debug is not None:

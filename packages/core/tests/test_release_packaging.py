@@ -6,12 +6,18 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import stat
 import subprocess
+import sys
+import tarfile
 import zipfile
+from email.parser import BytesParser
 from pathlib import Path
 
 import pytest
+from packaging.requirements import Requirement
+from packaging.version import Version
 
 pytestmark = pytest.mark.packaging
 
@@ -115,6 +121,53 @@ def test_release_tag_prerelease_policy(versions, repository, tag):
             versions.resolve(repository, tag)
 
 
+@pytest.mark.parametrize("tag", ["v1.2.3", "v1.2.4rc1", None])
+def test_cli_distributions_require_the_matching_core(versions, repository, tmp_path_factory, tag):
+    cli = repository / "packages/cli"
+    cli.mkdir(parents=True)
+    source = ROOT / "packages/cli"
+    for name in ("pyproject.toml", "hatch_build.py", "README.md", "LICENSE"):
+        shutil.copyfile(source / name, cli / name)
+    package = cli / "wenyi_cli"
+    package.mkdir()
+    (package / "__init__.py").touch()
+    git(repository, "add", "packages")
+    git(repository, "-c", "core.hooksPath=/dev/null", "commit", "-m", "Add CLI package")
+    if tag:
+        git(repository, "tag", "-f", tag)
+    expected = versions.resolve(repository, tag or "")["python"]
+
+    def build(directory, output, *args):
+        subprocess.run(
+            [sys.executable, "-I", "-m", "hatchling", "build", "-d", str(output), *args],
+            cwd=directory,
+            check=True,
+        )
+
+    def verify(metadata):
+        headers = BytesParser().parsebytes(metadata, headersonly=True)
+        assert Version(headers["Version"]) == Version(expected)
+        requirements = [Requirement(value) for value in headers.get_all("Requires-Dist", [])]
+        core = [req for req in requirements if req.name == "wenyi-core"]
+        assert core == [Requirement(f"wenyi-core=={expected}")]
+
+    dist = repository / "dist"
+    build(cli, dist)
+    (sdist,) = dist.glob("*.tar.gz")
+    extracted = tmp_path_factory.mktemp("cli-sdist")
+    with tarfile.open(sdist) as archive:
+        archive.extractall(extracted, filter="data")
+    (unpacked,) = extracted.iterdir()
+    verify((unpacked / "PKG-INFO").read_bytes())
+    rebuilt = extracted / "rebuilt"
+    build(unpacked, rebuilt, "-t", "wheel")
+    for output in (dist, rebuilt):
+        (wheel,) = output.glob("*.whl")
+        with zipfile.ZipFile(wheel) as archive:
+            (metadata,) = (name for name in archive.namelist() if name.endswith("/METADATA"))
+            verify(archive.read(metadata))
+
+
 def test_desktop_bundle_includes_native_icons_for_every_platform():
     project = ROOT / "apps/desktop"
     config = json.loads((project / "tauri.conf.json").read_text())
@@ -144,6 +197,11 @@ def test_cli_zip_preserves_executable_mode(tmp_path):
     target = tmp_path / "cli.zip"
     script("package_release").cli_archive(binary, target)
     with zipfile.ZipFile(target) as archive:
+        assert archive.read("LICENSE") == (ROOT / "LICENSE").read_bytes()
+        assert (
+            archive.read("THIRD_PARTY_NOTICES.md")
+            == (ROOT / "packages/core/THIRD_PARTY_NOTICES.md").read_bytes()
+        )
         info = archive.getinfo("wenyi")
         assert info.create_system == 3
         assert stat.S_IMODE(info.external_attr >> 16) == 0o755
@@ -155,6 +213,49 @@ def test_cli_zip_preserves_executable_mode(tmp_path):
         if shutil.which("unzip"):
             subprocess.run(["unzip", str(target), "-d", str(tmp_path / "extracted")], check=True)
             subprocess.run([str(tmp_path / "extracted/wenyi")], check=True)
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [None, "missing", "stale", "undeclared", "wrong-license", "missing-stdlib", "extra-dll"],
+)
+def test_core_wheel_requires_the_declared_license_texts(tmp_path, monkeypatch, fault):
+    verifier = script("check_wheel_resources")
+    monkeypatch.setattr(verifier, "ROOT", tmp_path)
+    (tmp_path / "LICENSE").write_bytes(b"first-party license")
+    resource = "wenyi_core/i18n/data/example.txt"
+    data = tmp_path / "packages/core" / resource
+    data.parent.mkdir(parents=True)
+    data.write_bytes(b"resource")
+    notice = "THIRD_PARTY_NOTICES.md"
+    (tmp_path / "packages/core" / notice).write_bytes(b"upstream license and copyright")
+    wheel = tmp_path / "wenyi_core-1.0-cp310-abi3-linux_x86_64.whl"
+    info = "wenyi_core-1.0.dist-info"
+    expression = "MIT" if fault == "wrong-license" else "GPL-3.0-only"
+    with zipfile.ZipFile(wheel, "w") as archive:
+        archive.writestr(resource, b"resource")
+        archive.writestr("wenyi_core/markup/_epub_native.abi3.so", b"extension")
+        for name in ("COPYRIGHT-library.html", "licenses/MIT.txt", "licenses/Apache-2.0.txt"):
+            if fault != "missing-stdlib":
+                archive.writestr(f"wenyi_core/_licenses/rust-std/{name}", b"toolchain notices")
+        if fault == "extra-dll":
+            archive.writestr("wenyi_core.libs/unreviewed.dll", b"unexpected")
+        archive.writestr(
+            f"{info}/METADATA",
+            f"Name: wenyi-core\nLicense-Expression: {expression}\nLicense-File: LICENSE\n"
+            + ("" if fault == "undeclared" else f"License-File: {notice}\n"),
+        )
+        archive.writestr(f"{info}/licenses/LICENSE", b"first-party license")
+        if fault != "missing":
+            archive.writestr(
+                f"{info}/licenses/{notice}",
+                b"only an SPDX list" if fault == "stale" else b"upstream license and copyright",
+            )
+    if fault is None:
+        verifier.verify_wheel(wheel, "wenyi-core")
+    else:
+        with pytest.raises((ValueError, KeyError)):
+            verifier.verify_wheel(wheel, "wenyi-core")
 
 
 @pytest.mark.parametrize("version", ["1.2.3", "1.2.4-rc.1", "1.2.4-dev.17+gabc"])
@@ -299,15 +400,22 @@ def test_sidecar_smoke_test_uses_a_private_user_profile(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_DATA_HOME", str(real / "data"))
     launches = []
 
-    def launch(executable, workspace, env, **kwargs):
+    def launch(executable, workspace, env, *, failed_stage=None, failure_code=None):
         profile = Path(env["HOME"])
         assert profile.is_dir() and workspace.parent == profile.parent
-        launches.append(env)
+        launches.append((env, failed_stage, failure_code))
 
     monkeypatch.setattr(sidecar, "smoke_launch", launch)
-    sidecar.smoke_test(tmp_path / "wenyi-engine")
-    assert len(launches) == 2
-    for env in launches:
+    expected = "1.2.3rc1.dev4+g123"
+    sidecar.smoke_test(tmp_path / "wenyi-engine", expected)
+    assert [
+        (env["WENYI_DESKTOP_ENGINE_VERSION"], stage, code) for env, stage, code in launches
+    ] == [
+        (expected, None, None),
+        (expected, "runtime", None),
+        (f"{expected}.otherbuild", "application", "version_mismatch"),
+    ]
+    for env, _, _ in launches:
         # The engine resolves the shared catalog from these, so none may name the real one.
         assert env["HOME"] == env["USERPROFILE"] != str(real)
         assert "XDG_DATA_HOME" not in env
@@ -380,7 +488,8 @@ def test_desktop_rebuild_preflight_requires_an_existing_stable_release(
         # PATH may resolve bash to the WSL launcher rather than Git for Windows.
         git_root = Path(git(ROOT, "--exec-path")).parents[2]
         git_bash = git_root / "bin" / "bash.exe"
-        assert git_bash.is_file(), "Git for Windows Bash is required for workflow checks"
+        if not git_bash.is_file():
+            pytest.skip("Git for Windows Bash is required for workflow checks")
         bash = str(git_bash)
     # Override gh in this shell so the actual workflow guard runs entirely offline.
     fake_gh = 'gh() { printf "%s\\n" "$PUBLISHED_STABLE"; return "$GH_EXIT_CODE"; }\n'
@@ -399,6 +508,70 @@ def test_desktop_rebuild_preflight_requires_an_existing_stable_release(
     # A shell-launch failure must not pass as an expected admission rejection.
     assert "workflow-guard-started\n" in result.stdout, result.stdout + result.stderr
     assert (result.returncode == 0) is accepted, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+@pytest.mark.parametrize("fails", [False, True])
+@pytest.mark.parametrize("newline", [b"\n", b"\r\n"])
+def test_desktop_backend_suite_restores_tag_after_portable_flag_check(
+    tmp_path, monkeypatch, legacy, fails, newline
+):
+    import yaml
+
+    document = yaml.load(
+        (ROOT / ".github/workflows/desktop.yml").read_text(), Loader=yaml.BaseLoader
+    )
+    step = next(
+        step
+        for step in document["jobs"]["local-package"]["steps"]
+        if step.get("name") == "Desktop backend suite"
+    )
+    assert step["shell"] == "bash"
+    assert step["run"].startswith("uv run --no-sync python - <<'PY'\n")
+    program = step["run"].split("\n", 1)[1].rsplit("\nPY", 1)[0]
+    path = tmp_path / "apps/desktop/backend/tests/test_desktop_entry.py"
+    path.parent.mkdir(parents=True)
+    assertion = (
+        b"assert observed == [1]" if legacy else b"assert len(observed) == 1 and observed[0] != 0"
+    )
+    original = newline.join([b"def check_flag(observed):", b"    " + assertion, b""])
+    path.write_bytes(original)
+    monkeypatch.chdir(tmp_path)
+    calls = []
+
+    def run(command, *, check):
+        calls.append(command)
+        assert check is True
+        namespace = {}
+        exec(compile(path.read_bytes(), str(path), "exec"), namespace)
+        for value in (1, 4):
+            namespace["check_flag"]([value])
+        for observed in ([], [0], [1, 4]):
+            with pytest.raises(AssertionError):
+                namespace["check_flag"](observed)
+        if fails:
+            raise subprocess.CalledProcessError(1, command)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    if fails:
+        with pytest.raises(subprocess.CalledProcessError):
+            exec(compile(program, "desktop-backend-workflow", "exec"), {})
+    else:
+        exec(compile(program, "desktop-backend-workflow", "exec"), {})
+    assert calls == [
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-q",
+            "-n",
+            "auto",
+            "--dist",
+            "loadgroup",
+            "apps/desktop/backend/tests",
+        ]
+    ]
+    assert path.read_bytes() == original
 
 
 @pytest.mark.parametrize("file", ["tests.yml", "build.yml", "desktop.yml"])
@@ -562,13 +735,29 @@ def test_pypi_workflow_only_publishes_verified_release_artifacts():
         assert f"uv build --no-sources --package {package} --out-dir dist/pypi" in commands
     assert "--all-packages" not in commands
     assert "check_wheel_resources.py dist/pypi" in commands
+    assert "core_native_notices.py --check" in commands
     assert "for extension in whl tar.gz" in commands
+    assert "uv export --locked --package wenyi-cli --no-dev --no-emit-workspace" in commands
+    assert 'uv pip install --python "$environment/bin/python" --offline --no-index' in commands
+    assert ' "$distributions"/wenyi_cli-*."$extension"' in commands
     assert "uv pip check" in commands
     assert "version(package)" in commands
+    assert '"$environment/bin/python" -I scripts/release/smoke_document_formats.py' in commands
     assert '"$environment/bin/wenyi" languages' in commands
     assert "uv publish" not in commands
 
-    assert document["jobs"]["publish-core"]["needs"] == "build"
+    wheels = document["jobs"]["wheels"]
+    assert wheels["needs"] == "build"
+    wheel_builder = next(
+        step for step in wheels["steps"] if "cibuildwheel@" in step.get("uses", "")
+    )
+    assert wheel_builder["with"]["package-dir"] == "${{ steps.core.outputs.sdist }}"
+    assert wheel_builder["env"]["CIBW_BUILD"] == "cp310-*"
+    assert "wenyi_core.markup._epub_native" in wheel_builder["env"]["CIBW_TEST_COMMAND"]
+    assert any(
+        "check_wheel_resources.py wheelhouse" in step.get("run", "") for step in wheels["steps"]
+    )
+    assert document["jobs"]["publish-core"]["needs"] == ["build", "wheels"]
     assert "secrets." not in str(document)
     producer = next(
         step for step in build["steps"] if "actions/upload-artifact@" in step.get("uses", "")
@@ -590,7 +779,11 @@ def test_pypi_workflow_only_publishes_verified_release_artifacts():
             for step in publish["steps"]
             if "actions/download-artifact@" in step.get("uses", "")
         )
-        assert producer["with"]["name"] == consumer["with"]["name"]
+        if job == "publish-core":
+            assert consumer["with"]["pattern"] == "pypi-*"
+            assert consumer["with"]["merge-multiple"] == "true"
+        else:
+            assert producer["with"]["name"] == consumer["with"]["name"]
 
 
 def test_pypi_pending_publishers_have_distinct_package_identities():

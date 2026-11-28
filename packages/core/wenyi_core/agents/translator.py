@@ -1,4 +1,4 @@
-"""Translation agent using the strong tier.
+"""Translation agent using the body translation route.
 Guarantee paragraph alignment: N source paragraphs must produce N corresponding
 translations. Request an equal-length JSON array, retry count mismatches up to
 align_retry_limit, then translate paragraphs individually. This final fallback prevents
@@ -7,11 +7,15 @@ entire paragraphs from being omitted.
 
 from __future__ import annotations
 
+import json
+
+from ..alignment.objects import marked_sources
 from ..llm.json_parser import JsonParseError
 from ..llm.retrying import TruncatedResponseError
 from ..models.glossary import GlossaryTerm
 from . import prompts
 from .base import Agent, Messages
+from .note_tools import batch_note_tools
 
 
 class AlignmentError(Exception):
@@ -80,7 +84,16 @@ class Translator(Agent):
                     raise ValueError(
                         f"Annotation {item_index} in paragraph {segment_index} has no string source"
                     )
-                segment_items.append({"target_key": target_key, "source": source})
+                reference = {"target_key": target_key, "source": source}
+                if "marker" in item:
+                    if not isinstance(item["marker"], str) or not isinstance(
+                        item.get("source_offset"), str
+                    ):
+                        raise ValueError(
+                            "Protected object context requires a marker and source offset"
+                        )
+                    reference.update(marker=item["marker"], source_offset=item["source_offset"])
+                segment_items.append(reference)
             normalized.append(segment_items)
         return normalized
 
@@ -104,11 +117,12 @@ class Translator(Agent):
         Returns the translations and the three-turn transcript for optional polish continuation.
         """
         n = len(sources)
+        model_sources = marked_sources(sources, annotation_contexts or [[] for _ in sources])
         system = self.render(
             "translator_system",
             src=self.src,
             tgt=self.tgt,
-        )
+        ) + prompts.protected_object_guidance(model_sources)
         user = self.render(
             "translator_user",
             src=self.src,
@@ -119,9 +133,7 @@ class Translator(Agent):
                 glossary_terms,
                 source_lang=self.src,
                 genre=self.language_policy.context.genre,
-                note_source="\n".join(sources)
-                if self.config.pipeline.terminology_context
-                else None,
+                note_source="\n".join(sources) if self.config.pipeline.use_glossary_notes else None,
             ),
             annotation_contexts=prompts.render_annotation_contexts(
                 annotation_contexts or [[] for _ in sources]
@@ -130,9 +142,16 @@ class Translator(Agent):
             context=context or "(none)",
             n=n,
             n_minus_1=n - 1,
-            numbered_source=prompts.numbered(sources),
+            numbered_source=prompts.numbered(model_sources),
             next_source=prompts.render_source_reference(next_source),
         )
+        tools = (
+            batch_note_tools(glossary_terms, "\n".join(sources))
+            if self.config.pipeline.glossary_note_workers
+            else None
+        )
+        if tools is not None:
+            user += "\n" + self.render("glossary_note_lookup")
         messages: Messages = [
             {"role": "system", "content": system},
             {"role": "user", "content": user},
@@ -141,6 +160,22 @@ class Translator(Agent):
         # successful responses enter alignment recovery, avoiding duplicate retries for 401/403/5xx errors.
         try:
             data, raw = self._complete_json_turn(messages, operation="translation.body")
+            if tools is not None and isinstance(data, dict) and set(data) == {"read_note"}:
+                try:
+                    page = tools.call("read_note", data["read_note"])
+                except ValueError as error:
+                    raise AlignmentError("Invalid read_note request") from error
+                messages.extend(
+                    [
+                        {"role": "assistant", "content": raw},
+                        {
+                            "role": "user",
+                            "content": json.dumps({"note_evidence": page}, ensure_ascii=False)
+                            + "\nNow return only the requested translations.",
+                        },
+                    ]
+                )
+                data, raw = self._complete_json_turn(messages, operation="translation.body")
         except TruncatedResponseError as error:
             raise AlignmentError(
                 "The translation response reached the output token limit"

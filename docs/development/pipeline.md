@@ -21,6 +21,27 @@ Use the operation registry for model routing, validation and inference identitie
 Provider transport retries belong to the shared retry layer; disable SDK retries
 instead of stacking retry loops around it.
 
+### Progress callbacks
+
+Every `Orchestrator` workflow accepts `progress(done, total, label)` with three
+positional arguments (`ProgressFn` in `wenyi_core.events`). Counts describe the
+current stage, not the whole invocation. A callback can also declare an optional
+fourth positional argument, `payload=None` (`StructuredProgressFn`), for
+JSON-serializable locating fields such as `chapter`, `batch`, and `batch_size`.
+Ticks without locating fields still call with three arguments.
+
+Use `emit_progress` when reporting a structured tick. It checks the callback
+signature before invocation. A callback that cannot bind four positional
+arguments, or whose signature cannot be inspected, receives the same tick
+without the payload. Callback exceptions propagate without retrying the callback.
+
+When given a progress callback, Core's `AssemblyService` emits one stage tick,
+`progress(0, 0, "progress.stage.assembling")`, before running the writers for any
+output format. Standalone Web and Desktop exports call the writer directly and
+do not emit this Core tick. BabelDOC fillback renders the entire session without
+reporting page progress. Repeating the request re-renders the same PDF rather
+than advancing a chunk; object counts do not measure export progress.
+
 <a id="initialization"></a>
 
 ## Initialization and source identity
@@ -42,18 +63,36 @@ Parsing and initialized translation are distinct states.
   analysis and cumulative usage. Missing work is not an excuse to reset those
   records. An unfinished chapter's digest chunks are not individually checkpointed.
 
+CLI file lookup checks only the short slug and the original untruncated slug for
+the requested target. It refuses both directories if they coexist and never
+migrates either one. A legacy candidate must match the source hash in the committed
+manifest, the unfinished `.initializing.json` marker, or, for parse-only state, the
+parsed cache. Check the saved target in the manifest or parsed cache; the marker
+is scoped by its parent target directory. Injected storage bypasses this lookup.
+
 With book understanding enabled, every nonempty chapter needs a complete digest
 before body work. A failed chunk or merge cannot publish a partial chapter digest.
 A failed synopsis group invalidates the whole synopsis; stale retained analysis must
 not be injected as a current synopsis. Preparation never extracts or seeds glossary
 entries.
 
+Prescan content budgets use the shared `cl100k_base` token estimator, not character
+counts or a provider-specific tokenizer. The source and reduction limits come from
+the [synopsis settings](../reference/configuration.md#translation).
+Oversized source and individual digests are split into the fewest chunks that fit,
+as evenly as complete Unicode characters permit. Merge groups retain intact digest
+order and count newline separators. Style and glossary context have separate
+4,000- and 6,000-token budgets; prompt instructions and formatting are additional,
+so these are not whole-request context limits. Budget-only changes preserve
+verified complete digests and cached synopses; unfinished chapters use the current
+budgets on retry without discarding other completed work.
+
 <a id="translation-checkpoints"></a>
 
 ## Stable state and translation checkpoints
 
-`target is None` means pending. A saved empty string can be an intentional completed
-MinerU translation; truthiness must not be used to decide whether to translate again.
+`target is None` means pending. A saved empty string is not a pending target;
+truthiness must not decide whether to retry.
 Export fallback to source text is a separate decision and must not rewrite targets.
 
 Preserve chapter indices, segment indices, continuation boundaries, EPUB/HTML
@@ -75,11 +114,116 @@ retranslation. A fully checkpointed batch skips both. Chapter completion follows
 its required batch and chapter-level work. Keep interruption tests at the boundaries
 between target persistence, alignment and glossary checkpointing.
 
+`wenyi_core.alignment` owns the format-independent text-location contract, not DOM,
+storage or provider behavior. `AlignmentUnit` requests points/ranges in immutable
+source/target text; `TextAligner` returns digest-bound `aligned` or `unresolved`
+placements. Offsets count Unicode characters. Unresolved placements have no offsets.
+A point normally follows its translated referent; supplying an `object_reference`
+instead requests the insertion boundary of an omitted immutable object. Format
+adapters supply that reference and decide rendering policy: markup notes can become
+paragraph-end fallbacks, protected objects become pending, and DOCX retains its style
+fallback policy. The model agent does not inspect format-specific relation tags.
+
+Protected-object transport lives in `alignment.objects`. Each `ObjectAnchor` supplies
+an ID, marker and original source boundary; it needs no EPUB metadata. Marker IDs use
+ASCII letters, digits and `_ . : -`. Stored source stays unchanged; markers are added
+only to model inputs. Once all logical-paragraph slices are complete, validate the
+whole response before consuming tokens, including tokens crossing slice boundaries.
+Unique exact copies establish offsets and `target_order`; coincident objects follow
+this target order, not DOM order. Unordered legacy placements retain stable caller
+order without invalidating paid caches. Literal source tokens are never consumed.
+Missing, duplicate, unknown and malformed tokens produce mechanical diagnostics.
+Cleanup consumes complete tokens and exact known unclosed tokens only when their ID
+boundary is unambiguous; uncertain fragments remain verbatim rather than consuming prose.
+`alignment.object_repair.repair_object_markers` is the shared bounded repair entry.
+Requests use the existing aligner with `validation_errors`, marked source, immutable
+target and read-only object references. No human semantic diagnosis is added.
+The existing local-patch validator rejects prose changes, ambiguous searches and
+invalid marker counts; the shared entry validates result identity, digest and offsets.
+Successful positions remain cached. `object_repairs` records input digests, mechanical
+errors and outcomes per object; completed failures do not repeat for unchanged inputs.
+Changed prose or object metadata allows a new attempt. Calls use `annotation.align`
+and existing usage accounting. The translation tail and post-Review pass use the
+same service; standalone export never calls a model.
+Pronunciation-hint cleanup must not remove object markers.
+
+Read-only references are projected by `markup.contexts`, independently of pipeline,
+storage, LLM calls and writers. Format adapters supply `Segment.meta["annotations"]`
+with a logical `source_length` and ordered `items`; the compatibility selector also
+accepts existing `epub_annotations` and `pdf_annotations` without migrating saved
+state. An object item supplies `relation: "inline_object"`, stable `id`/`target_key`,
+`marker`, and clean-source point offsets. Content comes from registered `source_blocks`,
+then embedded `object_source`, with a generic description when neither is available.
+The projection assigns references to continuation slices, deduplicates destinations
+and returns `target_key`, `source`, `marker` and slice-local `source_offset`.
+Notes share the slicing machinery but are not exposed as immutable objects in Review.
+New format adapters can use this contract without adding format branches to model
+workflows; extraction, original-object ownership and restoration remain format-owned.
+
+Translation, polishing, precision, Review and Autofix consume the same projection
+and shared read-only instructions, without reference reliability tiers. Review and
+Autofix receive the registry explicitly from their application services; evidence
+indices do not read storage. References stay separate from editable source/target
+evidence. Review reuse also binds the effective object reference prompts, so changed
+contents or instructions invalidate prior completed results and interrupted traces.
+Unpublished Autofix fixer traces use the same reference check; an already indexed
+publication still resumes its frozen plan without regenerating candidates.
+Review replacements preserve markers already present in the target, but do not
+introduce markers into targets whose format adapter has already consumed them.
+
+BabelDOC adapts `protected: true` PDF annotations to the same transport. The bridge
+owns frozen mathematical glyphs; Core receives object identities, insertion points
+and optional extracted `object_source` text, used like EPUB's original markup
+references. Missing/empty references from older bridges use a generic object
+description. PDF objects retain their markers in formal targets through Review/Autofix;
+missing or damaged markers use the same bounded repair as EPUB.
+Review evidence hashes still bind the actual saved target, with object references
+supplied separately. Annotation offsets/digests bind the marker-free text. Export
+resolves markers only on a disposable chapter copy. Failed objects remain pending
+in state but do not block export: Core warns and sends explicit
+`omitted_protected_objects` IDs to a bridge advertising `protected-object-omission-v1`.
+The bridge retains valid siblings and
+translated prose, recording omissions without modifying frozen source objects.
+Older PDF sessions require a fresh import rather than an in-place source
+rewrite.
+
+`pdf_bridge.client` owns bounded retries with exponential backoff. `/health` and
+`/fillback` can retry transient transport errors, HTTP 408/409/429, and 5xx responses.
+`/extract` creates a session; it retries only failures known to precede transmission
+(`ConnectError`, `ConnectTimeout`, `PoolTimeout`, excluding terminal protocol or
+certificate failures). Once the request may have been sent, including on a read
+timeout or HTTP error, the client does not replay it. Callers must not wrap the
+client in another retry loop, including on `BabeldocBridgeUnavailableError`.
+The [bridge session contract](https://github.com/BigDawnGhost/wenyi-babeldoc-bridge/blob/main/docs/api.md#session-recovery)
+loads a fresh copy of the frozen IL for each `/fillback`. Retrying renders the
+same session again without reusing mutated objects, but may repeat rendering work.
+The client publishes the PDF only after a full response download.
+
+EPUB adapts its `epub_annotations` items and existing annotation-context registry to
+these contracts. Save safely cleaned slices and digest-bound placements together.
+Pending objects are omitted with warnings during export, not moved to note-link
+fallback positions. An omitted formula can change meaning; inspect the reported
+paragraphs. Translation resume reparses missing EPUB object references under the book
+lock, validates original logical sources before writing, and commits its metadata
+version last, preserving targets, paragraph identities and completion checkpoints.
+
+Template-backed bilingual export snapshots all source subtrees before any translated
+text or attributes are backfilled. Source copies do not use target placements or
+rebuild content from model-facing `Segment.source`; they preserve the original DOM.
+Remove internal transport attributes and allocate collision-free source IDs, then
+rewrite local/cross-resource fragment references, IDREF attributes and local
+`url(#id)` references to those copies. Presentation may adapt the outer wrapper,
+but must not filter inline content by tag or language.
+
 Recent context is derived from formal targets in book order, not an independent
 persisted rolling-context string. Stop at pending text; skip intentionally blank
-completed targets. Lookahead is a read-only source neighbor, excluded from numbered
+completed targets. Lookahead is read-only source text, excluded from numbered
 inputs and output count. BabelDOC role/section boundaries further restrict prose
-context without deleting non-prose translation units.
+context without deleting non-prose translation units. The PDF lookahead skips
+table contents and looks for the next prose paragraph in the same section. If the
+next page opens with a table caption, the caption's first sentence is included
+before that paragraph. If there is no following prose in the section, only the
+caption's first sentence is included.
 
 The full glossary owns name mappings. It retains stable insertion order, and fresh
 Reviewer requests share one complete final snapshot. Selective evidence and Fixer
@@ -87,12 +231,7 @@ requests may use relevant subsets. Japanese readings are source metadata support
 by explicit source evidence, not target-language transliterations; non-Japanese
 sources do not inject them through structured glossary rendering.
 
-Experimental terminology evidence requires both configuration and operation-scoped
-permission. Only authorized CLI preparation/translation entry points grant production
-access; preparation itself still does not extract terms. Ordinary Runtime/API callers
-cannot gain permission by setting YAML. Person evidence publication is all-or-nothing
-across required groups, bound to current entry identity, and must preserve protected
-manual fields and authoritative mappings.
+Incremental notes are generated after translation by opted-in CLI or Web/Desktop project workflows. Preparation does not seed glossary entries and Review does not generate glossary notes.
 
 <a id="storage-and-artifacts"></a>
 
@@ -108,8 +247,11 @@ database to bypass the injected adapter.
 | Desktop SQLite | Independent project database and workspace; no CLI/Web state migration |
 | Web PostgreSQL | Project-scoped mutable state; upload/cache/export directories are not JSON or SQLite state mirrors |
 
-Artifact keys are run-relative, `/`-separated names on every backend. Limit prefix
-queries to the relevant subtree rather than scanning unrelated source caches.
+Artifact keys are nonempty, run-relative, `/`-separated names on every backend.
+Empty, `.` and `..` components, backslashes, colons and NUL are invalid. Prefix
+queries match literal text: an empty prefix lists all keys, and a single trailing
+`/` is allowed only in a prefix. Limit queries to the relevant subtree rather than
+scanning unrelated source caches. File storage also checks resolved path containment.
 Precision archives, policy plans and Review traces are artifacts, not portable
 absolute filesystem paths. `Storage` path-shaped identity properties do not grant
 domain services permission to write around the port.
@@ -122,11 +264,25 @@ Preserve the lock roles:
 - Standalone export captures a coherent manifest/chapter snapshot under short locks,
   then renders without holding the long translation lock.
 
-File JSON publication uses a same-directory temporary file and atomic replacement.
-SQL adapters implement the equivalent transaction/locking contract; a successful
-in-memory update is not a durable commit. Storage owners close resources on success
-and failure. Standalone local Review reads a glossary snapshot that includes committed
-WAL data without modifying the formal glossary database.
+File JSON publication creates an exclusive same-directory temporary file with a
+fixed-length name and publishes it by atomic replacement. Initialization discards
+its derived state as needed; it does not sweep temporary-looking names elsewhere
+in the run because they may be published artifacts or belong to other lock domains.
+For chapter completion, atomically publishing a flushed `.chapter-publication.json`
+commits both the chapter and manifest status under the short state lock. Until both
+legacy files have been updated, Wenyi readers use the verified after-images in the
+journal, without replaying it. A reader combining manifest and chapter data must
+hold one state-lock scope or use an export snapshot. A modifying resume with verified
+source identity, or a subsequent chapter/manifest write, completes the materialization
+before changing formal state. Recovery does not rerun translation or update the usage ledger.
+Unknown, corrupt, or mismatched journals stop access to formal state rather than
+exposing a mixed generation. POSIX directory entries are synced before materializing
+and before retiring the journal. Direct readers of the two files and older Wenyi
+processes do not participate in the publication protocol.
+
+SQL adapters use a database transaction for the equivalent contract. Storage owners
+close resources on success and failure. Standalone local Review reads a glossary
+snapshot that includes committed WAL data without modifying the formal glossary database.
 
 <a id="cache-identity"></a>
 
@@ -205,6 +361,12 @@ Every Fixer in a round reads the same immutable snapshot; patches are applied
 together afterward. Blind re-review reads the new shadow without earlier issue
 explanations. Evidence and arbitration recommendations do not modify the glossary.
 
+Read-only model tools are declared per consumer in `wenyi_core/agent_tools.py`.
+The same declarations generate prompt help and check request argument names.
+Bind handlers to one conversation's matched terms, translated window, or Review
+snapshot; never expose all handlers to every agent. Handlers enforce data access
+and value limits. Each agent keeps its own turn budget, output validation and replay.
+
 Reviewer output requires a completion receipt matching the exact reviewed-segment
 count. Do not accept truncated output by inventing missing JSON content. Invalid
 receipts split only the affected chunk; single-segment output retries are bounded.
@@ -247,11 +409,32 @@ increment is merged into the book ledger **once**. Retry or resume must not add 
 previously merged delta again.
 
 The usage coordinator serializes recovery, baseline reads and journal preparation
-under the state lock. It durably prepares the absolute ledger snapshots in
-`usage-pending.json` before advancing its in-memory checkpoint. SQL journal
-preparation commits before that advance; publication uses a separate short
-transaction. A publication or event failure leaves a recoverable journal. A later
-flush recovers earlier work before preparing its own increment.
+under the state lock. It prepares absolute snapshots in `usage-pending.json` before
+advancing its in-memory checkpoint. The file adapter flushes and syncs a temporary
+file before replacing the journal; SQL commits journal preparation before the
+separate publication transaction. A later flush recovers pending snapshots before
+preparing another increment. The journal, not the diagnostic `usage_summary` event,
+keeps recovery from applying an increment twice.
+
+File event and artifact logs are UTF-8 JSONL. Under their existing writer locks,
+appends insert a newline if the file ends mid-line, without truncating or rewriting
+existing bytes. For a write-only log, appends always insert this separator because
+they cannot inspect the tail. Readers skip blank, malformed UTF-8, invalid JSON
+and non-object lines individually; a valid final object is readable even without
+a trailing newline.
+Ordinary appends flush on close without an explicit file sync. An append whose
+`event` is the string `batch_glossary_extracted` flushes and fsyncs the open file
+before returning, so resume can find that checkpoint and skip repeat extraction.
+A sync error propagates; the appended bytes may already be visible, and are not
+rolled back. This file sync does not sync directory entries or guarantee recovery
+after whole-system power loss, and it does not implement usage idempotency.
+
+SQL adapters insert records transactionally, with no event-specific sync. Desktop
+SQLite uses WAL and sets `synchronous=FULL` on each connection. SQLite syncs the WAL
+at the outer transaction commit, not at each append within it. Web PostgreSQL
+uses the enclosing state transaction when present, or the pooled connection's
+transaction otherwise; commit durability follows PostgreSQL configuration, not
+SQLite's pragma.
 
 Track actual available usage for successful and failed paid attempts. Do not infer
 usage from batch counts, repeat a cache hit as a call, or report unavailable provider
@@ -270,7 +453,7 @@ duration; logs cannot reconstruct events that were never saved.
 
 `i18n/policy/` is the pure typed registry/resolver. Source and target bindings are
 separate; language profiles inherit root-to-leaf, with exact registered pair rules.
-Agents consume frozen prompt plans, domain adapters execute selected text/writer
+Agents consume frozen prompt plans, writer adapters execute selected export
 capabilities, and pipeline services persist phase identities through Storage.
 
 Plans freeze only consumed prompt resources and capabilities. Persist immutable
@@ -281,10 +464,9 @@ digest/style caches; an interrupted rebuild must not prematurely commit the new
 checkpoint. Completed targets and glossary notes remain intact.
 
 Export identity is separate and includes actual format/backend and the consistent
-source/target snapshot. Punctuation, font and ruby changes require re-export rather
-than retranslation. Normalize complete logical paragraphs on an export-only copy,
-remap annotation/style offsets once, and validate the complete view before opening
-the output. Preserve pending, intentionally empty, and source-fallback identities.
+source/target snapshot. Font and source-presentation changes require re-export rather
+than retranslation. Export keeps pending, intentionally empty, and source-fallback
+segments distinct.
 
 Task instructions use English. Generated prose and descriptive metadata follow the
 target language; original source names and aliases remain matching identities.
@@ -334,12 +516,7 @@ Distinguish provider/account failures, output-contract failures and persistence
 failures. A transport or quota stop is not evidence that a candidate is wrong.
 Expected user errors should be actionable without a traceback.
 
-For terminology validation, persist operation identifiers, fixed reason codes,
-counts, local indices and request-cache keys rather than rejected names, model prose,
-untrusted references or raw response bodies. Do not relabel a failed request as an
-empty successful result. Cache hits should not emit duplicate rejection audits.
-This safe diagnostic policy does not make full event streams, Review traces or
-precision archives safe to share: those may contain source and translated text.
+Full event streams, Review traces and precision archives may contain source and translated text; do not share them as sanitized diagnostics.
 
 Validate changes at the boundary they affect:
 
@@ -348,7 +525,11 @@ Validate changes at the boundary they affect:
   Autofix index and usage-journal commits; verify idempotent recovery.
 - Check content, glossary, policy and model changes invalidate only compatible scopes.
 - Exercise File, SQLite and PostgreSQL adapters for storage changes, including locks
-  and concurrent export snapshots.
+  and concurrent export snapshots. Offline lock runs can force the pure-Python
+  backend with `WENYI_LOCKS_BACKEND=python`, fail loudly when the native library is
+  missing with `WENYI_LOCKS_MODE=error`, or point `WENYI_LOCKS_LIB` at a built
+  library; the switches are specified in
+  [architecture](architecture.md#locks-backend).
 - Use fake model/parser services and temporary data. Follow the repository's required
   architecture, orchestration, storage and affected-domain tests.
 

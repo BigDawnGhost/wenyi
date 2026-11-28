@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import uuid
 from contextlib import nullcontext
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from psycopg import Connection
 from psycopg.types.json import Jsonb
 from wenyi_backend.chapter_state import chapter_review_state
 from wenyi_backend.ports.projects import RUNNING_PROJECT_STATUSES
+from wenyi_core.storage.chapter_reading import SOURCE_WHITESPACE
 
 from .db import get_pool
 
@@ -114,33 +115,41 @@ def get_project(pid: str) -> Optional[dict]:
     }
 
 
-def set_project_status(pid: str, status: str, *, error: str | None = None) -> None:
-    with _conn() as c:
+def set_project_status(
+    pid: str,
+    status: str,
+    *,
+    error: str | None = None,
+    connection: Connection[Any] | None = None,
+) -> None:
+    with _conn(connection) as c:
         c.execute(
             "UPDATE projects SET status=%s, error=%s, updated_at=now() WHERE id=%s",
             (status, error, pid),
         )
 
 
-def request_pause(pid: str, run_id: str) -> bool:
+def request_pause(pid: str, run_id: str) -> Literal["paused", "pausing"] | None:
     """Lock only the catalog row, never wait for the long-running domain lock."""
     with _conn() as connection:
         project = connection.execute(
             "SELECT status FROM projects WHERE id=%s FOR UPDATE", (pid,)
         ).fetchone()
         if project is None or project[0] not in RUNNING_PROJECT_STATUSES:
-            return False
+            return None
         job = connection.execute(
-            """SELECT run_id,status FROM jobs
-               WHERE project_id=%s AND kind<>'export' ORDER BY id DESC LIMIT 1""",
+            """SELECT run_id,status,id FROM jobs
+               WHERE project_id=%s AND kind<>'export' ORDER BY id DESC LIMIT 1 FOR UPDATE""",
             (pid,),
         ).fetchone()
         if job is None or job[0] != run_id or job[1] not in {"queued", "running"}:
-            return False
-        connection.execute(
-            "UPDATE projects SET status='pausing',error=NULL,updated_at=now() WHERE id=%s", (pid,)
-        )
-        return True
+            return None
+        if job[1] == "queued":
+            set_job_status(job[2], "paused", connection=connection)
+            set_project_status(pid, "paused", connection=connection)
+            return "paused"
+        set_project_status(pid, "pausing", connection=connection)
+        return "pausing"
 
 
 def set_project_strategy(
@@ -194,14 +203,13 @@ def chapter_summaries(pid: str) -> list[dict]:
             """SELECT ch.seq, ch.title, ch.title_translated, ch.status,
                       (SELECT COUNT(*) FROM segments s
                         WHERE s.project_id=ch.project_id AND s.chapter_seq=ch.seq
-                          AND s.source<>'' AND s.kind='text') AS src_words,
+                          AND btrim(s.source,%s)<>'') AS src_words,
                       (SELECT COUNT(*) FROM segments s
                         WHERE s.project_id=ch.project_id AND s.chapter_seq=ch.seq
-                          AND s.source<>'' AND s.target IS NOT NULL
-                          AND s.kind='text') AS tgt_words,
+                          AND btrim(s.source,%s)<>'' AND s.target IS NOT NULL) AS tgt_words,
                       ch.review_status,ch.meta
                  FROM chapters ch WHERE ch.project_id=%s ORDER BY ch.seq""",
-            (pid,),
+            (SOURCE_WHITESPACE, SOURCE_WHITESPACE, pid),
         ).fetchall()
         latest = c.execute(
             """SELECT value FROM artifacts WHERE project_id=%s
@@ -236,8 +244,8 @@ def total_word_count(pid: str) -> int:
     with _conn() as c:
         r = c.execute(
             """SELECT COUNT(*) FROM segments
-               WHERE project_id=%s AND source<>'' AND kind='text'""",
-            (pid,),
+               WHERE project_id=%s AND btrim(source,%s)<>''""",
+            (pid, SOURCE_WHITESPACE),
         ).fetchone()
     return r[0] if r else 0
 
@@ -262,19 +270,59 @@ def create_job(
                VALUES (%s,%s,%s,%s,%s,%s) RETURNING id""",
             (pid, kind, status, arq_job_id, Jsonb(saved_params), run_id or uuid.uuid4().hex),
         ).fetchone()
-    assert r is not None
+    assert r is not None, f"job insert returned no row (project {pid}, kind {kind})"
     return r[0]
 
 
 def set_job_status(
-    job_id: int, status: str, error: Optional[str] = None, *, result: dict[str, Any] | None = None
-) -> None:
-    with _conn() as c:
-        c.execute(
+    job_id: int,
+    status: str,
+    error: Optional[str] = None,
+    *,
+    result: dict[str, Any] | None = None,
+    expected_status: str | set[str] | None = None,
+    connection: Connection[Any] | None = None,
+) -> bool:
+    expected = [expected_status] if isinstance(expected_status, str) else expected_status
+    states = list(expected) if expected is not None else None
+    with _conn(connection) as c:
+        row = c.execute(
             """UPDATE jobs SET status=%s, error=%s, result=COALESCE(%s,result),
-               updated_at=now() WHERE id=%s""",
-            (status, error, Jsonb(result) if result is not None else None, job_id),
-        )
+               updated_at=now() WHERE id=%s AND (%s::text[] IS NULL OR status=ANY(%s))
+               RETURNING id""",
+            (status, error, Jsonb(result) if result is not None else None, job_id, states, states),
+        ).fetchone()
+    return row is not None
+
+
+def finish_workflow(
+    pid: str,
+    job_id: int,
+    status: str,
+    *,
+    expected_status: str,
+    project_status: str,
+    error: str | None,
+) -> bool:
+    with _conn() as conn:
+        # Serialize with pause/admission; take the project row before the job row.
+        conn.execute("SELECT id FROM projects WHERE id=%s FOR UPDATE", (pid,))
+        changed = conn.execute(
+            """UPDATE jobs SET status=%s,error=%s,updated_at=now()
+               WHERE id=%s AND project_id=%s AND kind<>'export' AND status=%s
+               RETURNING id""",
+            (status, error, job_id, pid, expected_status),
+        ).fetchone()
+        if not changed:
+            return False
+        latest = conn.execute(
+            "SELECT id FROM jobs WHERE project_id=%s AND kind<>'export' ORDER BY id DESC LIMIT 1",
+            (pid,),
+        ).fetchone()
+        if latest != (job_id,):
+            return False
+        set_project_status(pid, project_status, error=error, connection=conn)
+        return True
 
 
 _JOB_COLUMNS = (
@@ -306,14 +354,18 @@ def get_job_by_arq_id(arq_job_id: str) -> dict[str, Any] | None:
     return _job_row(row)
 
 
-def latest_resumable_job(pid: str) -> dict[str, Any] | None:
+def latest_workflow_job(pid: str) -> dict[str, Any] | None:
     with _conn() as c:
         row = c.execute(
             f"""SELECT {_JOB_COLUMNS} FROM jobs WHERE project_id=%s
                 AND kind <> 'export' ORDER BY id DESC LIMIT 1""",
             (pid,),
         ).fetchone()
-    result = _job_row(row)
+    return _job_row(row)
+
+
+def latest_resumable_job(pid: str) -> dict[str, Any] | None:
+    result = latest_workflow_job(pid)
     if result is None or result["status"] not in {"paused", "error", "interrupted"}:
         return None
     return result
@@ -354,7 +406,7 @@ def create_export(
                VALUES (%s,%s,%s,'pending') RETURNING id""",
             (pid, fmt, Jsonb(options)),
         ).fetchone()
-    assert row is not None
+    assert row is not None, f"export insert returned no row (project {pid}, format {fmt})"
     return row[0]
 
 
@@ -368,7 +420,8 @@ def set_export_status(
 ) -> None:
     with _conn() as c:
         c.execute(
-            """UPDATE exports SET status=%s, path=%s, size=%s, error=%s WHERE id=%s""",
+            """UPDATE exports SET status=%s, path=%s, size=%s, error=%s
+               WHERE id=%s AND status NOT IN ('done','deleting')""",
             (status, path, size, error, export_id),
         )
 

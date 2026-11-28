@@ -1,6 +1,8 @@
 import { useMemo, useState } from "react";
 import { diffArrays, diffChars } from "diff";
 import { useI18n } from "../../i18n";
+import { cn } from "../../lib/utils";
+import { bookTextFont } from "./bookText";
 
 type WordSegmenter = {
   segment(text: string): Iterable<{ segment: string }>;
@@ -70,9 +72,9 @@ export function TranslationDiff({
   const tooLarge = mode === "changes" && !identical && parts === undefined;
   const displayedMode = tooLarge ? "full" : mode;
   const prose =
-    "whitespace-pre-wrap text-sm leading-relaxed [overflow-wrap:anywhere]";
-  const removed = "bg-red-100 text-red-900 dark:bg-red-950 dark:text-red-200";
-  const added = "bg-green-100 text-green-900 dark:bg-green-950 dark:text-green-200";
+    "select-text whitespace-pre-wrap text-sm leading-relaxed [overflow-wrap:anywhere]";
+  const removed = "bg-diff-removed text-diff-removed-foreground";
+  const added = "bg-diff-added text-diff-added-foreground";
 
   return (
     <div className="space-y-3" data-testid="translation-diff">
@@ -88,7 +90,7 @@ export function TranslationDiff({
             aria-pressed={displayedMode === value}
             disabled={value === "changes" && tooLarge}
             onClick={() => setMode(value)}
-            className="rounded-md border px-3 py-1.5 text-sm aria-pressed:bg-muted disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+            className="rounded-md bg-background px-3 py-1.5 text-sm shadow-e2 aria-pressed:bg-muted disabled:opacity-50 disabled:shadow-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
           >
             {t(
               value === "changes"
@@ -118,7 +120,7 @@ export function TranslationDiff({
               <h3 className="text-xs font-medium text-muted-foreground">
                 {t(label)}
               </h3>
-              <p className={prose}>
+              <p lang={text ? language : undefined} className={cn(prose, bookTextFont(text))}>
                 {text === "" ? t("review.emptyTranslation") : text}
               </p>
             </section>
@@ -134,7 +136,8 @@ export function TranslationDiff({
               <ins className={added}>{t("proofreading.diffAdded")}</ins>
             </span>
           </div>
-          <p className={prose} data-testid="translation-diff-text">
+          <p lang={before || after ? language : undefined}
+            className={cn(prose, bookTextFont(identical ? before : before + after))} data-testid="translation-diff-text">
             {identical
               ? before === ""
                 ? t("review.emptyTranslation")

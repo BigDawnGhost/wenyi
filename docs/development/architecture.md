@@ -39,7 +39,7 @@ are relative to the repository root.
 | Whole-book review | `pipeline/review/review_workflow.py` coordinates sessions; `review_checkpoint.py`, `review_rounds.py`, `review_chunks.py`, and `review_results.py` separate recovery, decisions, execution, and result handling. |
 | Autofix | `pipeline/autofix/review_autofix.py` coordinates the separate publication service; `autofix_candidates.py`, `autofix_plan.py`, and `autofix_publish.py` separate candidates, the recoverable index, and writes to formal translations. |
 | Review agents | `agents/review_*.py` owns model interactions; `review/` provides shared evidence, types, and run artifacts without depending on pipeline orchestration. |
-| EPUB / HTML | `markup/` owns shared deterministic anchors, annotations, ruby and segment handling; readers and writers remain in `ingest/` and `assemble/`. `assemble/epub_package.py` packages generated EPUB 3 books with local XML serialization and `zipfile`, without EbookLib. |
+| EPUB / HTML | `markup/` defines the annotation, ruby and segment state contracts. `packages/core/rust/` owns EPUB parsing, template backfill and EPUB 3 package generation. Python HTML handling and cross-format adapters remain in `ingest/` and `assemble/`. |
 | DOCX | `document_styles/docx.py` owns pure style policy; DOCX readers and writers own parsing and document emission. |
 | Persistence | Domain services use `storage/protocol.py`. CLI uses `storage/file.py`; Desktop injects `storage/sqlite.py` for each project directory resolved through its catalog's registered library location; Web injects `apps/api/wenyi_api/storage_pg.py` for PostgreSQL state. |
 | Settings reconstruction | `config_rebuild.py` validates saved fields against the current Core schema; `packages/backend/wenyi_backend/config_rebuild.py` applies global/project scope. Each platform owns backup and replacement. |
@@ -88,6 +88,34 @@ The creator of a per-operation Storage instance closes it on success and failure
 Read routes use explicit close scopes; runners register cleanup immediately after each
 resource acquisition, including failures while starting telemetry.
 
+<a id="locks-backend"></a>
+
+### Cross-process file locks
+
+Local stores serialize workflow-critical sections with cross-process advisory file
+locks (`packages/core/wenyi_core/storage/locks.py`). Two interchangeable backends
+satisfy one contract (`packages/core/tests/test_locks_contract.py`): the optional
+`wenyi-locks` native library loaded through ctypes and a pure-Python fallback.
+The backend is probed once per process:
+
+- `WENYI_LOCKS_BACKEND` selects `auto` (default), `rust` or `python`. `auto` and
+  `rust` prefer the native library; `python` always uses the fallback. Unknown
+  values raise `ValueError`.
+- `WENYI_LOCKS_LIB` names an explicit shared library (`wenyi_locks.dll`,
+  `libwenyi_locks.dylib` or `libwenyi_locks.so`) and is tried first; if it fails
+  to load, the override is ignored with an error log and the search continues.
+  Without it the loader probes the PyInstaller bundle directory,
+  `$CARGO_TARGET_DIR/{release,debug}` and the repository-root
+  `target/{release,debug}` — native crates share the root Cargo workspace, so a
+  checkout build is found without an override.
+- `WENYI_LOCKS_MODE` decides what a failed native load means: `warn` (default)
+  logs one warning naming the tried paths and keeps the Python fallback, `error`
+  fails lock acquisition with those reasons, and `silent` keeps the fallback
+  without the warning. Unknown values raise `ValueError`.
+
+Build the library with `cargo build -p wenyi-locks` (or `--release`); how release
+packaging bundles it is described in [Desktop releases](releasing.md).
+
 ### Saved settings reconstruction
 
 Reconstruction is separate from book-state or ledger migration. It runs when CLI
@@ -115,11 +143,19 @@ Backup locations and user-visible fallback behavior are documented in the
 
 ## Execution and publication
 
-The workflow runner owns durable job rechecks, cancellation and resource cleanup. Its
-run lock covers recovery and domain work; successful catalog status writes follow the
-live-statistics scope and run-lock exit. Async cancellation drains synchronous checkpoint
-writes before releasing the scheduler slot. Export coordination holds one export lock
-through claim, render, publication and terminal status; rendering never publishes.
+The supervisor claims a durable run before starting its writer, so a duplicate
+delivery cannot stop or replace that writer. The project run lock covers recovery and
+domain work. Before unlocking, the writer records its outcome on the running job.
+After exit, the supervisor commits job and project status in one catalog transaction,
+updating the project only for its latest workflow. This does not require opening
+the project directory. Recovery uses the same transaction and honors a recorded outcome. See the
+[shared cancellation contract](web.md#workflow-cancellation) for how committed
+checkpoints survive a forced stop.
+
+Export coordination holds one export lock through claim, render and publication; rendering
+never publishes. The catalog commits the published artifact and its job's successful
+status together. Retired history is hidden at that commit; reclaiming its files afterward
+cannot change publication status.
 
 Pause admission checks the latest non-export run and active status in one catalog
 transaction. Source replacement commits preview-cache invalidation before publishing
@@ -132,26 +168,107 @@ changing formal targets. Stable segment identities, consistent export snapshots,
 once-only usage accounting apply across storage backends. Detailed checkpoint, language
 policy and prompt-resource rules live in [pipeline development](pipeline.md).
 
-### EPUB CPU workers
+### Native EPUB engine
 
-EPUB readers and template exporters use `resource_pool.py` for physical-XHTML work:
-at least 12 resources and 2 MiB of uncompressed XHTML enable up to six spawned workers,
-capped by available CPU count and affinity. Smaller inputs, daemon processes and
-non-importable interactive entry points run the same functions serially. These internal
-thresholds are independent of LLM concurrency and apply to CLI, Web and Desktop.
+The crate lives in `packages/core/rust/`. `src/lib.rs` is the PyO3 boundary;
+`src/epub/` contains the engine, with `ingest.rs` and `extract.rs` for reading,
+`export.rs`, `generate.rs` and `html.rs` for writing, and shared modules for the
+archive, DOM, tokenizers, links and worker budget.
 
-One admission slot per parent process prevents concurrent EPUB operations from multiplying
-their pools; separate application/worker processes retain independent budgets. Each pool
-admits at most two pending resources per worker, yields in source order and drains/cancels
-its work before releasing admission. Workers receive explicit data, never Storage,
-database connections, credentials or platform context.
+Core's private PyO3 extension opens the ZIP, reads OPF and NAV/NCX, builds XHTML
+trees, extracts paragraphs and notes, and groups them into logical chapters. The
+XHTML and tolerant HTML tokenizers both run in Rust. The engine returns the same
+chapter, anchor and annotation state consumed by translation and resume.
 
-Parsing annotates resources, then resolves note contexts by target XHTML before constructing
-logical chapters. Bilingual export prepares all source-link destinations before rendering,
-sending each resource only its outgoing link mapping. EPUB presentation rewrites run in the
-resource task; ZIP reading/writing, package coordination and atomic publication stay in the
-parent. Frozen CLI/Desktop entry points dispatch multiprocessing workers before importing
-their applications.
+Template export checks saved anchors and source text against the original resource.
+It reuses the in-memory tree for translations, note placement and presentation.
+When rendering an original EPUB from a frozen snapshot, the writer consumes one
+independent copy of each chapter without caching another in the export view.
+Chapters with no saved targets skip translation-only processing, not source validation.
+Bilingual export allocates source IDs for all pages before rewriting cross-file
+links; it does not serialize and reparse the trees. The writer copies unchanged
+members in compressed form and inserts the optional about page in the same pass.
+For EPUB-to-HTML export, Rust extracts the rendered bodies and embeds referenced
+media using ZIP-only lookup; Python supplies the common HTML shell. For other
+source formats, Python supplies rendered chapters and resolved assets to Rust to
+generate the EPUB 3 package.
+
+The extension releases the Python GIL. A process-wide admission slot bounds
+simultaneous book-sized trees, and an ordered pool of up to six threads processes
+books with at least twelve resources. Python still owns storage snapshots, language
+policies and atomic replacement; native workers never access application state.
+
+The same extension hosts `text.rs` (plain-text and Markdown sections, paragraphs
+and export formatting) and `fb2.rs` (FictionBook XML and resource references).
+The Python adapters keep the strict legacy-encoding policy.
+
+`docx/` handles WordprocessingML import and reconstruction, including the package
+parts, paragraph and run properties, table merges and list numbering. Python
+applies export language policy and supplies one snapshot chapter at a time. Rust
+projects style ranges, merges continuations and orders bilingual paragraphs.
+`python-docx` is used for independent test fixtures, not by the installed engine.
+
+For standalone HTML with an explicit canonical shell and text-only paragraphs
+and headings, `html/ingest.rs` builds chapters, anchors and templates in one pass.
+Other inputs retain the tolerant HTML parser and the same persisted identities.
+`html.rs` plans prose regions, normalizes annotation offsets, backfills text
+and attributes, updates canonical document
+shells and rewrites local media references. For canonical HTML, Rust can also
+emit both bilingual orders and restore simple annotations with verified offsets.
+Complex link rewrites, nested or stale placements and noncanonical inputs use
+the Python compatibility renderer.
+Large MinerU PDFs are split in a private directory using `pdf/`, with pypdf page
+cloning for unsupported page features. Each upload attempt streams from a fresh
+file handle, and result ZIPs stream to the private directory rather than buffering
+whole archives in memory. The directory needs space for all split PDF chunks
+and downloaded ZIPs and is removed when conversion exits. Python reads the
+Content List V2 ZIPs in order, closing each archive after reading its JSON and
+referenced images and before opening the next. The combined markup and image
+resources still accumulate in memory while building `converted.epub`; rendering
+does not have a constant memory bound for the whole book.
+
+New runs use the regular EPUB reader and writer. The manifest binds the original
+PDF hash and the derived EPUB hash; `fmt` remains `pdf` for the project and its
+previews. Template-aware operations use the derived EPUB, not the uploaded
+file. Exports never request another conversion from MinerU.
+
+Core reports MinerU failures using local categories and controlled fields, such
+as the request stage, HTTP status, retry count, or missing field name. Never
+copy service messages, response excerpts, batch IDs, or signed URLs into
+exceptions or logs: task history and live progress reuse the error message.
+HTTP client traces are suppressed only during MinerU requests. Local guidance,
+such as freeing temporary disk space or adding an OCR text layer to an
+image-only PDF, remains visible without exposing local paths.
+
+To inspect an existing MinerU result bundle, use the same renderer offline:
+
+```bash
+uv run --no-sync wenyi mineru-epub path/to/mineru-result.zip path/to/source.epub
+```
+
+The converter uses only Content List V2 and referenced local assets, not the
+Markdown or HTML export. It retains the recorded block order, page footnotes,
+figures, captions and reference entries, while omitting running page headers,
+footers and numbers. It emits MathML with visible equation numbers and uses an
+available formula crop when display math cannot be rendered. In mixed prose and
+math paragraphs it fills missing spaces next to Latin letters and digits and
+uses start alignment to avoid stretching the words before wrapped formulas.
+Neither adjustment changes the LaTeX. Code listing text keeps its whitespace;
+algorithm prose and captions are translatable, with inline formulas protected.
+Generated source editions mark each explicit TOC heading as a logical chapter
+boundary, including nested headings. The NAV document is not in the reading
+order. This preserves the TOC tree without changing chapter selection for
+ordinary EPUBs. Only links present in the JSON are carried over.
+
+PDF layout extraction and fillback remain in the separate BabelDOC bridge. For
+image-only detection and bookmarks, Core first inspects the PDF natively; ambiguous
+text, named destinations and unusual outlines use a shared pypdf reader. Core
+projects translations, row ranges and annotation placements from the same saved
+paragraphs. It streams the HTTP response to a private file and uses `pdf/` to
+compose bilingual spreads and remap links before atomic publication. Supported page
+content is written into the spread itself, so ordinary page text stays visible to
+pypdf's layout extractor. The Python composer remains the fallback for unsupported
+features such as encrypted inputs or non-link annotations.
 
 ## Boundary verification
 

@@ -8,16 +8,112 @@ import json
 import os
 import queue
 import secrets
+import socket
+import sqlite3
 import subprocess
 import sys
 import threading
 import urllib.error
 import urllib.request
+from contextlib import closing
+from importlib.metadata import version
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
 from wenyi_desktop.desktop import ORIGINS, LocalBoundary
+
+
+def test_engine_listener_accepts_low_latency_tcp_connections(tmp_path, monkeypatch):
+    import uvicorn
+    from wenyi_desktop import desktop, main
+    from wenyi_desktop.diagnostics import EngineDiagnostics
+
+    observed = []
+
+    class Server:
+        started = False
+        should_exit = True
+
+        def __init__(self, config):
+            pass
+
+        async def serve(self, *, sockets):
+            accepted = asyncio.get_running_loop().create_future()
+
+            def connected(reader, writer):
+                connection = writer.get_extra_info("socket")
+                accepted.set_result(connection.getsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY))
+                writer.close()
+
+            async with await asyncio.start_server(connected, sock=sockets[0]) as server:
+                _, writer = await asyncio.open_connection(*server.sockets[0].getsockname())
+                try:
+                    observed.append(await asyncio.wait_for(accepted, 5))
+                finally:
+                    writer.close()
+                    await writer.wait_closed()
+            self.started = True
+
+    monkeypatch.setattr(uvicorn, "Server", Server)
+    monkeypatch.setattr(desktop, "watch_parent", lambda shutdown: None)
+    monkeypatch.setattr(
+        main,
+        "create_app",
+        lambda *args, **kwargs: SimpleNamespace(
+            state=SimpleNamespace(backend=SimpleNamespace(repository=MagicMock()))
+        ),
+    )
+    asyncio.run(desktop.serve(tmp_path, io.StringIO(), EngineDiagnostics(None)))
+    assert len(observed) == 1 and observed[0] != 0
+
+
+def test_parent_shutdown_signals_writers_before_http_server_returns(tmp_path, monkeypatch):
+    import uvicorn
+    from wenyi_desktop import desktop, main
+    from wenyi_desktop.diagnostics import EngineDiagnostics
+
+    async def exercise():
+        writers_stopping = asyncio.Event()
+        request_shutdown = asyncio.get_running_loop().create_future()
+        loop = asyncio.get_running_loop()
+
+        class Server:
+            started = False
+            should_exit = False
+
+            def __init__(self, config):
+                pass
+
+            async def serve(self, *, sockets):
+                shutdown = await request_shutdown
+                shutdown()
+                # Stand in for pending connections which must drain after the signal.
+                await asyncio.wait_for(writers_stopping.wait(), 2)
+                assert self.should_exit
+
+        monkeypatch.setattr(uvicorn, "Server", Server)
+        monkeypatch.setattr(
+            desktop,
+            "watch_parent",
+            lambda shutdown: loop.call_soon_threadsafe(request_shutdown.set_result, shutdown),
+        )
+        monkeypatch.setattr(
+            main,
+            "create_app",
+            lambda *args, **kwargs: SimpleNamespace(
+                state=SimpleNamespace(
+                    backend=SimpleNamespace(
+                        repository=MagicMock(),
+                        telemetry=SimpleNamespace(begin_shutdown=writers_stopping.set),
+                    )
+                )
+            ),
+        )
+        await desktop.serve(tmp_path, io.StringIO(), EngineDiagnostics(None))
+
+    asyncio.run(exercise())
 
 
 @pytest.mark.parametrize("transport", ["http", "websocket"])
@@ -117,7 +213,10 @@ def test_desktop_subprocess_ready_auth_origin_and_shutdown(tmp_path: Path, shutd
     env = {k: v for k, v in os.environ.items() if not k.startswith("WENYI_")}
     env.update(WENYI_API_TOKEN=token)
     if diagnostics:
-        env["WENYI_DIAGNOSTICS_PROTOCOL"] = "1"
+        env.update(
+            WENYI_DESKTOP_ENGINE_VERSION=version("wenyi-desktop"),
+            WENYI_DIAGNOSTICS_PROTOCOL="1",
+        )
     # A sentinel CLI configuration must not be read or changed.
     sentinel = tmp_path / "config.yaml"
     sentinel.write_text("This is not a Wenyi configuration.")
@@ -132,11 +231,17 @@ def test_desktop_subprocess_ready_auth_origin_and_shutdown(tmp_path: Path, shutd
         creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
         text=True,
     )
+    stdin = child.stdin
+    assert stdin is not None
+    stdout = child.stdout
+    assert stdout is not None
+    stderr = child.stderr
+    assert stderr is not None
     lines: queue.Queue[str] = queue.Queue()
     observations = []
 
     def collect():
-        for line in child.stdout:
+        for line in stdout:
             if line.startswith("WENYI_DIAGNOSTIC "):
                 observations.append(json.loads(line.removeprefix("WENYI_DIAGNOSTIC ")))
             else:
@@ -146,7 +251,7 @@ def test_desktop_subprocess_ready_auth_origin_and_shutdown(tmp_path: Path, shutd
     reader.start()
     try:
         line = lines.get(timeout=30)
-        assert line.startswith("WENYI_READY "), child.stderr.read() if child.poll() else line
+        assert line.startswith("WENYI_READY "), stderr.read() if child.poll() else line
         ready = json.loads(line.removeprefix("WENYI_READY "))
         assert set(ready) == {"protocol", "port", "pid"}
         assert ready["protocol"] == 1 and ready["pid"] == child.pid
@@ -167,14 +272,14 @@ def test_desktop_subprocess_ready_auth_origin_and_shutdown(tmp_path: Path, shutd
         with request(base, "/health", Host="evil.example") as response:
             assert response.status == 403
         if shutdown == "command":
-            child.stdin.write('{"command":"shutdown"}\n')
-            child.stdin.flush()
+            stdin.write('{"command":"shutdown"}\n')
+            stdin.flush()
         else:
-            child.stdin.close()
+            stdin.close()
         child.wait(timeout=30)
         reader.join(timeout=5)
         assert child.returncode == 0
-        assert token not in json.dumps(observations) + child.stderr.read()
+        assert token not in json.dumps(observations) + stderr.read()
         if diagnostics:
             assert observations[0]["event"] == "engine_bootstrap"
             assert observations[-1] == {
@@ -239,6 +344,54 @@ def test_native_startup_reads_utf8_proof_with_legacy_stdin_encoding(
     )
 
 
+@pytest.mark.xdist_group("desktop-subprocess")
+@pytest.mark.parametrize(
+    ("code", "diagnostics"),
+    [("version_mismatch", False), ("version_mismatch", True), ("legacy_catalog", True)],
+)
+def test_classified_startup_failure_reaches_saved_stdout(tmp_path, code, diagnostics):
+    workspace = tmp_path / "fake-private-workspace"
+    workspace.mkdir()
+    token = secrets.token_hex(32)
+    wrong_version = "999.999.999+fake.private.version"
+    env = {k: v for k, v in os.environ.items() if not k.startswith("WENYI_")}
+    env.update(
+        WENYI_API_TOKEN=token,
+        WENYI_DESKTOP_ENGINE_VERSION=(
+            wrong_version if code == "version_mismatch" else version("wenyi-desktop")
+        ),
+    )
+    if diagnostics:
+        env["WENYI_DIAGNOSTICS_PROTOCOL"] = "1"
+    catalog = workspace / "catalog.sqlite3"
+    if code == "legacy_catalog":
+        with closing(sqlite3.connect(catalog)) as conn, conn:
+            conn.execute("CREATE TABLE old_projects (name TEXT)")
+            conn.execute("INSERT INTO old_projects VALUES ('fake-private-book')")
+    before = catalog.read_bytes() if catalog.exists() else None
+
+    result = subprocess.run(
+        [owned_python(env), "-m", "wenyi_desktop", "--data-dir", str(workspace)],
+        cwd=tmp_path,
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == (2 if code == "version_mismatch" else 1)
+    assert token not in result.stdout and wrong_version not in result.stdout
+    assert "fake-private" not in result.stdout
+    frames = [
+        line for line in result.stdout.splitlines() if not line.startswith("WENYI_DIAGNOSTIC ")
+    ]
+    assert len(frames) == 1 and frames[0].startswith("WENYI_FAILED ")
+    assert json.loads(frames[0].removeprefix("WENYI_FAILED ")) == {"code": code}
+    assert (catalog.read_bytes() if catalog.exists() else None) == before
+
+
 @pytest.mark.parametrize("stage", ["application", "runtime"])
 def test_startup_failure_reports_original_error_before_uvicorn_exit(tmp_path, stage):
     """A real failed lifespan must not become just bootstrap + stopped."""
@@ -272,6 +425,7 @@ def test_startup_failure_reports_original_error_before_uvicorn_exit(tmp_path, st
             if child.poll() is None:
                 child.kill()
             child.wait(timeout=5)
+            assert child.stdin is not None
             child.stdin.close()
     protocol = output.read_text()
     assert "WENYI_READY " not in protocol

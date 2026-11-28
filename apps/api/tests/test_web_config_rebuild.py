@@ -2,11 +2,13 @@
 
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 
 import pytest
 from psycopg.errors import RaiseException
 from psycopg.types.json import Jsonb
 from wenyi_api.config_rebuild import rebuild_saved_settings
+from wenyi_api.global_settings import PostgresSettings
 
 
 @pytest.fixture
@@ -78,6 +80,62 @@ def test_rebuild_is_transactional_idempotent_and_safe_across_starting_workers(
     assert list(tmp_path.iterdir()) == []
 
 
+def test_startup_preserves_explicit_primary_when_inherited_route_fields_conflict(
+    pg_pool, saved_settings, tmp_path
+):
+    pid, _, _ = saved_settings
+    operation = "translation.body"
+    primary = "fake/custom"
+    fallbacks = ["fake/first", primary, "fake/last"]
+    global_config = {
+        "llm": {
+            "preset": "deepseek",
+            "providers": {"fake": {"kind": "fake"}},
+            "models": {ref: {} for ref in fallbacks},
+            "routes": {
+                operation: {
+                    "model": "deepseek/deepseek-flash",
+                    "thinking": "max",
+                    "fallbacks": fallbacks,
+                }
+            },
+        }
+    }
+    original = {"llm": {"routes": {operation: {"model": primary}}}}
+    with pg_pool.connection() as connection:
+        connection.execute(
+            "UPDATE application_settings SET document=%s WHERE id=1", (Jsonb(global_config),)
+        )
+        connection.execute("UPDATE projects SET config=%s WHERE id=%s", (Jsonb(original), pid))
+
+    for _ in range(2):
+        rebuild_saved_settings(pg_pool, str(tmp_path / "unused.yaml"))
+
+    with pg_pool.connection() as connection:
+        saved_config = connection.execute(
+            "SELECT config FROM projects WHERE id=%s", (pid,)
+        ).fetchone()[0]
+        assert saved_config == {
+            "llm": {
+                "routes": {
+                    operation: {
+                        "model": primary,
+                        "thinking": None,
+                        "fallbacks": ["fake/first", "fake/last"],
+                    }
+                }
+            }
+        }
+        assert connection.execute(
+            "SELECT document,removed FROM configuration_backups WHERE project_id=%s", (pid,)
+        ).fetchall() == [
+            (
+                {"config": original, "strategy": None},
+                [f"llm.routes.{operation}.fallbacks", f"llm.routes.{operation}.thinking"],
+            )
+        ]
+
+
 @pytest.mark.parametrize("failure", ["backup", "replacement"])
 @pytest.mark.parametrize("scope", ["global", "project"])
 def test_backup_and_replacement_failures_roll_back_original_settings(
@@ -128,23 +186,37 @@ def test_backup_and_replacement_failures_roll_back_original_settings(
 
 def test_read_only_bootstrap_yaml_is_backed_up_in_database(pg_pool, tmp_path):
     path = tmp_path / "config.yaml"
-    original = "llm: {preset: fake}\nhonorific: {strategy: drop}\n"
+    original = (
+        "llm: {preset: fake}\n"
+        "output: {punctuation_normalize: true, bilingual_order: source_first}\n"
+    )
     path.write_text(original, encoding="utf-8")
     with pg_pool.connection() as connection:
         connection.execute("DELETE FROM application_settings")
         connection.execute("DELETE FROM configuration_backups WHERE project_id IS NULL")
     try:
         rebuild_saved_settings(pg_pool, str(path))
+        store = PostgresSettings(SimpleNamespace(pool=pg_pool), str(path))
+        defaults = store.defaults()
+        assert defaults.output.bilingual_order == "source_first"
+        assert "punctuation_normalize" not in defaults.output.model_dump()
+        assert store.load().config.output == defaults.output
         assert path.read_text(encoding="utf-8") == original
         assert list(tmp_path.iterdir()) == [path]
         with pg_pool.connection() as connection:
             assert connection.execute(
                 "SELECT document FROM application_settings WHERE id=1"
-            ).fetchone()[0] == {"llm": {"preset": "fake"}}
+            ).fetchone()[0] == {
+                "llm": {"preset": "fake"},
+                "output": {"bilingual_order": "source_first"},
+            }
             backup = connection.execute(
                 "SELECT document FROM configuration_backups WHERE project_id IS NULL"
             ).fetchone()[0]
-            assert backup["config"]["honorific"] == {"strategy": "drop"}
+            assert backup["config"]["output"] == {
+                "punctuation_normalize": True,
+                "bilingual_order": "source_first",
+            }
     finally:
         with pg_pool.connection() as connection:
             connection.execute("DELETE FROM application_settings")

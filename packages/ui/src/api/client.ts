@@ -3,8 +3,9 @@ import { platform, type ProjectSource } from "../platform";
 import type {
   Output, ProjectInput, ExportOptions, Project, ProjectDetail, ChapterSummary,
   ChapterSegments, SegmentRevision, PrecisionDrafts, Term, TermPage, Conflict,
+  ChapterWindow, ReaderSegment, ParagraphUpdate,
   StrategyTemplate, ExportOut, EventOut, JobEnqueued, Capabilities, GlobalConfig,
-  GlobalConfigInput, ModelPingResult, ModelListResult, ModelListRequest,
+  GlobalConfigInput, DraftModelPingRequest, ModelPingResult, ModelListResult, ModelListRequest,
   ProjectConfig, ReviewRun, UploadPreview, AnalysisPayload,
   GlossaryExportFormat,
 } from "./types";
@@ -16,27 +17,19 @@ export const setAuthToken = (token: string | null) => platform().setAuthToken(to
 
 // API calls.
 export const api = {
-  getGlobalDefaults: () => request<GlobalConfig>("/settings/defaults"),
-  getProjectDefaults: (pid: string) =>
-    request<ProjectConfig>(`/projects/${pid}/config/defaults`),
   getGlobalConfig: () => request<GlobalConfig>("/settings"),
   saveGlobalConfig: (body: GlobalConfigInput) =>
     request<GlobalConfig>("/settings", {
       method: "PUT",
       body: JSON.stringify(body),
     }),
-  pingModels: (timeout?: number) =>
-    request<ModelPingResult[]>("/settings/models/ping", {
-      method: "POST",
-      body: JSON.stringify(timeout === undefined ? {} : { timeout }),
-    }),
-  listModels: (body: ModelListRequest) =>
-    request<ModelListResult>("/settings/models/list", {
+  pingDraftModels: (body: DraftModelPingRequest) =>
+    request<ModelPingResult[]>("/settings/models/ping/draft", {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  validateGlobalConfig: (body: GlobalConfigInput) =>
-    request<GlobalConfig>("/settings/validate", {
+  listModels: (body: ModelListRequest) =>
+    request<ModelListResult>("/settings/models/list", {
       method: "POST",
       body: JSON.stringify(body),
     }),
@@ -49,11 +42,6 @@ export const api = {
   saveConfig: (pid: string, yaml: string) =>
     request<ProjectConfig>(`/projects/${pid}/config`, {
       method: "PUT",
-      body: JSON.stringify({ yaml }),
-    }),
-  validateConfig: (pid: string, yaml: string) =>
-    request<ProjectConfig>(`/projects/${pid}/config/validate`, {
-      method: "POST",
       body: JSON.stringify({ yaml }),
     }),
   modelRoutes: (pid: string) => request<unknown>(`/projects/${pid}/models`),
@@ -164,14 +152,30 @@ export const api = {
     ),
   exportGlossaryUrl: (pid: string, format: GlossaryExportFormat) =>
     `${apiBase()}/projects/${pid}/glossary/export?format=${format}`,
-  importGlossary: (pid: string, terms: Partial<Term>[]) =>
+  importGlossary: (pid: string, body: string) =>
     request<{ imported: number }>(`/projects/${pid}/glossary/import`, {
       method: "POST",
-      body: JSON.stringify({ terms: terms.map(termInput) }),
+      body,
     }),
 
   getReview: (pid: string, ci: number, signal?: AbortSignal) =>
     request<ChapterSegments>(`/projects/${pid}/review/${ci}`, { signal }),
+  chapterWindow: (
+    pid: string, ci: number, offset: number, limit: number,
+    around?: number, signal?: AbortSignal,
+  ) => {
+    const query = new URLSearchParams({ offset: String(offset), limit: String(limit) });
+    if (around !== undefined) query.set("around", String(around));
+    return request<ChapterWindow>(`/projects/${pid}/chapters/${ci}/window?${query}`, { signal });
+  },
+  chapterUpdates: (
+    pid: string, ci: number, segments: Pick<ReaderSegment, "index" | "revision">[],
+    signal?: AbortSignal,
+  ) => request<ParagraphUpdate[]>(`/projects/${pid}/chapters/${ci}/updates`, {
+    method: "POST", body: JSON.stringify({ segments }), signal,
+  }),
+  chapterIssues: (pid: string, ci: number) =>
+    request<Record<string, unknown>[]>(`/projects/${pid}/chapters/${ci}/issues`),
   updateChapterTitle: (
     pid: string,
     ci: number,
@@ -253,18 +257,6 @@ export const api = {
 
   listTemplates: () => request<StrategyTemplate[]>("/strategies/templates"),
 };
-
-function termInput(term: Partial<Term>) {
-  return {
-    source: term.source || "",
-    target: term.target || "",
-    reading: term.reading || "",
-    type: term.type || "term",
-    gender: term.gender || "",
-    aliases: term.aliases || [],
-    note: term.note || "",
-  };
-}
 
 export const ACTIVE_STATUSES = [
   "parsing",

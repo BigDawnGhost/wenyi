@@ -1,19 +1,26 @@
 """PDF ingest via external BabelDOC bridge (HTTP only).
 
 Builds a Wenyi Document whose segments carry ``meta.babeldoc_id`` for fillback.
-Chapters are split by the PDF outline (TOC bookmarks) via pypdf.
+Chapters are split by the PDF outline (TOC bookmarks).
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
-import os
+import logging
 import re
+from bisect import bisect_right
+from collections.abc import Iterable, Iterator
 from copy import deepcopy
+from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 from typing import Any
 
+from ..alignment.objects import ObjectResolution, object_marker, resolve_objects
+from ..atomicio import publish_target
+from ..markup.objects import OBJECT_RELATION, export_object_placements, object_anchors
 from ..pdf_bridge import BabeldocBridgeClient, BabeldocBridgeError
 from .models import KIND_HEADING, KIND_TEXT, Chapter, Document, Segment
 
@@ -101,40 +108,86 @@ def _is_image_only_pdf(path: str | Path, *, pages: str | None = None) -> bool:
     Detection failures deliberately fall through to BabelDOC, which remains the
     authority for parsing unusual or damaged PDFs.
     """
-    try:
-        from pypdf import PdfReader
-
-        reader = PdfReader(str(path))
-        indices = _selected_page_indices(pages, len(reader.pages))
-        if not indices:
-            return False
-
-        found_image = False
-        for index in indices:
-            page = reader.pages[index]
-            text = page.extract_text() or ""
-            if text.strip():
-                return False
-            found_image = found_image or _page_has_image(page)
-        return found_image
-    except Exception:
-        return False
+    return _PdfInspection(path).is_image_only(pages)
 
 
 def toc_chapter_starts(pdf_path: str | Path) -> list[tuple[int, str]]:
     """Read PDF bookmarks and return ``(0-based page, title)`` chapter starts.
 
-    Prefer level-2 entries when present (e.g. CHAPTER under PART); otherwise
-    level-1. Same page keeps the deeper title. Uses pypdf only, without importing BabelDOC.
+    Keep the top two levels (e.g. CHAPTER under PART). Same page keeps the
+    deeper title, or the last title at the same depth.
     """
-    try:
-        from pypdf import PdfReader
-    except ImportError as error:
-        raise BabeldocBridgeError(
-            "Reading the PDF TOC requires pypdf, a declared dependency. Run uv sync first."
-        ) from error
+    return _PdfInspection(pdf_path).chapter_starts()
 
-    reader = PdfReader(str(pdf_path))
+
+def _open_native_pdf(path: str) -> Any:
+    try:
+        from ..markup._epub_native import PdfInspection
+
+        return PdfInspection(path)
+    except (ImportError, OSError, ValueError):
+        return None
+
+
+class _PdfInspection:
+    """Parse locally once per backend, with pypdf as a lazy compatibility path."""
+
+    def __init__(self, path: str | Path):
+        self.path = str(path)
+        self._native = _open_native_pdf(self.path)
+
+    @cached_property
+    def _pypdf(self) -> tuple[Any, Exception | None]:
+        # Reuse the compatibility reader for outlines when preflight needed it.
+        self._native = None
+        try:
+            from pypdf import PdfReader
+        except ImportError as error:
+            failure = BabeldocBridgeError(
+                "Reading the PDF TOC requires pypdf, a declared dependency. Run uv sync first."
+            )
+            failure.__cause__ = error.with_traceback(None)
+            return None, failure
+
+        try:
+            return PdfReader(self.path), None
+        except Exception as error:
+            # Don't reopen a PDF that failed preflight while looking for bookmarks.
+            return None, error.with_traceback(None)
+
+    def is_image_only(self, pages: str | None) -> bool:
+        try:
+            if (native := self._native) is not None:
+                result = native.image_only(_selected_page_indices(pages, native.page_count))
+                if result is not None:
+                    return result
+
+            reader, error = self._pypdf
+            if error is not None:
+                return False
+
+            found_image = False
+            for index in _selected_page_indices(pages, len(reader.pages)):
+                page = reader.pages[index]
+                if (page.extract_text() or "").strip():
+                    return False
+                found_image = found_image or _page_has_image(page)
+            return found_image
+        except Exception:
+            return False
+
+    def chapter_starts(self) -> list[tuple[int, str]]:
+        if self._native is not None:
+            entries = self._native.outline()
+            if entries is not None:
+                return _chapter_starts_from_outline(entries)
+        reader, error = self._pypdf
+        if error is not None:
+            raise error
+        return _chapter_starts_from_outline(_pypdf_outline(reader))
+
+
+def _pypdf_outline(reader: Any) -> list[tuple[int, str, int]]:
     flat: list[tuple[int, str, int]] = []  # depth, title, page0
 
     def walk(items, depth: int) -> None:
@@ -151,18 +204,16 @@ def toc_chapter_starts(pdf_path: str | Path) -> list[tuple[int, str]]:
                 continue
             if not isinstance(page0, int) or page0 < 0:
                 continue
-            flat.append((depth, title.strip(), page0))
+            flat.append((depth, title, page0))
 
     walk(reader.outline, 0)
-    if not flat:
-        return []
+    return flat
 
-    # pypdf nesting: top entries depth 0; prefer depth<=1 when subsections exist.
-    has_level1 = any(depth >= 1 for depth, _t, _p in flat)
-    max_depth = 1 if has_level1 else 0
+
+def _chapter_starts_from_outline(flat: list[tuple[int, str, int]]) -> list[tuple[int, str]]:
     by_page: dict[int, tuple[int, str]] = {}
     for depth, title, page0 in flat:
-        if depth > max_depth:
+        if depth > 1 or not (title := title.strip()):
             continue
         previous = by_page.get(page0)
         if previous is None or depth >= previous[0]:
@@ -182,45 +233,44 @@ def _paragraph_page(para: dict) -> int | None:
     return None
 
 
-def _assign_chapter_index(page: int, starts: list[tuple[int, str]]) -> int:
-    """Latest TOC start with start_page <= page; 0 if before first bookmark."""
-    index = 0
-    for i, (start_page, _title) in enumerate(starts):
-        if page >= start_page:
-            index = i
-        else:
-            break
-    return index
+def _releasing_paragraphs(paragraphs: list[Any]) -> Iterator[dict]:
+    """Yield bridge paragraphs once, clearing each consumed slot.
+
+    Whole-book extracts can hold hundreds of megabytes of decoded JSON.
+    Chapter assembly only needs one paragraph at a time, so clearing each
+    slot lets the raw payloads be freed while the document is built instead
+    of keeping the entire extract alive alongside it.
+    """
+    for index in range(len(paragraphs)):
+        para = paragraphs[index]
+        paragraphs[index] = None
+        if isinstance(para, dict):
+            yield para
 
 
 def _chapters_from_paragraphs(
-    paragraphs: list[dict],
+    paragraphs: Iterable[dict],
     *,
     book_title: str,
     toc_starts: list[tuple[int, str]],
 ) -> list[Chapter]:
     if not toc_starts:
         segments: list[Segment] = []
-        for index, para in enumerate(paragraphs):
-            segment = _segment_from_para(index, para)
-            if segment is not None:
-                segments.append(segment)
+        for para in paragraphs:
+            segments.extend(_segments_from_para(len(segments), para))
         for i, segment in enumerate(segments):
             segment.index = i
         return [Chapter(index=0, title=book_title, segments=segments, meta={BABELDOC_META: True})]
 
+    start_pages = [page for page, _title in toc_starts]
     buckets: list[list[Segment]] = [[] for _ in toc_starts]
     # Paras before the first TOC page still go into chapter 0.
     for para in paragraphs:
         if not isinstance(para, dict):
             continue
         page = _paragraph_page(para)
-        if page is None:
-            page = toc_starts[0][0]
-        chapter_i = _assign_chapter_index(page, toc_starts)
-        segment = _segment_from_para(len(buckets[chapter_i]), para)
-        if segment is not None:
-            buckets[chapter_i].append(segment)
+        chapter_i = 0 if page is None else max(0, bisect_right(start_pages, page) - 1)
+        buckets[chapter_i].extend(_segments_from_para(len(buckets[chapter_i]), para))
 
     chapters: list[Chapter] = []
     out_index = 0
@@ -244,8 +294,53 @@ def _chapters_from_paragraphs(
         out_index += 1
 
     if not chapters:
-        return _chapters_from_paragraphs(paragraphs, book_title=book_title, toc_starts=[])
+        # Every paragraph was consumed while bucketing and none produced a
+        # segment, so the single-chapter fallback needs no second pass.
+        return [Chapter(index=0, title=book_title, segments=[], meta={BABELDOC_META: True})]
     return chapters
+
+
+def _segments_from_para(index: int, para: dict) -> list[Segment]:
+    """Translate explicit item rows independently while retaining the original parent ID."""
+    rows = para.get("rows")
+    if not rows:
+        segment = _segment_from_para(index, para)
+        return [segment] if segment is not None else []
+    source = str(para.get("source") or "")
+    if not isinstance(rows, list) or len(rows) < 2:
+        raise BabeldocBridgeError("Invalid BabelDOC item rows; update the bridge and reparse.")
+    segments = []
+    cursor = 0
+    for row_index, row in enumerate(rows):
+        if not isinstance(row, dict):
+            raise BabeldocBridgeError("Invalid BabelDOC item row boundaries.")
+        start, end = row.get("source_start"), row.get("source_end")
+        if (
+            type(start) is not int
+            or type(end) is not int
+            or not cursor <= start < end <= len(source)
+            or source[cursor:start].strip()
+            or not source[start:end].strip()
+        ):
+            raise BabeldocBridgeError("Invalid BabelDOC item row boundaries.")
+        items = []
+        for item in para.get("annotations") or []:
+            left, right = item["source_start"], item["source_end"]
+            if start <= left <= right <= end:
+                items.append({**item, "source_start": left - start, "source_end": right - start})
+            elif left < end and start < right:
+                raise BabeldocBridgeError("BabelDOC annotation crosses an item row.")
+        segment = _segment_from_para(
+            index + row_index, {**para, "source": source[start:end], "annotations": items}
+        )
+        if segment is None:
+            raise BabeldocBridgeError("BabelDOC item row is missing its parent identity.")
+        segment.meta["babeldoc_row"] = {"index": row_index, "count": len(rows)}
+        segments.append(segment)
+        cursor = end
+    if source[cursor:].strip():
+        raise BabeldocBridgeError("BabelDOC item rows leave source text uncovered.")
+    return segments
 
 
 def _segment_from_para(index: int, para: dict) -> Segment | None:
@@ -264,9 +359,24 @@ def _segment_from_para(index: int, para: dict) -> Segment | None:
         "para_index": para.get("index"),
     }
     if isinstance(annotations, list) and annotations:
+        annotations = deepcopy(annotations)
+        for item in annotations:
+            if item.get("protected"):
+                if item.get("kind") != "formula" or item.get("mode") != "point":
+                    raise BabeldocBridgeError("Invalid protected PDF object; update the bridge.")
+                key = f"pdf:{pid}:{item['id']}"
+                # Preserve bridge reference data; the shared context layer resolves
+                # missing contents. Frozen glyphs remain the output authority.
+                item.update(
+                    relation=OBJECT_RELATION,
+                    target_key=key,
+                    marker=object_marker(key, source),
+                    object_tag="PDF protected object",
+                )
+                item.pop("reference_quality", None)
         metadata["pdf_annotations"] = {
             "source_length": len(source),
-            "items": deepcopy(annotations),
+            "items": annotations,
         }
     return Segment(
         index=index,
@@ -287,7 +397,8 @@ def read_pdf_babeldoc(
     timeout: float = 600.0,
 ) -> Document:
     """Call bridge ``/extract`` and map paragraphs into TOC-based chapters."""
-    if _is_image_only_pdf(path, pages=pages):
+    inspection = _PdfInspection(path)
+    if inspection.is_image_only(pages):
         raise BabeldocBridgeError(
             "BabelDOC found only scanned images with no extractable text layer on the selected PDF pages. "
             "Use the MinerU backend (pipeline.pdf_backend: mineru), "
@@ -304,21 +415,27 @@ def read_pdf_babeldoc(
         raise BabeldocBridgeError("bridge extract returned no paragraphs")
 
     if cache_dir:
-        os.makedirs(cache_dir, exist_ok=True)
-        cache_path = os.path.join(cache_dir, "babeldoc_extract.json")
-        with open(cache_path, "w", encoding="utf-8") as handle:
-            json.dump(payload, handle, ensure_ascii=False, indent=2)
+        # An interrupted dump must never leave a truncated extract behind: the
+        # cache is published by replacement, so a failure keeps the old file or none.
+        cache_path = Path(cache_dir) / "babeldoc_extract.json"
+        with publish_target(cache_path) as temp:
+            with open(temp, "w", encoding="utf-8") as handle:
+                json.dump(payload, handle, ensure_ascii=False, indent=2)
 
     title = Path(path).stem
     try:
-        toc_starts = toc_chapter_starts(path)
+        toc_starts = inspection.chapter_starts()
     except BabeldocBridgeError:
         toc_starts = []
     except Exception:
         toc_starts = []
 
+    # Release the decoded extract payload while chapters are assembled: the
+    # paragraph list is consumed slot by slot instead of staying alive
+    # alongside the growing document.
+    del payload, paragraphs_doc
     chapters = _chapters_from_paragraphs(
-        [p for p in paragraphs if isinstance(p, dict)],
+        _releasing_paragraphs(paragraphs),
         book_title=title,
         toc_starts=toc_starts,
     )
@@ -341,10 +458,92 @@ def read_pdf_babeldoc(
     )
 
 
+@dataclass
+class _FillbackParagraph:
+    """Saved rows in bridge order. Resolve protected objects once per export."""
+
+    segments: list[Segment]
+
+    @cached_property
+    def texts(self) -> list[str]:
+        return [_fillback_text(segment) for segment in self.segments]
+
+
+def _fillback_groups(store, manifest: dict) -> dict[str, _FillbackParagraph]:
+    """Recover stable row order and reject missing/duplicated row checkpoints."""
+    groups: dict[str, list[Segment]] = {}
+    for info in manifest.get("chapters") or []:
+        for segment in store.load_chapter(info["index"]).segments:
+            pid = str(segment.meta.get(BABELDOC_ID_META) or "")
+            if pid:
+                groups.setdefault(pid, []).append(segment)
+    for pid, segments in groups.items():
+        if not any("babeldoc_row" in segment.meta for segment in segments):
+            groups[pid] = segments[-1:]
+            continue
+        indices: list[int] = []
+        for segment in segments:
+            row = segment.meta.get("babeldoc_row")
+            if (
+                not isinstance(row, dict)
+                or type(row.get("index")) is not int
+                or type(row.get("count")) is not int
+                or row["count"] != len(segments)
+            ):
+                raise BabeldocBridgeError(f"Incomplete or duplicate item rows for {pid}; reparse.")
+            indices.append(row["index"])
+        if sorted(indices) != list(range(len(segments))):
+            raise BabeldocBridgeError(f"Incomplete or duplicate item rows for {pid}; reparse.")
+        segments.sort(key=lambda segment: segment.meta["babeldoc_row"]["index"])
+    return {pid: _FillbackParagraph(segments) for pid, segments in groups.items()}
+
+
+def _fillback_text(segment: Segment) -> str:
+    """Keep source fallback export-only; never turn pending rows into saved targets."""
+    text = segment.target
+    text = str(text if text is not None and text.strip() else segment.source)
+    metadata = segment.meta.get("pdf_annotations", {})
+    items = [item for item in metadata.get("items", []) if item.get("protected")]
+    if items and not metadata.get("objects_resolved_for_export"):
+        resolved = resolve_objects([text], object_anchors(items), segment.source)
+        return resolved.targets[0]
+    return text
+
+
+def rows_from_store(store, translations: dict[str, str]) -> dict[str, list[dict[str, int]]]:
+    """Export explicit target ranges, independent of newlines inside a translated row."""
+    return _row_ranges(_fillback_groups(store, store.load_manifest()), translations)
+
+
+def _row_ranges(
+    groups: dict[str, _FillbackParagraph], translations: dict[str, str]
+) -> dict[str, list[dict[str, int]]]:
+    result = {}
+    for pid, paragraph in groups.items():
+        if "babeldoc_row" not in paragraph.segments[0].meta:
+            continue
+        texts = paragraph.texts
+        if translations.get(pid) != "\n".join(texts):
+            raise BabeldocBridgeError(f"Item row text changed during export for {pid}.")
+        ranges = []
+        cursor = 0
+        for text in texts:
+            ranges.append({"target_start": cursor, "target_end": cursor + len(text)})
+            cursor += len(text) + 1
+        result[pid] = ranges
+    return result
+
+
 def translations_from_store(store) -> tuple[str, str, dict[str, str]]:
     """Collect fillback text, falling back to source for blank targets without saving it."""
     manifest = store.load_manifest()
-    meta = manifest.get("meta") if isinstance(manifest.get("meta"), dict) else {}
+    session_id, bridge_url = _session_identity(manifest)
+    return session_id, bridge_url, _translations(_fillback_groups(store, manifest))
+
+
+def _session_identity(manifest: dict) -> tuple[str, str]:
+    raw_meta = manifest.get("meta")
+    meta = raw_meta if isinstance(raw_meta, dict) else {}
     session_id = meta.get("babeldoc_session_id")
     bridge_url = meta.get("babeldoc_bridge_url")
     if not session_id or not bridge_url:
@@ -352,61 +551,141 @@ def translations_from_store(store) -> tuple[str, str, dict[str, str]]:
             "State lacks babeldoc_session_id / babeldoc_bridge_url. "
             "Parse again with pdf_backend=babeldoc and keep the bridge process running."
         )
+    return str(session_id), str(bridge_url)
 
+
+def _translations(groups: dict[str, _FillbackParagraph]) -> dict[str, str]:
     mapping: dict[str, str] = {}
-    for info in manifest.get("chapters") or []:
-        chapter = store.load_chapter(info["index"])
-        for segment in chapter.segments:
-            pid = None
-            if isinstance(segment.meta, dict):
-                pid = segment.meta.get(BABELDOC_ID_META)
-            if not pid:
-                continue
-            # The bridge requires nonblank text for every parsed paragraph ID.
-            # Polishing can blank layout-only units such as a standalone period.
-            text = segment.target
-            if text is None or not text.strip():
-                text = segment.source
-            if text is None or not str(text).strip():
-                continue
-            mapping[str(pid)] = str(text)
+    for pid, paragraph in groups.items():
+        text = "\n".join(paragraph.texts)
+        if text.strip():
+            mapping[pid] = text
     if not mapping:
         raise BabeldocBridgeError(
             "No translated paragraphs with babeldoc_id are available for backfill"
         )
-    return str(session_id), str(bridge_url), mapping
+    return mapping
 
 
 def annotations_from_store(store, translations: dict[str, str]) -> dict[str, Any]:
     """Forward cached positions for per-item validation, without model calls or state changes."""
+    return _annotations(_fillback_groups(store, store.load_manifest()), translations)
+
+
+def _annotations(
+    groups: dict[str, _FillbackParagraph], translations: dict[str, str]
+) -> dict[str, Any]:
     result: dict[str, Any] = {}
-    for info in store.load_manifest().get("chapters") or []:
-        for segment in store.load_chapter(info["index"]).segments:
-            pid = str(segment.meta.get(BABELDOC_ID_META) or "")
-            metadata = segment.meta.get("pdf_annotations")
-            if pid not in translations or not isinstance(metadata, dict):
-                continue
-            items = metadata.get("items")
-            if not isinstance(items, list) or not items:
-                continue
-            text = translations[pid]
-            digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
-            if text == segment.source:
-                placements = [
-                    {
-                        "id": item["id"],
-                        "mode": item["mode"],
-                        "target_start": item["source_start"],
-                        "target_end": item["source_end"],
-                        "status": "aligned",
-                        "method": "source_identity",
-                    }
-                    for item in items
-                ]
-            else:
-                # The bridge validates each placement independently. Preserve the cached
-                # digest so stale positions cannot be mistaken for positions in new text.
-                digest = metadata.get("target_digest")
-                placements = metadata.get("placements", [])
-            result[pid] = {"target_digest": digest, "placements": deepcopy(placements)}
+    for pid, paragraph in groups.items():
+        if pid not in translations:
+            continue
+        segments = paragraph.segments
+        if "babeldoc_row" in segments[0].meta:
+            placements = []
+            omitted = []
+            protected = False
+            cursor = 0
+            for segment, text in zip(segments, paragraph.texts, strict=True):
+                payload = _segment_annotations(segment, text)
+                if payload:
+                    omitted.extend(payload.get("omitted_protected_objects", []))
+                    protected = protected or bool(payload.get("protected_objects"))
+                if (
+                    payload
+                    and payload["target_digest"] == hashlib.sha256(text.encode()).hexdigest()
+                    and isinstance(payload["placements"], list)
+                ):
+                    for row in payload["placements"]:
+                        if not isinstance(row, dict):
+                            continue
+                        shifted = deepcopy(row)
+                        for key in ("target_start", "target_end"):
+                            if type(shifted.get(key)) is int:
+                                shifted[key] += cursor
+                        placements.append(shifted)
+                cursor += len(text) + 1
+            if any(segment.meta.get("pdf_annotations") for segment in segments):
+                result[pid] = {
+                    "target_digest": hashlib.sha256(translations[pid].encode()).hexdigest(),
+                    "placements": placements,
+                    **(
+                        {"protected_objects": True, "omitted_protected_objects": omitted}
+                        if protected
+                        else {}
+                    ),
+                }
+        else:
+            payload = _segment_annotations(segments[0], translations[pid])
+            if payload is not None:
+                result[pid] = payload
     return result
+
+
+def fillback_from_store(store) -> tuple[str, str, dict[str, str], dict[str, Any]]:
+    """Project all HTTP fields from the same resolved texts, reading each chapter once."""
+    manifest = store.load_manifest()
+    session_id, bridge_url = _session_identity(manifest)
+    groups = _fillback_groups(store, manifest)
+    translations = _translations(groups)
+    options = {}
+    if annotations := _annotations(groups, translations):
+        options["annotations"] = annotations
+    if rows := _row_ranges(groups, translations):
+        options["rows"] = rows
+    return session_id, bridge_url, translations, options
+
+
+def _segment_annotations(segment: Segment, text: str) -> dict[str, Any] | None:
+    """Keep local annotation digests intact until a structured export validates them."""
+    metadata = segment.meta.get("pdf_annotations")
+    if not isinstance(metadata, dict):
+        return None
+    items = metadata.get("items")
+    if not isinstance(items, list) or not items:
+        return None
+    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    protected = {item["id"] for item in items if item.get("protected")}
+    transported = protected and (
+        metadata.get("objects_resolved_for_export")
+        or (segment.target and segment.target.strip() and segment.target != segment.source)
+    )
+    if text == segment.source and not transported:
+        placements = [
+            {
+                "id": item["id"],
+                "mode": item["mode"],
+                "target_start": item["source_start"],
+                "target_end": item["source_end"],
+                **({"target_order": order} if item.get("protected") else {}),
+                "status": "aligned",
+                "method": "source_identity",
+            }
+            for order, item in enumerate(items)
+        ]
+    else:
+        # Keep stale positions invalid rather than blessing them with a new digest.
+        digest = metadata.get("target_digest")
+        placements = metadata.get("placements", [])
+    if protected:
+        resolved = ObjectResolution((text,))
+        if transported and not metadata.get("objects_resolved_for_export"):
+            resolved = resolve_objects(
+                [segment.target or segment.source], object_anchors(items), segment.source
+            )
+        placements = export_object_placements(
+            {**metadata, "target_digest": digest, "placements": placements}, resolved
+        )
+        digest = hashlib.sha256(text.encode()).hexdigest()
+        valid = {row["id"] for row in placements if row.get("status") == "aligned"}
+        omitted = sorted(protected - valid)
+        if omitted:
+            logging.getLogger(__name__).warning(
+                "Omitting protected PDF objects in paragraph %s: %s; inspect this paragraph",
+                segment.meta.get("babeldoc_id", segment.index),
+                ", ".join(omitted),
+            )
+    return {
+        "target_digest": digest,
+        "placements": deepcopy(placements),
+        **({"protected_objects": True, "omitted_protected_objects": omitted} if protected else {}),
+    }

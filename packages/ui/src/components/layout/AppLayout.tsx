@@ -1,5 +1,5 @@
 import { useI18n } from "../../i18n";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Link, Outlet, useLocation, useMatch, useParams } from "react-router-dom";
 import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { cn } from "../../lib/utils";
@@ -25,7 +25,7 @@ export function Brand() {
   return (
     <Link
       to="/"
-      className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md"
     >
       <img
         src={emblemUrl}
@@ -34,7 +34,7 @@ export function Brand() {
         height={36}
         className="h-9 w-9 shrink-0 object-contain grayscale dark:invert"
       />
-      <span className="brand-wordmark translate-y-0.5 text-[20px] font-normal leading-none tracking-wide">
+      <span className="brand-wordmark translate-y-0.5 text-brand font-normal leading-none tracking-wide">
         {t("appLayout.wenyi")}
       </span>
     </Link>
@@ -108,50 +108,33 @@ export function AppLayout() {
   // format would build the wrong menu for the newly selected project.
   const project = projectDetails ?? projects.data?.find((item) => item.id === recalledPid);
 
-  // One layered column: logo row → primary action → global panels → scrollable
-  // project region → footer, instead of three bordered blocks.
   const globalNav = navEntries
     .filter((entry) => entry.group === "global")
     .sort((a, b) => a.order - b.order);
-  const renderGlobal = (slot: "action" | "panel" | "foot") =>
-    globalNav
-      .filter((entry) =>
-        slot === "panel" ? !entry.slot || entry.slot === "panel" : entry.slot === slot,
-      )
-      .map((entry) => (
-        <NavigationLink
-          key={entry.to}
-          to={entry.to}
-          icon={entry.icon}
-          label={tr(entry.label)}
-          collapsed={collapsed}
-          end={entry.end}
-          prefetch={entry.loader}
-          id={slot === "action" ? "create-project-trigger" : undefined}
-          state={slot === "action"
-            ? { fromAppNavigation: true }
-            : entry.to === "/settings"
-              ? { settingsReturnTo: `${location.pathname}${location.search}${location.hash}` }
-              : undefined}
-          className={slot === "action" ? "w-full" : undefined}
-        />
-      ));
 
+  // The floating action bar is fixed to the viewport, so it needs the sidebar's
+  // width to centre on the content pane rather than the window. Publish it as a
+  // rendered style, not from an effect: an effect lands one commit later, which
+  // is exactly the frame in which the bar would be positioned with a stale
+  // width and visibly jump.
   return (
-    <div className="flex h-dvh w-full overflow-hidden">
+    <div
+      className="flex h-dvh w-full overflow-hidden"
+      style={{ "--sidebar-w": collapsed ? "64px" : "240px" } as CSSProperties}
+    >
       <aside
         data-slot="sidebar"
         data-collapsed={collapsed}
         className={cn(
-          "flex min-h-0 shrink-0 flex-col border-r bg-card transition-[width] duration-sidebar ease-sidebar",
+          "flex min-h-0 shrink-0 flex-col bg-card shadow-sidebar transition-[width] duration-sidebar ease-sidebar",
           collapsed ? "w-16" : "w-60",
         )}
       >
         <div
           data-slot="sidebar.logo-row"
           className={cn(
-            "flex min-h-14 shrink-0 items-center justify-between gap-2 pl-5 pr-3 pt-[10px] transition-[padding,gap] duration-sidebar ease-sidebar",
-            collapsed && "gap-0 pl-4 pr-[15px]",
+            "flex min-h-14 shrink-0 items-center justify-between gap-2 pl-5 pr-3 pt-2.5 transition-[padding,gap] duration-sidebar ease-sidebar",
+            collapsed && "gap-0 pl-4 pr-3.75",
           )}
         >
           <div
@@ -161,7 +144,11 @@ export function AppLayout() {
             )}
           >
             {settings
-              ? <span className="text-lg font-semibold">{tr("settings.title")}</span>
+              // nowrap matters more for CJK than for Latin text: a single Latin
+              // word cannot break, so it simply clips, but every CJK character is
+              // its own break opportunity, so the label would turn into a vertical
+              // stack as the container collapses.
+              ? <span className="whitespace-nowrap text-lg font-semibold">{tr("settings.title")}</span>
               : <Brand />}
           </div>
           <Button
@@ -201,25 +188,6 @@ export function AppLayout() {
           ) : (
             <>
               <div
-                data-slot="sidebar.action"
-                className={cn(
-                  "shrink-0 px-3 pt-3 pb-1 transition-[padding] duration-sidebar ease-sidebar",
-                  collapsed && "p-2",
-                )}
-              >
-                {renderGlobal("action")}
-              </div>
-              <nav
-                data-slot="sidebar.panels"
-                aria-label={tr("navigation.global")}
-                className={cn(
-                  "shrink-0 space-y-1 px-3 py-1 transition-[padding] duration-sidebar ease-sidebar",
-                  collapsed && "p-2",
-                )}
-              >
-                {renderGlobal("panel")}
-              </nav>
-              <div
                 data-slot="sidebar.region"
                 className="relative flex min-h-0 flex-1 flex-col"
               >
@@ -241,15 +209,29 @@ export function AppLayout() {
                   )}
                 </div>
               </div>
-              <div
+              <nav
                 data-slot="sidebar.footer"
+                aria-label={tr("navigation.global")}
                 className={cn(
-                  "shrink-0 px-3 pt-1 pb-3 transition-[padding] duration-sidebar ease-sidebar",
+                  "shrink-0 space-y-1 px-3 pt-1 pb-3 transition-[padding] duration-sidebar ease-sidebar",
                   collapsed && "p-2",
                 )}
               >
-                {renderGlobal("foot")}
-              </div>
+                {globalNav.map((entry) => (
+                  <NavigationLink
+                    key={entry.to}
+                    to={entry.to}
+                    icon={entry.icon}
+                    label={tr(entry.label)}
+                    collapsed={collapsed}
+                    end={entry.end}
+                    prefetch={entry.loader}
+                    state={entry.to === "/settings"
+                      ? { settingsReturnTo: `${location.pathname}${location.search}${location.hash}` }
+                      : undefined}
+                  />
+                ))}
+              </nav>
             </>
           )}
         </div>
@@ -263,7 +245,7 @@ export function AppLayout() {
         {/* The route gate keeps the shell mounted while a lazy chunk loads and
             confines route failures to the content area. Preserve desktop columns
             in narrow windows and scroll only this pane (704px content + 48px padding). */}
-        <div className="min-h-full min-w-[752px]">
+        <div className="min-h-full min-w-page">
           <RouteGate>
             <SelectDismissScope dismissKey={`${location.key}:${location.hash}`}>
               <Outlet />
@@ -287,7 +269,7 @@ export function PageHeader({
   return (
     <div
       data-slot="page.header"
-      className="relative flex flex-wrap items-center justify-between gap-4 border-b px-6 py-4"
+      className="relative mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-4 px-8 py-5"
     >
       <div className="flex min-w-0 flex-1 basis-64 flex-wrap items-center gap-x-3 gap-y-1 [overflow-wrap:anywhere]">
         <h1 className="text-lg font-semibold">{title}</h1>
@@ -312,7 +294,7 @@ export function PageContainer({
   className?: string;
 }) {
   return (
-    <div data-slot="page.container" className={cn("p-6", className)}>
+    <div data-slot="page.container" className={cn("page-enter px-8 pb-8 pt-1", className)}>
       {children}
     </div>
   );

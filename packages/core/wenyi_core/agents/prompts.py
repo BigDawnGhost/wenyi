@@ -4,9 +4,32 @@ from __future__ import annotations
 
 import json
 
+from ..alignment.objects import OBJECT_PREFIX
+from ..glossary.notes import guidance
 from ..glossary.store import GlossaryStore, GlossaryTerm
 from ..i18n.genres import DEFAULT_GENRE, Genre, compose
 from ..i18n.resources import read_text
+
+
+def protected_object_guidance(texts: list[str]) -> str:
+    """Add object rules only when the request actually contains transport markers."""
+    if any(OBJECT_PREFIX in text for text in texts):
+        return "\n" + read_text("shared/protected_objects.txt").rstrip("\n")
+    return ""
+
+
+def readonly_object_context(contexts: list[list[dict[str, str]]] | None) -> str:
+    """Share object rules while keeping references outside editable evidence and patches."""
+    if not contexts or not any(contexts):
+        return ""
+    return (
+        "\n\n"
+        + read_text("shared/protected_objects.txt").rstrip("\n")
+        + "\n\n"
+        + read_text("shared/object_references.txt").rstrip("\n")
+        + "\n"
+        + json.dumps(contexts, ensure_ascii=False, indent=2)
+    )
 
 
 def render_glossary(
@@ -37,8 +60,8 @@ def render_glossary(
         tag = f"({t.type}{(', ' + ', '.join(extra)) if extra else ''})"
         alias = f" [Aliases:  {', '.join(t.aliases)}]" if t.aliases else ""
         lines.append(f"- {t.source} → {t.target}{tag}{alias}")
-        if id(t) in relevant and t.note.strip():
-            note = json.dumps({"term": t.source, "note": t.note.strip()}, ensure_ascii=False)
+        if id(t) in relevant and (current := guidance(t.note, note_source)):
+            note = json.dumps({"term": t.source, "note": current}, ensure_ascii=False)
             if len(note) <= note_budget:
                 notes.append(note)
                 note_budget -= len(note)
@@ -66,6 +89,8 @@ def render_annotation_contexts(contexts: list[list[dict[str, str]]]) -> str:
                     "source": source,
                     "applies_to": [segment_index],
                 }
+                if "marker" in item:
+                    rendered_by_key[target_key]["marker"] = item["marker"]
                 continue
             if rendered["source"] != source:
                 raise ValueError(f"Inconsistent text for annotation target: {target_key}")

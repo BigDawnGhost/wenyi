@@ -12,8 +12,10 @@ from threading import RLock
 from typing import Any
 
 from ..errors import ArtifactCorrupt
+from .artifact_keys import validate_artifact_key
 from .atomic_write import write_text_atomic
 from .io_path import to_io_path
+from .jsonl import append_jsonl_record, iter_jsonl_records
 
 
 class FileArtifacts:
@@ -21,12 +23,18 @@ class FileArtifacts:
         self._artifact_root = os.path.abspath(run_dir)
         self._artifact_lock = RLock()
 
-    def _artifact_path(self, key: str) -> Path:
+    _artifact_key = staticmethod(validate_artifact_key)
+
+    def _artifact_path(self, key: str, *, prefix: bool = False) -> Path:
+        if not isinstance(key, str) or "\0" in key:
+            # Reject NUL before path resolution so it never reaches a filesystem call.
+            raise ValueError("Artifact key must be a portable relative path")
         # Resolve both paths in the same Windows namespace, even for a short root.
         root = Path(self._io_path(self._artifact_root)).resolve()
         path = Path(self._io_path(Path(self._artifact_root, key))).resolve()
         if not path.is_relative_to(root):
             raise ValueError("Artifact key must remain within the run")
+        self._artifact_key(key, prefix=prefix)
         return path
 
     @staticmethod
@@ -55,8 +63,9 @@ class FileArtifacts:
         self._artifact_path(key).unlink(missing_ok=True)
 
     def list_artifacts(self, prefix: str = "") -> list[str]:
-        base = self._artifact_path("")
-        directory = self._artifact_path(prefix.rpartition("/")[0])
+        self._artifact_key(prefix, prefix=True)
+        base = self._artifact_path("", prefix=True)
+        directory = self._artifact_path(prefix.rpartition("/")[0], prefix=True)
         if not directory.is_dir():
             return []
         keys = (
@@ -65,22 +74,14 @@ class FileArtifacts:
         return sorted(key for key in keys if key.startswith(prefix))
 
     def append_artifact_record(self, key: str, record: dict) -> None:
+        """Append one record under the artifact lock, syncing glossary checkpoints."""
         path = self._artifact_path(key)
         path.parent.mkdir(parents=True, exist_ok=True)
-        with self._artifact_lock, open(to_io_path(path), "a", encoding="utf-8") as handle:
-            handle.write(json.dumps(record, ensure_ascii=False, sort_keys=True) + "\n")
+        with self._artifact_lock:
+            append_jsonl_record(path, record)
 
     def read_artifact_records(self, key: str) -> list[dict]:
         try:
-            lines = self._artifact_path(key).read_text(encoding="utf-8").splitlines()
+            return list(iter_jsonl_records(self._artifact_path(key)))
         except OSError:
             return []
-        rows = []
-        for line in lines:
-            try:
-                row = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if isinstance(row, dict):
-                rows.append(row)
-        return rows

@@ -17,6 +17,7 @@ from typing import Any
 
 from ..config import Config
 from ..events import ProgressFn
+from ..export_paths import NumberedOutput
 from ..storage.protocol import Storage
 from .annotate.annotations import AnnotationService
 from .autofix.review_autofix import ReviewAutofixService
@@ -39,8 +40,9 @@ class Orchestrator:
         client: LLMClient | None = None,
         storage: Storage | None = None,
         *,
-        allow_terminology_context: bool = False,
+        allow_glossary_notes: bool = False,
         mineru_token_resolver: Callable[[], str | None] | None = None,
+        workflow_run_id: str | None = None,
     ):
         """Assemble shared runtime and domain services without domain I/O."""
         self.config = config
@@ -48,7 +50,7 @@ class Orchestrator:
             config,
             client=client,
             storage=storage,
-            allow_terminology_context=allow_terminology_context,
+            allow_glossary_notes=allow_glossary_notes,
         )
         self.client = self._runtime.client
         self._preparation = PreparationService(
@@ -56,7 +58,7 @@ class Orchestrator:
         )
         self._annotations = AnnotationService(self._runtime)
         self._translation = TranslationService(self._runtime, self._annotations)
-        self._review = ReviewService(self._runtime)
+        self._review = ReviewService(self._runtime, workflow_run_id=workflow_run_id)
         self._review_autofix = ReviewAutofixService(self._runtime, self._annotations)
         self._assembly = AssemblyService(self._runtime)
 
@@ -189,7 +191,7 @@ class Orchestrator:
         input_path: str,
         *,
         out_format: str | None = None,
-        out_path: str | None = None,
+        out_path: str | NumberedOutput | None = None,
         progress: ProgressFn | None = None,
     ) -> dict[str, Any]:
         """Export an existing-state snapshot without waiting for ongoing whole-book
@@ -230,7 +232,7 @@ class Orchestrator:
         *,
         progress: ProgressFn | None = None,
         out_format: str | None = None,
-        out_path: str | None = None,
+        out_path: str | NumberedOutput | None = None,
     ) -> dict[str, Any]:
         """Run any requested subset of ALL_STEPS."""
         steps = set(steps)
@@ -283,7 +285,7 @@ class Orchestrator:
         run_steps_input: list[str],
         progress: ProgressFn | None,
         out_format: str | None,
-        out_path: str | None,
+        out_path: str | NumberedOutput | None,
     ) -> dict[str, Any]:
         """Delegate review and assembly under the book lock and return combined results."""
         self._runtime.log_event(
@@ -311,6 +313,7 @@ class Orchestrator:
                 review_changes = outcome.changes
                 review_result = outcome.result
                 review_dir = outcome.run_dir
+                self._annotations.repair_fallbacks(store, progress=progress, objects_only=True)
         finally:
             self._runtime.usage.flush(store, scope="pipeline")
 
@@ -346,7 +349,7 @@ class Orchestrator:
         *,
         progress: ProgressFn | None = None,
         out_format: str | None = None,
-        out_path: str | None = None,
+        out_path: str | NumberedOutput | None = None,
     ) -> dict[str, Any]:
         """Translate, optionally review and assemble, returning combined results."""
         steps = {"translate", "assemble"}

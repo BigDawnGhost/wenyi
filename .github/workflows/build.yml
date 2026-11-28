@@ -12,12 +12,25 @@ on:
     branches: [main]
     paths:
       - .github/workflows/build.yml
+      - LICENSE
+      - packages/core/LICENSE
+      - packages/core/THIRD_PARTY_NOTICES.md
+      - packages/cli/LICENSE
+      - packages/cli/pyproject.toml
+      - packages/cli/hatch_build.py
+      - scripts/release/core_native_notices.py
       - scripts/release/release_version.py
       - scripts/release/package_release.py
       - scripts/release/check_backend_packages.py
       - scripts/release/check_wheel_resources.py
+      - scripts/release/check_mineru_cli.py
+      - packages/core/wenyi_core/ingest/mineru_epub.py
+      - packages/cli/wenyi_cli/commands/workflows.py
       - scripts/dev/cli_entry.py
       - packages/core/tests/test_release_packaging.py
+      - packages/core/hatch_build.py
+      - packages/core/pyproject.toml
+      - packages/core/rust/**
   release:
     types: [published]
 
@@ -55,12 +68,12 @@ jobs:
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0
           ref: ${{ inputs.tag || github.event.release.tag_name || github.ref }}
 
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.12"
           architecture: ${{ matrix.python_arch }}
@@ -74,10 +87,20 @@ jobs:
           python -m pip install hatch-vcs
           python scripts/release/release_version.py --github-output "$GITHUB_OUTPUT"
 
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          # The wenyi-locks build uses the root workspace target directory, and
+          # the pip install below compiles the Core native extension through
+          # hatch_build.py into the standalone Core workspace target.
+          workspaces: |
+            . -> target
+            packages/core/rust -> packages/core/rust/target
+          # Keep the default per-job and Rust-environment key hashes: the five
+          # matrix legs run different platforms and must not share one cache key.
       - name: Install build dependencies
         run: python -m pip install ./packages/core ./packages/cli pyinstaller
 
-      - uses: dtolnay/rust-toolchain@stable
       - name: Build the wenyi-locks native library
         shell: bash
         run: |
@@ -101,21 +124,24 @@ jobs:
         run: >
           python -m PyInstaller --name wenyi --onefile --clean --noconfirm
           --add-binary "${{ env.LOCKS_LIB }}${{ runner.os == 'Windows' && ';' || ':' }}."
-          --paths packages/core --paths packages/cli
           --collect-all bs4 --collect-all lxml
           --collect-all openai --collect-all pydantic --collect-all yaml
           --collect-all wenyi_core --collect-all tiktoken --collect-all tiktoken_ext
-          --collect-all docx --collect-all google.genai
+          --collect-all google.genai
           --collect-data wenyi_core.i18n
+          --collect-data latex2mathml
           --copy-metadata wenyi-core --copy-metadata wenyi-cli
           --workpath build/pyinstaller --specpath build/pyinstaller-spec
           --distpath dist scripts/dev/cli_entry.py
 
       - name: Smoke test executable
+        shell: bash
         run: |
+          python -c "from PyInstaller.archive.readers import CArchiveReader; assert any('_epub_native.' in name for name in CArchiveReader('${{ matrix.binary }}').toc), 'Missing EPUB extension'"
           ${{ matrix.binary }} --help
           ${{ matrix.binary }} --version
           ${{ matrix.binary }} languages
+          python scripts/release/check_mineru_cli.py "${{ matrix.binary }}"
 
       - name: Verify packaged CLI version
         shell: bash
@@ -171,7 +197,7 @@ jobs:
           --platform "${{ matrix.platform }}" --source "${{ matrix.binary }}"
 
       - name: Upload packaged executable
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: wenyi-cli-${{ steps.version.outputs.version }}-${{ matrix.platform }}
           path: release-assets/*.zip
@@ -189,7 +215,7 @@ jobs:
 
     steps:
       - name: Download packaged executables
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           pattern: wenyi-cli-*
           path: release-assets

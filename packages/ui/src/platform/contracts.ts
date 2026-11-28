@@ -1,4 +1,4 @@
-import type { ComponentType, ReactNode } from "react";
+import type { ComponentType } from "react";
 import type { ProjectDetail, ProjectInput, ExportOptions } from "../api/types";
 
 export type { ProjectInput, ExportOptions } from "../api/types";
@@ -21,7 +21,10 @@ export interface SourceDropCallbacks {
 
 export interface CredentialFieldProps {
   connection: string;
-  children?: ReactNode;
+  storedConnection?: string;
+  /** Undefined leaves the stored key unchanged; an empty edit clears it on save. */
+  edit?: string;
+  onEdit: (edit: string | undefined) => void;
 }
 
 export interface ActivityServices {
@@ -29,7 +32,7 @@ export interface ActivityServices {
   subscribe: (listener: () => void) => () => void;
 }
 
-type PreferenceKey = "wenyi.locale" | "wenyi.sidebarCollapsed" | "wenyi.lastProject";
+type PreferenceKey = "wenyi.locale" | "wenyi.sidebarCollapsed" | "wenyi.lastProject" | "wenyi.theme";
 export interface PreferenceServices {
   get: (key: PreferenceKey) => string | null;
   set: (key: PreferenceKey, value: string) => void;
@@ -48,7 +51,6 @@ export interface ProgressServices {
   connectProgress: (project: string) => WebSocket;
   authenticateProgress: (socket: WebSocket) => void;
   progressInterval: (connected: boolean, fallback: number) => number;
-  progressKeys: (kind: string) => string[];
 }
 
 /** What a host can say about adopting a project folder that already exists.
@@ -73,6 +75,8 @@ export interface LibraryServices {
 
 export interface OptionalCapabilities {
   library?: LibraryServices;
+  /** Host-owned rows inside General settings; absent hosts render no controls. */
+  generalSettings?: ComponentType;
   diagnostics?: {
     label: (locale: string) => string;
     Section: ComponentType;
@@ -98,6 +102,9 @@ export interface OptionalCapabilities {
   plugins?: {
     label: (locale: string) => string;
     Section: ComponentType<{ disabled: boolean }>;
+    // License metadata belongs on the section heading, next to the plugin
+    // name, not inside the plugin's interactive card.
+    license?: string;
   };
   saveExport?: (
     project: string, options: ExportOptions, exportId?: number,
@@ -105,16 +112,8 @@ export interface OptionalCapabilities {
   credentials?: {
     Field: ComponentType<CredentialFieldProps>;
     refresh: () => Promise<unknown>;
-    /** Capture entered keys now; invoke the returned write after configuration is saved. */
-    prepareCommit: () => (connections: string[]) => Promise<void>;
-    /** Discards entered keys for connections that are no longer in the draft. */
-    retain: (connections: string[]) => void;
-    /** Keeps an entered key attached to a connection whose ID is renamed before saving. */
-    rename: (from: string, to: string) => void;
-    /** True while entered keys have not been written yet. */
-    usePending: () => boolean;
-    /** The key currently in a connection's field, used to list models before saving. */
-    forListing: (connection: string) => string | undefined;
+    /** Write only this dialog's credential, after its connection exists. */
+    save: (connection: string, key: string) => Promise<void>;
   };
 }
 

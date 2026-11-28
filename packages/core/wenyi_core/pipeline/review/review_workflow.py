@@ -15,8 +15,10 @@ import os
 from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
 
+from ...agents.prompts import readonly_object_context
 from ...events import ProgressFn
 from ...llm.retrying import is_resumable_provider_interrupt
+from ...markup.contexts import object_contexts_for_segments
 from ...models.glossary import GlossaryTerm
 from ...review.evidence import BookEvidenceIndex
 from ...review.models import ReviewOutcome
@@ -37,8 +39,9 @@ if TYPE_CHECKING:
 class ReviewService:
     """Domain service for read-only whole-book agent review."""
 
-    def __init__(self, runtime: PipelineRuntime):
+    def __init__(self, runtime: PipelineRuntime, *, workflow_run_id: str | None = None):
         self._runtime = runtime
+        self._workflow_run_id = workflow_run_id
         self._chunks = ReviewChunkService(runtime.config, runtime.client, runtime.reviewer)
         self._rounds = ReviewRoundService(
             runtime.config, runtime.client, runtime.analyzer.style_brief, self._chunks
@@ -139,16 +142,17 @@ class ReviewService:
 
         chapter_rows = manifest.get("chapters", [])
         if progress:
-            progress(0, len(chapter_rows), "Loading review chapters")
+            progress(0, len(chapter_rows), "progress.stage.reviewChapters")
         loaded = []
         for position, item in enumerate(chapter_rows, start=1):
             loaded.append(store.load_chapter(item["index"]))
             if progress:
-                progress(position, len(chapter_rows), "Loading review chapters")
+                progress(position, len(chapter_rows), "progress.stage.reviewChapters")
         total = sum(len(chapter.text_segments) for chapter in loaded)
         if progress:
-            progress(0, 0, "Restoring review checkpoint…")
+            progress(0, 0, "progress.stage.reviewCheckpoint")
         analysis = store.load_analysis() or {}
+        annotation_context_registry = store.load_annotation_contexts()
         reviewed_content_digest = content_digest(loaded)
         config_snapshot = self._review_config_snapshot()
         # Bind the whole run (including round-scoped fixer traces) to effective guidance.
@@ -160,6 +164,21 @@ class ReviewService:
                 for chapter in loaded
             },
         }
+        # References are not editable evidence, but changing them or their instructions
+        # must invalidate completed reviews and interrupted model traces alike.
+        object_references = [
+            (chapter.index, prompt)
+            for chapter in loaded
+            if (
+                prompt := readonly_object_context(
+                    object_contexts_for_segments(chapter.text_segments, annotation_context_registry)
+                )
+            )
+        ]
+        if object_references:
+            config_snapshot["guidance"]["object_references_sha256"] = hashlib.sha256(
+                json.dumps(object_references, ensure_ascii=False).encode("utf-8")
+            ).hexdigest()
 
         # Reuse completed review results when content, configuration and glossary fingerprints match.
         latest_completed = store.load_latest_review_result()
@@ -195,6 +214,7 @@ class ReviewService:
             debug = ReviewRunStore(store.run_dir, storage=store)
         debug.start(
             reviewed_content_digest=reviewed_content_digest,
+            workflow_run_id=self._workflow_run_id,
             metadata={
                 "source_sha256": manifest.get("source_sha256"),
                 "title": manifest.get("title"),
@@ -213,7 +233,7 @@ class ReviewService:
             reviewed_content_digest=reviewed_content_digest,
         )
 
-        return ReviewInputs(loaded, analysis, debug)
+        return ReviewInputs(loaded, analysis, debug, annotation_context_registry)
 
     def run_session(
         self,
@@ -258,7 +278,7 @@ class ReviewService:
         try:
             for review_round in range(start_round, max_review_rounds + 1):
                 if progress:
-                    progress(0, 0, f"Preparing review R{review_round}…")
+                    progress(0, 0, f"progress.stage.reviewPrepare:{review_round}")
                 overlay_digest = review_overlay_digest(loaded, state.target_overrides)
                 evidence = BookEvidenceIndex(
                     loaded,
@@ -266,6 +286,7 @@ class ReviewService:
                     analysis,
                     source_lang=self._runtime.config.source_lang,
                     target_overrides=state.target_overrides,
+                    annotation_context_registry=opened.annotation_context_registry,
                 )
                 with debug.round_scope(review_round):
                     debug.log_event(
@@ -305,6 +326,7 @@ class ReviewService:
                             review_round=review_round,
                             target_overrides=state.target_overrides,
                             progress=progress,
+                            flush_usage=save_review_usage,
                         )
                         # Persist a mid-round checkpoint after scanning finishes.
                         checkpoint.save(state, review_round, phase="scan_done", latest=state.latest)

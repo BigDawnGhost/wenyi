@@ -54,10 +54,12 @@ wenyi models list
 wenyi languages
 ```
 
-The CLI creates a documented `config.yaml` if it is missing, including on help
-and version invocations. `models list` previews effective model routes without
-making requests. Review the model provider, languages, workflow, and output
-settings before translating.
+The CLI creates a documented `config.yaml` at the default location if it is
+missing, including on help and version invocations. An explicit `--config` path
+must already exist: a missing file is reported as a configuration error and the
+command exits. `models list` previews effective model routes without making
+requests. Review the model provider, languages, workflow, and output settings
+before translating.
 
 Use a different file with the root option `--config` (`-c`), before the command:
 
@@ -154,6 +156,11 @@ wenyi translate book.epub
   work. Ordinary glossary extraction starts from completed source/translation
   pairs during translation.
 
+If you already have a MinerU result ZIP, `wenyi mineru-epub result.zip source.epub`
+creates a readable source EPUB offline, including in the single-file CLI. An
+extracted `*_content_list_v2.json` with its local images also works. Use
+`--lang` to set the source language tag (default: `en`).
+
 For an uncached MinerU PDF import, also set `MINERU_API_KEY` in the process
 environment. BabelDOC setup, PDF export eligibility, and other format-specific
 requirements are in the [format reference](../reference/formats.md).
@@ -236,25 +243,28 @@ still necessary. Web/Desktop creation-time choices are covered in the
 
 <a id="terminology-context"></a>
 
-### Experimental terminology evidence
+### Incremental glossary notes
 
-Set `pipeline.terminology_context: true` to enable CLI-only whole-book source
-evidence for person entries. Inspect its routes before using it:
-
-```bash
-wenyi models explain --operation terminology.evidence
-wenyi models check --for translate
-wenyi translate book.epub
-```
-
-This adds person discovery and evidence work to pending translation batches;
-`prepare` still does not extract or seed terms. Other term types keep ordinary
-posttranslation extraction. Existing authoritative names and protected manual
-fields are retained. The feature adds context, model calls, and initial latency;
-it is off by default and is not a per-occurrence word-sense system.
-Review may consume saved notes but does not produce this evidence.
-See [context and glossary](pipeline.md#context-and-glossary) before enabling it
-for a long book.
+For incremental notes, set `pipeline.glossary_note_workers: 4`. Run `wenyi translate book.epub` as usual. After each
+translated batch the `glossary.note` workers maintain matching entries in parallel,
+without reading future chapters. The next batch waits for publication. Each new fact
+cites source slices (`c<chapter>:s<paragraph>:<start>-<end>`, zero-based, end exclusive).
+A correction names the earlier fact, explains the contradiction and cites new evidence;
+an unrelated fact remains active. Workers can reopen earlier slices cited by this term.
+Translation sees current facts for matched terms and contexts, not superseded decisions;
+standard translation can request a page of history. Kinship that depends on the speaker
+or addressee belongs in the named person's evidence, not a required mapping for every
+occurrence of the expression. Existing glossary mappings are not automatically removed.
+If a note response is unreadable or a proposed condition is absent from its cited text,
+the worker has one repair turn. Unsupported facts are recorded as not adopted; valid
+siblings survive and translation continues. Resuming the same batch skips these decisions;
+later batches can contribute new evidence. Provider, quota and storage failures still stop the run.
+Review checks each paragraph against the stored mapping and applicable saved notes, even
+when note generation is off. A source-supported text error can enter the revision workflow;
+a discrepancy in the glossary itself goes to `rounds/final/glossary_alerts.json` in the
+Review directory for human inspection. Such alerts never authorize Autofix or edit the glossary.
+The workers never resolve mapping conflicts or revise saved paragraphs. Compare usage for `glossary.note` and `translation.body`
+before increasing concurrency: parallel calls are not cheaper calls.
 
 <a id="resume"></a>
 
@@ -280,6 +290,12 @@ the same name, a conflicting source language, or an invalid saved source hash
 cannot resume. For a deliberately fresh run, choose a new `paths.state_dir`;
 do not delete an existing state directory just to try another setting.
 CLI, Web, and Desktop do not share project state.
+
+New CLI runs shorten long book directory names. An existing run with the older
+full-length name stays where it is: use the original source and target configuration
+as usual. If both names exist for the selected target language, Wenyi stops instead
+of choosing or merging them. Back up both directories and keep only the state you
+intend to use under the configured state root.
 
 Ctrl+C cooperatively stops queued requests and retries. An in-flight request
 may finish or reach its provider timeout. A forced kill can lose the last
@@ -498,7 +514,7 @@ Each invocation generates a fresh `run_id`. Files include `protocol_version`,
 
 | File / state | Fields and meaning |
 |---|---|
-| Progress while running | `status: "running"`, `done`, nullable `total`, `label`; counts describe the current stage, not overall percentage. |
+| Progress while running | `status: "running"`, `done`, nullable `total`, `label`; counts describe the current stage, not overall percentage. An optional `payload` object repeats whitelisted structured locating fields for the current tick, such as `chapter`, `batch`, and `batch_size`; it is omitted when the stage has none. |
 | Result before preflight | `status: "running"`, empty `outputs`; replaces a previous receipt. |
 | Successful result | `status: "success"`, `source_sha256`, absolute `state_dir`, and `outputs` containing absolute `path`, byte `size`, and `sha256`. |
 | Failed result | `status: "failed"`, empty `outputs`, generic `error`; details remain in terminal/log output. |

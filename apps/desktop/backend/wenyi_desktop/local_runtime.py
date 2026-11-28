@@ -15,22 +15,24 @@ import time
 from collections import OrderedDict
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from contextvars import copy_context
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Iterator, TypeVar
 
 from wenyi_backend.context import BackendContext
+from wenyi_backend.execution.runner import WorkflowOutcome, drain, finish_catalog_job
 from wenyi_backend.live_statistics import read_live_statistics
 from wenyi_core.storage.locks import FileLockHandle, StorageBusyError
 
-from . import paths
+from . import notices, paths
 from .diagnostics import Reporter, emit, failure_attributes, scope
-from .local_backend import LocalBackend
+from .local_backend import LocalBackend, ProjectLocationUnavailable
 
 log = logging.getLogger(__name__)
+_T = TypeVar("_T")
 TASK_NAMES = frozenset(
     {
         "run_parse",
@@ -79,7 +81,7 @@ class ProgressHub:
         self._dirty: dict[str, dict] = {}
         self._subscribers: dict[str, set[asyncio.Queue[str | None]]] = {}
         self._wake = asyncio.Event()
-        self._closing = False
+        self._closing = asyncio.Event()
         self._writer: asyncio.Task | None = None
 
     def start(self) -> None:
@@ -98,9 +100,9 @@ class ProgressHub:
             return value
 
     def set(self, key: str, value: str, *, ex: int) -> None:
-        if self._closing:
-            return
         with self._lock:
+            if self._closing.is_set():
+                return
             self._cache[key] = (time.monotonic() + ex, value)
             self._cache.move_to_end(key)
             while len(self._cache) > 256:
@@ -114,7 +116,7 @@ class ProgressHub:
         self.loop.call_soon_threadsafe(self._wake.set)
 
     def publish(self, channel: str, value: str) -> None:
-        if not self._closing:
+        if not self._closing.is_set():
             self.loop.call_soon_threadsafe(self._deliver, channel, value)
 
     def _deliver(self, channel: str, value: str | None) -> None:
@@ -152,14 +154,16 @@ class ProgressHub:
         while True:
             await self._wake.wait()
             self._wake.clear()
-            if self._closing:
-                await self.flush()
-                return
-            await asyncio.sleep(0.25)
+            with suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(self._closing.wait(), timeout=0.25)
+            closing = self._closing.is_set()
             await self.flush()
+            if closing:
+                return
 
     async def stop(self) -> None:
-        self._closing = True
+        with self._lock:
+            self._closing.set()
         self._wake.set()
         if self._writer is not None:
             await self._writer
@@ -174,18 +178,22 @@ class LocalJob:
     job_id: str
 
 
-async def run_workflow_sync(operation: Callable[[], None]) -> None:
+async def _await_owned(future: asyncio.Future[_T]) -> _T:
+    """Delay propagating caller cancellation until the owned work is finished."""
+    try:
+        return await asyncio.shield(future)
+    except asyncio.CancelledError:
+        await drain(future)
+        raise
+
+
+async def run_workflow_sync(operation: Callable[[], _T]) -> _T:
     """Own one thread per run, leaving the default executor free for control requests."""
     loop = asyncio.get_running_loop()
     # This executor belongs to one invocation, not to a fixed set of workflow slots.
     with ThreadPoolExecutor(max_workers=1, thread_name_prefix="desktop-workflow") as executor:
         future = loop.run_in_executor(executor, copy_context().run, operation)
-        try:
-            await asyncio.shield(future)
-        except asyncio.CancelledError:
-            # The task adapter signals cooperative stop before waiting for this dispatcher.
-            await asyncio.shield(future)
-            raise
+        return await _await_owned(future)
 
 
 class LocalRuntime:
@@ -199,15 +207,16 @@ class LocalRuntime:
         self.diagnostics = diagnostics
         self.lock = WorkspaceLock(backend.workspace)
         self.hub = ProgressHub(backend, asyncio.get_running_loop())
-        self.export_queue: asyncio.Queue = asyncio.Queue(maxsize=128)
+        self.export_queue: asyncio.Queue[tuple[str, dict, str] | None] = asyncio.Queue(maxsize=128)
         self._submitted: set[str] = set()
         self._active: dict[str, asyncio.Task] = {}
+        self._pause_requests: dict[str, asyncio.Event] = {}
         self._cancelling: set[asyncio.Task] = set()
         self._workflows: set[asyncio.Task] = set()
         self._consumers: list[asyncio.Task] = []
         self._maintenance: asyncio.Task | None = None
         self._stopping = asyncio.Event()
-        self._stopped = asyncio.Event()
+        self._shutdown_task: asyncio.Task[None] | None = None
         self.accepting = False
 
     @property
@@ -268,33 +277,130 @@ class LocalRuntime:
             log.error("Desktop workflow supervision failed", exc_info=error)
 
     def _cancel(self, task: asyncio.Task) -> None:
-        # Repeated cancellation could interrupt the worker's checkpoint-flush wait.
+        # Timeout and shutdown can both request cancellation of the same task.
         if not task.done() and task not in self._cancelling:
             self._cancelling.add(task)
             task.cancel()
 
+    @contextmanager
+    def watch_pause(self, run_id: str) -> Iterator[asyncio.Event]:
+        requested = self._pause_requests[run_id] = asyncio.Event()
+        try:
+            yield requested
+        finally:
+            del self._pause_requests[run_id]
+
+    def notify_pause(self, run_id: str) -> None:
+        def wake() -> None:
+            if requested := self._pause_requests.get(run_id):
+                requested.set()
+
+        self.hub.loop.call_soon_threadsafe(wake)
+
     async def _run_observed(self, name: str, values: dict, run_id: str) -> None:
         from wenyi_backend.workers import tasks
+        from wenyi_backend.workers.signing import SIGNATURE_FIELD, sign_task
 
         with scope(self.diagnostics, project_ref=values.get("project_id", ""), run_ref=run_id):
             started = time.monotonic()
             kind = name.removeprefix("run_")
             emit("task_started", kind=kind)
             try:
-                await getattr(tasks, name)({"backend": self.context}, **values)
+                signature = sign_task(name, values, self.context.api_token)
+                payload = {**values, SIGNATURE_FIELD: signature}
+                await getattr(tasks, name)({"backend": self.context}, **payload)
             except asyncio.CancelledError:
                 emit("task_cancelled", kind=kind)
                 raise
             except Exception as error:
-                emit("task_failed", kind=kind, **failure_attributes(error))
+                attributes = failure_attributes(error)
+                emit("task_failed", kind=kind, **attributes)
+                # The shared runner has already written the terminal job status
+                # before it lets the exception reach this point.
+                job = await asyncio.to_thread(self._durable_job, run_id)
+                if job is not None and job["status"] == "error":
+                    await self._task_notice(
+                        "export_failed" if name == "run_export" else "task_failed",
+                        name,
+                        values,
+                        run_id,
+                        attributes.get("category"),
+                    )
                 raise
             else:
                 # Return can mean completed or paused; the durable job remains authoritative.
                 emit(
                     "task_finished", kind=kind, duration_ms=int((time.monotonic() - started) * 1000)
                 )
+                await self._completed_notice(name, values, run_id)
 
-    async def _consume(self, queue: asyncio.Queue, timeout: float) -> None:
+    def _durable_job(self, run_id: str) -> dict | None:
+        try:
+            return self.backend.get_job_by_arq_id(run_id)
+        except Exception:
+            log.debug("Could not read a durable job for a status notice", exc_info=True)
+            return None
+
+    async def _completed_notice(self, name: str, values: dict, run_id: str) -> None:
+        """Announce only a persisted success, never a pause that returned normally."""
+        job = await asyncio.to_thread(self._durable_job, run_id)
+        if job is None or job["status"] != "done":
+            return
+        project = await asyncio.to_thread(self._catalog_project, values)
+        if project is None:
+            return
+        status = project.get("status")
+        if name == "run_prepare" and status == "prepared":
+            self._emit_notice(
+                notices.task_notice(
+                    "prepare_completed", project=project, run_id=run_id, task="prepare"
+                )
+            )
+        elif name in {"run_translation", "run_chapter_translation"} and status == "done":
+            self._emit_notice(
+                notices.task_notice(
+                    "project_completed",
+                    project=project,
+                    run_id=run_id,
+                    task=name.removeprefix("run_"),
+                )
+            )
+
+    async def _task_notice(
+        self, kind: str, name: str, values: dict, run_id: str, reason: str | None
+    ) -> None:
+        project = await asyncio.to_thread(self._catalog_project, values)
+        if project is None:
+            return
+        self._emit_notice(
+            notices.task_notice(
+                kind,
+                project=project,
+                run_id=run_id,
+                task=name.removeprefix("run_"),
+                reason=reason,
+            )
+        )
+
+    def _catalog_project(self, values: dict) -> dict | None:
+        try:
+            return self.backend.catalog_project(str(values.get("project_id", "")))
+        except Exception:
+            log.debug("Could not read a catalog row for a status notice", exc_info=True)
+            return None
+
+    def _emit_notice(self, notice: dict | None) -> None:
+        if notice is None or self.diagnostics is None:
+            return
+        try:
+            self.diagnostics.notice(notice)
+        except Exception:
+            # Notifications are advisory and must never change a task's outcome.
+            log.debug("Could not queue a Desktop status notice", exc_info=True)
+
+    async def _consume(
+        self, queue: asyncio.Queue[tuple[str, dict, str] | None], timeout: float
+    ) -> None:
         while True:
             item = await queue.get()
             try:
@@ -307,25 +413,22 @@ class LocalRuntime:
     async def _run_job(self, name: str, values: dict, run_id: str, timeout: float) -> None:
         try:
             if not self.accepting:
-                await asyncio.to_thread(self._interrupt, run_id, "Desktop is shutting down.")
+                await _await_owned(
+                    asyncio.create_task(
+                        asyncio.to_thread(self._interrupt, run_id, "Desktop is shutting down.")
+                    )
+                )
                 return
             task = asyncio.create_task(self._run_observed(name, values, run_id))
             self._active[run_id] = task
             try:
                 await asyncio.wait_for(asyncio.shield(task), timeout=timeout)
             except asyncio.TimeoutError:
-                with scope(
-                    self.diagnostics, project_ref=values.get("project_id", ""), run_ref=run_id
-                ):
-                    emit("task_timeout", kind=name.removeprefix("run_"), category="timeout")
-                self._cancel(task)
-                await asyncio.gather(task, return_exceptions=True)
-                await asyncio.to_thread(self._interrupt, run_id, "Desktop task timed out.")
+                await _await_owned(
+                    asyncio.create_task(self._stop_job(task, name, values, run_id, timed_out=True))
+                )
             except asyncio.CancelledError:
-                self._cancel(task)
-                await asyncio.gather(task, return_exceptions=True)
-                # Cancellation may precede the task adapter's first instruction.
-                await asyncio.to_thread(self._interrupt, run_id, "Desktop task stopped.")
+                await drain(asyncio.create_task(self._stop_job(task, name, values, run_id)))
                 if not self._stopping.is_set():
                     raise
             except Exception:
@@ -337,12 +440,39 @@ class LocalRuntime:
                 self._cancelling.discard(finished)
             self._submitted.discard(run_id)
 
-    def _interrupt(self, run_id: str, reason: str) -> None:
+    async def _stop_job(
+        self, task: asyncio.Task, name: str, values: dict, run_id: str, *, timed_out: bool = False
+    ) -> None:
+        was_active = False
+        if timed_out:
+            with scope(self.diagnostics, project_ref=values.get("project_id", ""), run_ref=run_id):
+                emit("task_timeout", kind=name.removeprefix("run_"), category="timeout")
+            job = await asyncio.to_thread(self._durable_job, run_id)
+            was_active = job is not None and job["status"] in {"queued", "running"}
+        self._cancel(task)
+        await asyncio.gather(task, return_exceptions=True)
+        # Cancellation may precede the task adapter's first instruction.
+        reason = "Desktop task timed out." if timed_out else "Desktop task stopped."
+        stopped = await asyncio.to_thread(self._interrupt, run_id, reason)
+        if timed_out:
+            if not stopped and was_active:
+                # The runner can have already persisted the cooperative pause.
+                job = await asyncio.to_thread(self._durable_job, run_id)
+                stopped = job is not None and job["status"] in {"paused", "interrupted"}
+            if stopped:
+                await self._task_notice("task_timeout", name, values, run_id, "timeout")
+
+    def _interrupt(self, run_id: str, reason: str) -> bool:
+        """Stop one durable job; True only when this call changed its status."""
         job = self.backend.get_job_by_arq_id(run_id)
         if job is None or job["status"] not in {"queued", "running"}:
-            return
+            return False
         pid = job["project_id"]
-        storage = self.backend.storage_for(pid)
+        try:
+            storage = self.backend.storage_for(pid)
+        except ProjectLocationUnavailable:
+            # Orphan recovery cannot inspect this lock until the library returns.
+            return False
         is_export = job["kind"] == "export"
         try:
             lock = (
@@ -351,28 +481,27 @@ class LocalRuntime:
                 else storage.lock(blocking=False)
             )
             with lock:
-                changed = self.backend.set_job_status(
-                    job["id"],
-                    "error" if is_export else "interrupted",
-                    error=reason,
-                    expected_status={"queued", "running"},
-                )
-                if not changed:
-                    return
-                if is_export:
-                    self.backend.set_export_status(
-                        job["params"]["export_id"], "error", error=reason
+                if not is_export:
+                    # Re-read under the lock; the writer may have left a receipt.
+                    current = self.backend.get_job(job["id"])
+                    return (
+                        current is not None
+                        and finish_catalog_job(
+                            self.backend,
+                            current,
+                            WorkflowOutcome("interrupted", "paused", RuntimeError(reason)),
+                        )
+                        is not None
                     )
-                else:
-                    latest = next(
-                        (row for row in self.backend.list_jobs(pid) if row["kind"] != "export"),
-                        None,
-                    )
-                    if latest and latest["id"] == job["id"]:
-                        self.backend.set_project_status(pid, "paused", error=reason)
+                if not self.backend.set_job_status(
+                    job["id"], "error", error=reason, expected_status={"queued", "running"}
+                ):
+                    return False
+                self.backend.set_export_status(job["params"]["export_id"], "error", error=reason)
+                return True
         except BlockingIOError:
             # A live writer must never be declared dead just because its work is slow.
-            return
+            return False
         finally:
             storage.close()
 
@@ -397,23 +526,32 @@ class LocalRuntime:
                 except Exception:
                     log.exception("Could not recover local jobs")
 
+    def begin_shutdown(self) -> None:
+        """Stop admission and signal active writers without waiting for HTTP shutdown."""
+        if not self._stopping.is_set():
+            self.accepting = False
+            self._stopping.set()
+            # A supervisor may already have scheduled a worker that has not entered yet.
+            for task in tuple(self._active.values()):
+                self._cancel(task)
+
     async def stop(self) -> None:
-        if self._stopping.is_set():
-            await self._stopped.wait()
-            return
-        self.accepting = False
-        self._stopping.set()
+        self.begin_shutdown()
+        if self._shutdown_task is None:
+            self._shutdown_task = asyncio.create_task(self._shutdown())
+        # The caller also owns the services this task needs to finish draining.
+        await _await_owned(self._shutdown_task)
+
+    async def _shutdown(self) -> None:
         try:
+            await asyncio.gather(*tuple(self._active.values()), return_exceptions=True)
+            await asyncio.gather(*tuple(self._workflows), return_exceptions=True)
             while not self.export_queue.empty():
                 item = self.export_queue.get_nowait()
                 if item is not None:
                     await asyncio.to_thread(self._interrupt, item[2], "Desktop is shutting down.")
                     self._submitted.discard(item[2])
                 self.export_queue.task_done()
-            for task in tuple(self._active.values()):
-                self._cancel(task)
-            await asyncio.gather(*tuple(self._active.values()), return_exceptions=True)
-            await asyncio.gather(*tuple(self._workflows), return_exceptions=True)
             self.export_queue.put_nowait(None)
             self.export_queue.put_nowait(None)
             await asyncio.gather(*self._consumers, return_exceptions=True)
@@ -422,7 +560,6 @@ class LocalRuntime:
             await self.hub.stop()
         finally:
             self.lock.close()
-            self._stopped.set()
 
 
 def progress_snapshot(backend: LocalBackend, runtime: LocalRuntime | None, pid: str) -> dict | None:

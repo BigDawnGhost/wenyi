@@ -7,6 +7,7 @@ from typing import Any, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 from wenyi_core.i18n.genres import DEFAULT_GENRE, Genre
 from wenyi_core.i18n.languages import require_language
+from wenyi_core.llm.operations import OperationSpec
 
 
 class RequestModel(BaseModel):
@@ -22,6 +23,7 @@ class ProjectCreate(RequestModel):
     prepare: bool = False
     pdf_backend: Literal["mineru", "babeldoc"] | None = None
     translation_mode: Literal["standard", "three_draft_synthesis"] = "standard"
+    glossary_notes: bool = Field(default=False, strict=True)
     prompt_genre: Genre = DEFAULT_GENRE
     #: Where the project directory is created, when the host lets a person choose.
     #:
@@ -143,6 +145,39 @@ class ChapterSegments(BaseModel):
     review_issues: list[dict[str, Any]] = []
 
 
+class ReaderSegment(SegmentOut):
+    position: int
+    revision: str
+
+
+class ChapterWindow(BaseModel):
+    index: int
+    title: str
+    title_translated: str | None
+    total: int
+    saved_count: int
+    offset: int
+    position: int | None = None
+    segments: list[ReaderSegment]
+
+
+class ParagraphRevision(RequestModel):
+    index: int = Field(ge=0)
+    revision: str = Field(min_length=1, max_length=64)
+
+
+class ChapterRefresh(RequestModel):
+    segments: list[ParagraphRevision] = Field(max_length=256)
+
+
+class ParagraphUpdate(BaseModel):
+    index: int
+    target: str | None
+    target_before_polish: str | None
+    revision: str
+    previous_revision: str
+
+
 class PrecisionCandidateOut(BaseModel):
     id: Literal["T1", "T2", "T3"]
     target: str
@@ -238,7 +273,6 @@ class ExportRequest(RequestModel):
     order: Literal["target_first", "source_first"] = "target_first"
     about_page: bool = True
     preserve_source_style: bool = False
-    punctuation_normalize: bool | None = None
 
 
 class ExportOut(BaseModel):
@@ -283,9 +317,7 @@ class AssembleEnqueued(JobEnqueued):
 
 
 class GlossaryImport(RequestModel):
-    # A bounded list keeps the single-transaction import from holding the project write
-    # lock for minutes on end (audit Y-4/E-5).
-    terms: list[TermIn] = Field(max_length=1000)
+    terms: list[TermIn]
 
 
 class DigestUpdate(RequestModel):
@@ -361,11 +393,18 @@ class Capabilities(BaseModel):
     output_formats: list[str]
     pdf: PDFCapabilities
     providers: list[str]
-    operations: list[dict[str, Any]]
+    operations: list[OperationSpec]
 
 
 class ConfigInput(RequestModel):
     yaml: str = Field(max_length=2_000_000)
+
+
+class RegisteredModel(BaseModel):
+    provider: str
+    model: str
+    thinking_levels: list[str]
+    thinking_value: str | None
 
 
 class ProjectConfigOut(BaseModel):
@@ -373,7 +412,7 @@ class ProjectConfigOut(BaseModel):
     effective: dict[str, Any]
     routes: list[dict[str, Any]]
     editable: bool
-    registered_models: dict[str, Any]
+    registered_models: dict[str, RegisteredModel]
 
 
 class GlobalConfigInput(ConfigInput):
@@ -388,6 +427,7 @@ class GlobalConfigOut(BaseModel):
     effective: dict[str, Any]
     default_template: Literal["标准翻译"]
     revision: int
+    registered_models: dict[str, RegisteredModel]
 
 
 class ModelCheckRequest(RequestModel):
@@ -400,6 +440,17 @@ class ModelCheckResult(BaseModel):
 
 
 class ModelPingRequest(RequestModel):
+    connection: str | None = None
+    timeout: float = Field(default=30, gt=0, le=120)
+
+
+class DraftModelPingRequest(RequestModel):
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+    connection: str | None = Field(default=None, max_length=200)
+    draft_id: str = Field(max_length=200, pattern=r"^[A-Za-z][A-Za-z0-9_-]*$")
+    provider: dict[str, Any]
+    models: dict[str, dict[str, Any]] = Field(min_length=1)
+    api_key: SecretStr | None = None
     timeout: float = Field(default=30, gt=0, le=120)
 
 
@@ -471,3 +522,4 @@ class WorkflowOut(BaseModel):
     review_id: str | None = None
     stages: list[WorkflowStage]
     progress: dict | None = None
+    progress_quiet: bool = False

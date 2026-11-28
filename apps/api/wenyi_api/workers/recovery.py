@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Protocol, runtime_checkable
 
 from arq.jobs import Job, JobStatus
 from wenyi_backend.context import BackendStorage, current_context
+from wenyi_backend.execution.runner import WorkflowOutcome, finish_catalog_job
 
 from .. import dal
 from ..db import get_pool
+from ..export_retention import recover_export_cleanup
 
 _REMOTE_ACTIVE = {JobStatus.queued, JobStatus.deferred, JobStatus.in_progress}
 
@@ -22,11 +25,11 @@ async def recover_jobs(ctx: dict) -> None:
     # The grace period avoids the normal interval between SQL creation and enqueue.
     with get_pool().connection() as conn:
         rows = conn.execute(
-            """SELECT id,project_id,arq_job_id,kind,params FROM jobs
+            """SELECT id,project_id,arq_job_id,kind,params,updated_at FROM jobs
             WHERE status IN ('queued','running')
             AND updated_at < now() - interval '2 minutes' ORDER BY id"""
         ).fetchall()
-    for job_id, pid, arq_id, kind, params in rows:
+    for job_id, pid, arq_id, kind, params, updated_at in rows:
         is_export = kind == "export"
         export_id = (params or {}).get("export_id") if is_export else None
         if is_export and (
@@ -39,10 +42,10 @@ async def recover_jobs(ctx: dict) -> None:
         export_id_i: int | None = None
         if is_export:
             # Validated above: export_id is a positive int.
-            assert isinstance(export_id, int)
+            assert isinstance(export_id, int), f"expected int export_id, got {export_id!r}"
             export_id_i = export_id
         storage = current_context().storage_for(pid)
-        assert isinstance(storage, RecoveryStorage)
+        assert isinstance(storage, RecoveryStorage), "recovery worker requires RecoveryStorage"
         lock = (
             storage.export_lock(export_id_i, blocking=False)
             if export_id_i is not None
@@ -50,10 +53,14 @@ async def recover_jobs(ctx: dict) -> None:
         )
         try:
             with lock:
-                # Running workers keep these session locks through rendering/model calls.
-                # No lock means that worker is gone even if Redis retains an in-progress TTL.
+                # Mutual exclusion makes inspection safe. Contention says nothing about
+                # writer progress; never take over a live writer on a telemetry timeout.
                 current = dal.get_job(job_id)
-                if not current or current["status"] not in {"queued", "running"}:
+                if (
+                    not current
+                    or current["status"] not in {"queued", "running"}
+                    or current["updated_at"] != updated_at.isoformat()
+                ):
                     continue
                 if current["status"] == "queued":
                     queue = "wenyi:exports" if is_export else "wenyi:workflows"
@@ -64,7 +71,7 @@ async def recover_jobs(ctx: dict) -> None:
                     message = (
                         "Export worker stopped before completion; create a new export to retry"
                     )
-                    assert export_id_i is not None
+                    assert export_id_i is not None, "export error path lost its export id"
                     dal.set_job_status(job_id, "error", error=message)
                     dal.set_export_status(export_id_i, "error", error=message)
                     storage.log_event(
@@ -72,13 +79,11 @@ async def recover_jobs(ctx: dict) -> None:
                     )
                 else:
                     message = "Worker stopped before completion; resume this task to continue from saved progress"
-                    dal.set_job_status(job_id, "interrupted", error=message)
-                    latest = dal.list_jobs(pid)
-                    workflow = next((job for job in latest if job["kind"] != "export"), None)
-                    if workflow and workflow["id"] == job_id:
-                        dal.set_project_status(pid, "paused", error=message)
+                    orphan = WorkflowOutcome("interrupted", "paused", RuntimeError(message))
+                    if finish_catalog_job(current_context().repository, current, orphan) is orphan:
                         storage.log_event("task_interrupted", run_id=arq_id, error=message)
         except BlockingIOError:
             continue
         finally:
             storage.close()
+    await asyncio.to_thread(recover_export_cleanup, get_pool(), current_context().data_dir)

@@ -1,8 +1,8 @@
 import { Link } from "react-router-dom";
-import { BookOpen, Pencil } from "lucide-react";
+import { BookOpen } from "lucide-react";
 import { useI18n } from "../../i18n";
-import { Button } from "../../components/ui/button";
 import { Card, CardContent } from "../../components/ui/card";
+import { EditButton } from "../../components/ui/edit-button";
 
 export interface ContentsEntry {
   id: string;
@@ -34,13 +34,13 @@ export function ContentsList({
       <CardContent className="p-0">
         <div
           aria-hidden="true"
-          className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_112px] gap-4 border-b px-4 py-3 text-xs text-muted-foreground"
+          className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_112px] gap-4 border-b border-subtle px-4 py-3 text-xs tracking-wide text-muted-foreground"
         >
           <span>{t("contents.sourceTitle")}</span>
           <span>{t("contents.translatedTitle")}</span>
           <span className="text-right">{t("common.actions")}</span>
         </div>
-        <ul aria-label={t("contents.title")} className="divide-y">
+        <ul aria-label={t("contents.title")} className="divide-y divide-subtle">
           {entries.map((entry) => (
             <li
               key={entry.id}
@@ -52,12 +52,14 @@ export function ContentsList({
                   paddingInlineStart: `${Math.min(Math.max(entry.depth, 0), 6) * 12}px`,
                 }}
               >
-                <p>{entry.title || t("common.untitledChapter")}</p>
+                <p className={entry.title ? "select-text" : undefined}>
+                  {entry.title || t("common.untitledChapter")}
+                </p>
               </div>
               <div className="min-w-0 [overflow-wrap:anywhere]">
                 <p
                   className={
-                    entry.title_translated ? undefined : "text-muted-foreground"
+                    entry.title_translated ? "select-text" : "text-muted-foreground"
                   }
                 >
                   {entry.title_translated || t("contents.notTranslated")}
@@ -73,22 +75,16 @@ export function ContentsList({
                     title={t(
                       sourceOnly ? "contents.readSource" : "contents.openChapter",
                     )}
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-md hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-md hover:bg-hover"
                   >
                     <BookOpen className="h-4 w-4" aria-hidden="true" />
                   </Link>
                 )}
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-8 w-8"
-                  aria-label={t("contents.editTitle")}
-                  title={t("contents.editTitle")}
+                <EditButton
+                  label={t("contents.editTitle")}
                   disabled={readOnly}
                   onClick={() => onEdit(entry.id)}
-                >
-                  <Pencil className="h-4 w-4" aria-hidden="true" />
-                </Button>
+                />
               </div>
             </li>
           ))}

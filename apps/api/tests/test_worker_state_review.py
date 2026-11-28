@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from contextvars import copy_context
 from dataclasses import replace
 
@@ -40,15 +41,17 @@ def worker_state(pg_storage, pg_pool, monkeypatch):
     postgres_repository(context)._pool = pg_pool
     telemetry = context.telemetry
     assert isinstance(telemetry, RedisTelemetry)
-    telemetry.url = "redis://127.0.0.1:56379/0"
+    telemetry.url = os.environ.get("WENYI_TEST_REDIS_URL", "redis://127.0.0.1:56379/0")
     with use_context(context):
         yield pg_storage
 
 
 def execute_workflow(kind, pid, run_id, params=None):
-    runner.execute(
-        ExecutionRequest(kind, pid, run_id, params or {}),
-        bindings.workflow_dependencies(current_context()),
+    asyncio.run(
+        runner.run(
+            ExecutionRequest(kind, pid, run_id, params or {}),
+            bindings.workflow_dependencies(current_context()),
+        )
     )
 
 
@@ -143,7 +146,6 @@ def test_async_error_fallback_does_not_overwrite_a_newer_task(worker_state, monk
 
 
 def test_worker_streams_time_and_usage_before_a_batch_finishes(worker_state, monkeypatch):
-    import os
     import time
 
     from redis import Redis
@@ -259,6 +261,32 @@ def test_export_recovery_marks_orphan_error_without_changing_project(recovery_st
     assert must(dal.get_project(storage.project_id))["status"] == "translating"
 
 
+def test_recovery_preserves_writer_outcome_before_supervisor_publication(recovery_state, pg_pool):
+    storage, recovery = recovery_state
+    pid = storage.project_id
+    job_id = dal.create_job(pid, "parse", "handoff", run_id="handoff", status="running")
+    dal.set_project_status(pid, "parsing")
+    request = ExecutionRequest("parse", pid, "handoff")
+    deps = replace(
+        bindings.workflow_dependencies(current_context()), operation=lambda *_: "uploaded"
+    )
+    # The writer has returned and released the lock; its supervisor hasn't run yet.
+    assert runner.execute(request, deps, preclaimed=True) == runner.WorkflowOutcome(
+        "done", project_status="uploaded"
+    )
+    assert must(dal.get_job(job_id))["status"] == "running"
+    with pg_pool.connection() as conn:
+        conn.execute("UPDATE jobs SET updated_at=now()-interval '3 minutes' WHERE id=%s", (job_id,))
+    asyncio.run(recovery.recover_jobs({"redis": None}))
+    assert must(dal.get_job(job_id))["status"] == "done"
+    assert must(dal.get_project(pid))["status"] == "uploaded"
+    assert not storage.list_events(event_type="task_interrupted")
+    # A late shutdown/abnormal-exit notification cannot overwrite the recovered success.
+    runner.publish_outcome(request, deps, runner.WorkflowOutcome("interrupted", "paused"))
+    assert must(dal.get_job(job_id))["status"] == "done"
+    assert must(dal.get_project(pid))["status"] == "uploaded"
+
+
 def test_export_lock_excludes_recovery_but_not_other_exports_or_translation(
     recovery_state, pg_pool
 ):
@@ -342,7 +370,7 @@ def test_failure_does_not_leave_project_busy_when_api_briefly_owns_lock(worker_s
     runner.record_terminal_status(
         ExecutionRequest("translation", pid, "failed-between-locks"),
         bindings.workflow_dependencies(current_context()),
-        RuntimeError("worker failed"),
+        runner.WorkflowOutcome("error", error=RuntimeError("worker failed")),
     )
     thread.join(2)
     assert must(dal.get_job(job))["status"] == "error"
@@ -368,10 +396,11 @@ def test_export_render_uses_enqueued_config_snapshot(pg_storage, pg_pool, monkey
         {
             "language": {"source": "en", "target": "zh"},
             "llm": {"preset": "fake"},
-            "output": {"punctuation_normalize": False},
             "pipeline": {"babeldoc_timeout": 123},
         }
     )
+    snapshot = config_document(original_config)
+    snapshot["output"]["punctuation_normalize"] = True
     export_id = dal.create_export(pid, "txt", {})
     job_id = dal.create_job(
         pid,
@@ -379,10 +408,9 @@ def test_export_render_uses_enqueued_config_snapshot(pg_storage, pg_pool, monkey
         "snapshot-export",
         run_id="snapshot-export",
         params={"export_id": export_id},
-        config_snapshot=config_document(original_config),
+        config_snapshot=snapshot,
     )
     changed_config = config_document(original_config)
-    changed_config["output"]["punctuation_normalize"] = True
     changed_config["pipeline"]["babeldoc_timeout"] = 999
     dal.set_project_config(pid, changed_config)
     rendered = []
@@ -393,43 +421,15 @@ def test_export_render_uses_enqueued_config_snapshot(pg_storage, pg_pool, monkey
 
     monkeypatch.setattr(writer, "assemble", assemble)
     exporting.execute(
-        ExportRequest(pid, export_id, "snapshot-export", {"fmt": "txt"}),
+        ExportRequest(
+            pid, export_id, "snapshot-export", {"fmt": "txt", "punctuation_normalize": True}
+        ),
         bindings.export_dependencies(context),
     )
-    assert rendered[0]["punctuation_normalize"] is False
+    assert "punctuation_normalize" not in rendered[0]
     assert rendered[0]["babeldoc_timeout"] == 123
     assert must(dal.get_job(job_id))["status"] == "done"
     assert _export_row(pg_pool, export_id)[0] == "done"
-
-
-def test_cancelled_export_waits_for_render_thread_to_publish(monkeypatch):
-    import threading
-
-    started, release, finished = threading.Event(), threading.Event(), threading.Event()
-
-    def render(*_a, **_kw):
-        started.set()
-        assert release.wait(3)
-        finished.set()
-        return 1
-
-    monkeypatch.setattr(exporting, "execute", render)
-
-    async def run():
-        job = asyncio.create_task(
-            tasks.run_export({"backend": current_context()}, project_id="p", export_id=1)
-        )
-        assert await asyncio.to_thread(started.wait, 2)
-        job.cancel()
-        await asyncio.sleep(0)
-        await asyncio.sleep(0)
-        assert not job.done(), "Cancelled coroutine must retain its worker slot while render lives"
-        release.set()
-        with pytest.raises(asyncio.CancelledError):
-            await job
-        assert finished.is_set()
-
-    asyncio.run(run())
 
 
 def test_pause_monitor_cancels_waiting_model_without_progress_callback(worker_state, monkeypatch):

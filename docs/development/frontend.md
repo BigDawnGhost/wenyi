@@ -37,8 +37,11 @@ settings-section availability in one module. Register new feature pages, their
 lazy loader and any navigation entry there; do not create parallel route tables,
 warm-up lists or sidebar lists in the hosts.
 
-The application renders URL routes from the manifest and warms page chunks at
-startup. Navigation prefetches the same loader on pointer entry and keyboard focus.
+The application renders URL routes from the manifest. After yielding the first
+paint, it warms one page chunk at a time during foreground idle periods, with a
+spaced timer fallback on hosts without idle callbacks. Hiding or unmounting cancels
+queued warm-up work. Navigation prefetches the same loader immediately on pointer
+entry and keyboard focus.
 Retain URL routing and the wildcard redirect; route aliases can share one loader.
 Settings sections use capability availability rather than assuming both hosts expose
 the same native panels.
@@ -91,6 +94,15 @@ Apply these query rules:
    change, never show a previous project's metadata, progress or editable state as
    the newly selected one. Keeping the shell is not permission to mix query identities.
 
+Stage-only progress frames update the label directly on both hosts; saved batch
+frames refresh chapter counts and usage, not the project and workflow details.
+Subscriptions coalesce ordinary batch refreshes, but reconcile terminal
+state, errors and reconnects immediately. On the first connection, compare the
+authenticated snapshot with completed initial HTTP reads before requesting them
+again; a partial socket project must never replace a complete HTTP detail.
+Retain a bounded reconciliation fallback for missing snapshots, polling for
+missed events, and a trailing read when a terminal event overlaps an initial fetch.
+
 Short code-loading placeholders should not flash “Loading…” text. Initial data
 loading can use localized inline copy and `role="status"`. Reuse the existing
 `.route-placeholder`/`.runtime-placeholder` animations, including their
@@ -99,6 +111,35 @@ loading can use localized inline copy and `role="status"`. Reuse the existing
 Use inline errors for recoverable operations; never catch a render error and return
 a blank page. Page code must not use `location.reload()` as ordinary retry behavior.
 Long tasks should not block navigation or replace the whole page.
+
+## Continuous chapter reader
+
+Proofreading uses a virtual continuous scroll surface, not chapter pagination.
+The viewport requests 32-paragraph windows and keeps neighboring windows ready;
+abandoned requests are cancelled and inactive windows are evicted. Dense reader
+positions exclude whitespace-only sources but include headings. Stable segment IDs,
+not positions, identify edits and deep links.
+
+Mark source and target prose with their project languages, not the interface locale.
+Where a paragraph contains letters but no East Asian script, use a local proportional
+font for quotation marks only. CJK and mixed CJK paragraphs keep their normal typography.
+Never insert or remove characters to adjust spacing in the reader, editor or history.
+
+The window endpoint accepts at most 256 paragraphs. Translation refresh submits
+known paragraph revisions and receives only changed targets and before-polish
+values, never source text. Apply a response only if its previous revision still
+matches the cached paragraph. When a prefetched block enters the viewport, check
+its revisions even on idle projects; scrolling inside that block needs no new read.
+Terminal events and Desktop foreground reconciliation
+refresh targets, not immutable source windows. Unsaved editor drafts remain separate.
+Review issues load only when expanded.
+
+Selection endpoints and an open editor retain their needed paragraphs. Copying
+across unloaded rows reads bounded windows rather than mounting the intervening DOM.
+Browser find/select-all cannot cover unmounted text; there is no chapter-wide search.
+Use the opt-in 65,000-paragraph performance suite in both hosts to check bounded
+mounting, random deep links, selection, incremental updates and editor conflicts.
+Mocked browser timings do not establish native WebView or database performance.
 
 ## Accessibility and semantic slots
 
@@ -117,10 +158,8 @@ and primitives define the core vocabulary:
 | `sidebar` | Entire sidebar |
 | `sidebar.logo-row` | Brand/settings heading and collapse control |
 | `sidebar.strata` | Sidebar layers beneath the logo row; `#sidebar-navigation` |
-| `sidebar.action` | Primary action |
-| `sidebar.panels` | Global navigation |
 | `sidebar.region` | Scrollable project navigation |
-| `sidebar.footer` | Bottom navigation/action area |
+| `sidebar.footer` | Global navigation (Projects and Settings), or Back in settings |
 | `content` | Main route-content region |
 | `page.header` | Page title, subtitle and actions |
 | `page.container` | Page body |
@@ -157,10 +196,19 @@ shared [stylesheet](../../packages/ui/src/index.css#L15):
 | `runtime-placeholder` | Desktop runtime pending/closing gate |
 | `route-placeholder` | Quiet in-content route gate |
 | `disclosure-summary`, `disclosure-chevron` | Native disclosure styling |
+| `notification-text` | Inline pointer targets for visible toast text |
 
 These are authoring conventions, not a claim that every dependency or older
 arbitrary utility is px-only. Keep shared theme tokens and reduced-motion behavior
 consistent in both hosts; do not duplicate styles into an app to bypass the shared rule.
+
+Text selection is opt-in. The shared [stylesheet](../../packages/ui/src/index.css)
+disables selection on `body`, so chrome — labels, headings, metrics, navigation,
+table cells and dialog copy — cannot be picked up by a stray drag or double click.
+Text users copy opts in with the `select-text` utility on the text or on a
+content-only container; reader paragraphs (`data-reader-text`), alerts and form
+controls stay selectable without per-component work. Do not add `select-none` to
+individual chrome components; this rule replaces that pattern.
 
 ## Dialogs and global notifications
 
@@ -173,21 +221,27 @@ Do not replace this with native `showModal()`, whose browser top layer would cov
 those options. The shared backdrop uses 2px blur.
 
 Mount [NotificationToaster](../../packages/ui/src/components/NotificationToaster.tsx#L5)
-once in the shell, outside scrolling route content. Its body portal is viewport-fixed
-at the top right, above dialogs/dropdowns, with usable close controls. Async feedback
-does not follow the last clicked button; scrolling or unrelated clicks must not move it.
+once in the shell, outside scrolling route content. Its body portal is fixed at the
+bottom and centered on the content pane, above dialogs/dropdowns, with usable close
+controls. Async feedback does not follow the last clicked button; scrolling or
+unrelated clicks must not move it.
 
-Use the shared [toast adapter](../../packages/ui/src/lib/toast.ts#L5):
-success defaults to one second, errors/warnings to ten seconds and informational
-messages to five seconds. Callers can override duration where required. A notification
-does not replace actionable inline validation; for example, a form save failure
-remains visible in the open form after its toast expires.
+Use the shared [toast adapter](../../packages/ui/src/lib/toast.ts): it makes the
+title and description selectable without starting a dismissal swipe or closing an
+open dialog. Blank card areas and stack gaps pass clicks through; the close
+button stays interactive. Success defaults to one second, errors/warnings to ten
+seconds and informational messages to five seconds. Callers can override duration
+where required. A notification does not replace actionable inline validation;
+for example, a form save failure remains visible after its toast expires.
 
 ## Validation in both hosts
 
-Use Node 22 and pnpm 9. Install dependencies with `pnpm install --frozen-lockfile`
-and Playwright Chromium with `pnpm -C apps/web exec playwright install chromium`
-when it is not already available. From the repository root:
+Use Node 26 LTS and the pnpm 9 version pinned in the root
+[`package.json`](../../package.json) (`packageManager`). Node 26 does not bundle
+Corepack; install pnpm separately with npm or your tool manager before running
+`pnpm install --frozen-lockfile`. If Playwright Chromium is not already available,
+install it with `pnpm -C apps/web exec playwright install chromium`.
+From the repository root:
 
 ```bash
 pnpm -C apps/web typecheck

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import tempfile
+import unittest
 import zipfile
 from itertools import permutations
 from pathlib import Path
@@ -17,12 +19,15 @@ from wenyi_core.assemble.writer import assemble
 from wenyi_core.assemble.writer_common import _epub_lang
 from wenyi_core.config import Config
 from wenyi_core.i18n.languages import (
+    honorific_rule,
     normalize_language,
     profile,
     supported_languages,
     validate_run_languages,
 )
-from wenyi_core.i18n.prompts import render, template
+from wenyi_core.i18n.policy.models import PolicyContext
+from wenyi_core.i18n.policy.resolver import resolve_policy
+from wenyi_core.i18n.prompts import render
 from wenyi_core.i18n.resources import read_text
 from wenyi_core.llm.providers.fake import FakeClient
 from wenyi_core.pipeline.orchestrator import Orchestrator
@@ -30,6 +35,7 @@ from wenyi_core.storage.run_store import translation_run_dir
 
 from tests.fake_llm import routing_handler
 from tests.pipeline_fixtures import require_file_storage
+from tests.sample_data import write_sample_txt
 
 
 def test_non_chinese_translation_has_no_chinese_target_instruction():
@@ -39,12 +45,26 @@ def test_non_chinese_translation_has_no_chinese_target_instruction():
     assert "按中文" not in system
 
 
-def test_language_tags_preserve_script_and_region():
-    assert normalize_language("zh-Hant") == "zh-Hant"
-    assert normalize_language("en_US") == "en-US"
-    assert normalize_language("not-a-language") == ""
-    assert _epub_lang("en_US") == "en-US"
-    assert _epub_lang("zh-TW") == "zh-Hant"
+@pytest.mark.parametrize(
+    "tag,target,other",
+    [
+        ("zh-Hans", "zh", "zh-Hant"),
+        ("zh-TW", "zh-Hant", "zh"),
+        ("en_US", "en-US", "en-GB"),
+        ("en-GB", "en-GB", "en-US"),
+    ],
+)
+def test_language_tags_preserve_script_and_region(tag, target, other):
+    assert normalize_language(tag) == normalize_language(target) == target
+    assert _epub_lang(tag) == ("zh-Hans" if target == "zh" else target)
+
+    system = render("translator_system", src="ja", tgt=tag)
+    expected, alternate = profile(target), profile(other)
+    assert expected["target_guidance"] in system
+    assert alternate["target_guidance"] not in system
+    assert expected["punctuation_rule"] in system
+    if target in {"zh", "zh-Hant"}:
+        assert alternate["punctuation_rule"] not in system
 
 
 def test_vietnamese_profile_aliases_and_prompts():
@@ -68,6 +88,7 @@ def test_vietnamese_profile_aliases_and_prompts():
 
 
 def test_unknown_target_is_rejected_before_work():
+    assert normalize_language("not-a-language") == ""
     with pytest.raises(ValueError, match="Unsupported"):
         Config.from_dict({"language": {"target": "not-a-language"}})
 
@@ -190,7 +211,6 @@ def test_direct_translation_polishing_review_and_resume(source, target):
                         str(path),
                         out_format=fmt,
                         bilingual=bilingual,
-                        punctuation_normalize=True,
                     )
                 )
                 assert f".{target}{'-bi' if bilingual else ''}." in output.name
@@ -217,15 +237,27 @@ def test_direct_translation_polishing_review_and_resume(source, target):
 @pytest.mark.parametrize("target", supported_languages())
 def test_every_profile_renders_all_tasks_without_missing_fields(target):
     root = Path(__file__).resolve().parents[1] / "wenyi_core/i18n/data/tasks"
-    for path in root.glob("*.txt"):
-        name = path.stem
-        variables = {}
-        for match in template(name).pattern.finditer(template(name).template):
-            key = match.group("named") or match.group("braced")
-            if key:
-                variables[key] = "fixture"
-        rendered = render(name, src="en", tgt=target, **variables)
-        assert "$tgt_label" not in rendered
+    paths = sorted(root.glob("*.txt"))
+    assert paths
+    # Fill only caller inputs. Inferring fixtures from placeholders would hide missing policy rules.
+    variables = dict.fromkeys(
+        """
+        analysis annotation_contexts before_hash book_synopsis candidates_json chapter
+        chapter_digest conflict_json context current_target digests glossary issue_ids_json
+        issues_json last_index max_evidence_rounds n n_minus_1 nearby_pairs next_source
+        numbered_target numbered_titles packet pairs sample segment_ref source style target task
+        """.split(),
+        "fixture",
+    )
+    numbered_source = '[0] ${tgt_label} ${genre_source_text} $n {"translations": []}'
+    plan = resolve_policy(PolicyContext("en", target))
+    for path in paths:
+        rendered = render(
+            path.stem, src="en", tgt=target, plan=plan, numbered_source=numbered_source, **variables
+        )
+        assert "$tgt_label" not in rendered, path.name
+        if path.stem == "translator_user":
+            assert numbered_source in rendered
     for name in (
         "translator_system",
         "polisher_system",
@@ -293,7 +325,9 @@ def test_language_list_needs_no_api_and_reads_packaged_templates():
         tempfile.TemporaryDirectory() as directory,
         patch("wenyi_cli.commands.context.CommandContext.validate_api_configuration") as validate,
     ):
-        result = runner.invoke(app, ["--config", str(Path(directory) / "config.yaml"), "languages"])
+        config_path = Path(directory) / "config.yaml"
+        Config.create_default_file(str(config_path))
+        result = runner.invoke(app, ["--config", str(config_path), "languages"])
         assert result.exit_code == 0, result.output
         assert "zh-Hant" in result.output
         assert "en-GB" in result.output
@@ -404,3 +438,86 @@ def test_review_rechecks_when_language_resources_change():
         ):
             orchestrator.run_review(str(source))
         assert len(client.calls) > before
+
+
+class TestModelLanguageDetection(unittest.TestCase):
+    def _cfg(self, state: str) -> Config:
+        return Config.from_dict(
+            {
+                "language": {"source": "auto", "target": "zh"},
+                "llm": {"preset": "fake"},
+                "pipeline": {"book_understanding": False},
+                "paths": {"state_dir": state},
+            }
+        )
+
+    def test_auto_uses_model_detection(self):
+        with tempfile.TemporaryDirectory() as d:
+            txt = os.path.join(d, "novel.txt")
+            write_sample_txt(txt)
+            cfg = self._cfg(os.path.join(d, "state"))
+
+            def handler(messages, tier, json_mode):
+                if "language detector" in messages[0]["content"]:
+                    return json.dumps({"language": "russian"}, ensure_ascii=False)
+                return routing_handler(messages, tier, json_mode)
+
+            store = require_file_storage(
+                Orchestrator(cfg, client=FakeClient(handler=handler)).prepare(txt)
+            )
+            self.assertEqual(cfg.source_lang, "ru")
+            self.assertEqual(store.load_manifest()["source_lang"], "ru")
+
+    def test_auto_detection_failure_requires_user_source(self):
+        with tempfile.TemporaryDirectory() as d:
+            txt = os.path.join(d, "novel.txt")
+            write_sample_txt(txt)
+            cfg = self._cfg(os.path.join(d, "state"))
+
+            def handler(messages, tier, json_mode):
+                if "language detector" in messages[0]["content"]:
+                    return json.dumps({"language": ""}, ensure_ascii=False)
+                return routing_handler(messages, tier, json_mode)
+
+            with pytest.raises(ValueError, match="language.source"):
+                Orchestrator(cfg, client=FakeClient(handler=handler)).prepare(txt)
+
+    def test_explicit_same_source_and_target_stops_before_model_calls(self):
+        with tempfile.TemporaryDirectory() as d:
+            txt = os.path.join(d, "novel.txt")
+            write_sample_txt(txt)
+            cfg = Config.from_dict(
+                {
+                    "language": {"source": "ja", "target": "ja-JP"},
+                    "llm": {"preset": "fake"},
+                    "paths": {"state_dir": os.path.join(d, "state")},
+                }
+            )
+            client = FakeClient(handler=routing_handler)
+
+            with pytest.raises(ValueError, match="Source and target languages are identical .*ja"):
+                Orchestrator(cfg, client=client).prepare(txt)
+
+            self.assertEqual(client.calls, [])
+
+    def test_auto_detected_source_matching_target_stops_before_analysis(self):
+        with tempfile.TemporaryDirectory() as d:
+            txt = os.path.join(d, "novel.txt")
+            write_sample_txt(txt)
+            cfg = self._cfg(os.path.join(d, "state"))
+
+            def handler(messages, tier, json_mode):
+                if "language detector" in messages[0]["content"]:
+                    return json.dumps({"language": "chinese"}, ensure_ascii=False)
+                raise AssertionError("相同语言不应继续进入分析或翻译")
+
+            with pytest.raises(ValueError, match="Source and target languages are identical .*zh"):
+                Orchestrator(cfg, client=FakeClient(handler=handler)).prepare(txt)
+
+
+class TestLanguageProfile(unittest.TestCase):
+    def test_language_pair_requires_stable_honorific_choice(self):
+        rule = honorific_rule("ja", "zh")
+
+        self.assertIn("use it consistently for that relationship throughout the book", rule)
+        self.assertNotIn("可酌情保留", rule)

@@ -44,11 +44,12 @@ export default function ProofreadingPage() {
         index={Number(ci)}
         chapters={chapters.data || []}
         busy={busy}
-        sourceOnly={project.data?.initialized !== true}
+        sourceOnly={project.data ? !project.data.initialized : undefined}
         readOnly={
           busy || !project.data?.initialized || project.isError || chapters.isError
         }
         error={project.error || chapters.error}
+        sourceLanguage={project.data?.source_lang === "auto" ? "" : project.data?.source_lang ?? ""}
         targetLanguage={project.data?.target_lang ?? undefined}
       />
     );
@@ -56,12 +57,11 @@ export default function ProofreadingPage() {
   return (
     <>
       <PageHeader title={t("progress.manualProofreading")} />
-      <PageContainer className="space-y-4">
+      <PageContainer className="mx-auto w-full max-w-5xl space-y-4">
         <ErrorNotice error={project.error || chapters.error} />
         <Card>
           <CardContent className="p-4 space-y-3">
-            <h2 className="font-medium">{t("review.proofreadByChapter")}</h2>
-            <div className="flex flex-wrap gap-3">
+            <div className="flex flex-wrap items-start gap-3">
               <div className="flex-1 min-w-48 space-y-1">
                 <Label htmlFor="chapter-search">
                   {t("proofreading.search")}
@@ -72,7 +72,7 @@ export default function ProofreadingPage() {
                   onChange={(event) => setSearch(event.target.value)}
                 />
               </div>
-              <div className="space-y-1">
+              <div className="w-40 space-y-1">
                 <Label htmlFor="chapter-status">
                   {t("proofreading.filter")}
                 </Label>
@@ -90,11 +90,11 @@ export default function ProofreadingPage() {
                 </Select>
               </div>
             </div>
-            <ul aria-label={t("proofreading.chapterList")} className="divide-y">
+            <ul aria-label={t("proofreading.chapterList")} className="space-y-0.5 -mb-3">
               {filtered?.map((chapter) => (
                 <li key={chapter.index}>
                   <Link
-                    className="flex items-center justify-between gap-4 py-4 hover:bg-accent rounded"
+                    className="flex items-center justify-between gap-4 rounded-lg px-4 py-3 transition-colors hover:bg-hover"
                     to={`/projects/${pid}/proofreading/${chapter.index}`}
                   >
                     <div className="min-w-0 space-y-1">

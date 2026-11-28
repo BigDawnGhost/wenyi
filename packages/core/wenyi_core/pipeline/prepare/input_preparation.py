@@ -10,14 +10,17 @@ import os
 from collections.abc import Callable
 from typing import Any
 
+from ...assemble.writer_common import validate_pdf_source_format
 from ...config import Config
 from ...events import ProgressFn
 from ...ingest.epub_reader import peek_epub_title
 from ...ingest.fb2_reader import peek_fb2_title
+from ...ingest.pdf_reader import cached_epub_source
 from ...ingest.segmenter import load_document
-from ...models.document import Document
-from ...storage.protocol import ArtifactStorage, Storage
-from ...storage.run_store import source_sha256, translation_run_dir
+from ...markup.objects import OBJECT_SCHEMA_VERSION
+from ...models.document import MINERU_EPUB_DIGEST, Document, uses_epub_template
+from ...storage.protocol import Storage
+from ...storage.run_store import resolve_file_run_dir, source_sha256
 
 
 def ingest_config(config: Config) -> dict[str, Any]:
@@ -34,7 +37,7 @@ def ingest_config(config: Config) -> dict[str, Any]:
 
 
 def load_parsed_document(
-    storage: ArtifactStorage, input_path: str, config: Config, *, actual_sha256: str | None = None
+    storage: Storage, input_path: str, config: Config, *, actual_sha256: str | None = None
 ) -> Document | None:
     """Return source chapters only when their content and parsing settings match."""
     cached = storage.read_artifact("parsed_document.json")
@@ -46,6 +49,19 @@ def load_parsed_document(
     ):
         return None
     document = Document.model_validate(cached["document"])
+    if (
+        os.path.splitext(input_path)[1].lower() == ".pdf"
+        and config.pipeline.pdf_backend == "mineru"
+    ):
+        if MINERU_EPUB_DIGEST not in document.meta:
+            return None
+        cached_epub_source(storage.source_dir, digest, document.meta[MINERU_EPUB_DIGEST])
+        document.fmt = "pdf"
+    if (
+        uses_epub_template(document.fmt, document.meta)
+        and document.meta.get("epub_objects") != OBJECT_SCHEMA_VERSION
+    ):
+        return None
     document.source_path = input_path
     return document
 
@@ -65,12 +81,23 @@ def parse_document(
         raise ValueError("Source changed during parsing; ensure the file is stable and retry.")
     if storage.exists():
         storage.ensure_source_identity(input_path, actual_sha256=digest)
+        manifest = storage.load_manifest()
+        validate_pdf_source_format(manifest)
+        if os.path.splitext(input_path)[1].lower() == ".pdf":
+            meta = manifest.get("meta") or {}
+            saved_mineru = MINERU_EPUB_DIGEST in meta
+            if saved_mineru != (config.pipeline.pdf_backend == "mineru"):
+                raise ValueError(
+                    "Changing the PDF parser requires importing the PDF as a new project."
+                )
+            if saved_mineru:
+                cached_epub_source(storage.source_dir, digest, meta[MINERU_EPUB_DIGEST])
     cached = load_parsed_document(storage, input_path, config, actual_sha256=digest)
     if cached is not None:
         document = cached
     else:
         if progress:
-            progress(0, 0, "Parsing document…")
+            progress(0, 0, "progress.stage.parsing")
         pipeline = config.pipeline
         document = load_document(
             input_path,
@@ -106,12 +133,25 @@ def locate_input_storage(
     *,
     progress: ProgressFn | None = None,
 ) -> tuple[Storage, str]:
-    """Locate local state using filename or metadata titles, without parsing chapters."""
+    """Resolve local state before constructing a store that may create directories."""
+    run_dir, digest = locate_input_run(input_path, config, progress=progress)
+    return storage_factory(run_dir), digest
+
+
+def locate_input_run(
+    input_path: str, config: Config, *, progress: ProgressFn | None = None
+) -> tuple[str, str]:
+    """Locate CLI state using the filename or metadata title, without parsing chapters."""
     if progress:
-        progress(0, 0, "Locating source…")
+        progress(0, 0, "progress.stage.locateSource")
     extension = os.path.splitext(input_path)[1].lower()
-    digest = source_sha256(input_path)
-    if extension in (
+    peek_title = {".epub": peek_epub_title, ".fb2": peek_fb2_title}.get(extension)
+    if peek_title is not None:
+        digest = source_sha256(input_path)
+        title = peek_title(input_path)
+        if source_sha256(input_path) != digest:
+            raise ValueError("Source changed during parsing; ensure the file is stable and retry.")
+    elif extension in (
         ".txt",
         ".text",
         ".md",
@@ -123,16 +163,17 @@ def locate_input_storage(
         ".pdf",
     ):
         title = os.path.splitext(os.path.basename(input_path))[0]
-    elif extension == ".epub":
-        title = peek_epub_title(input_path)
-    elif extension == ".fb2":
-        title = peek_fb2_title(input_path)
+        digest = source_sha256(input_path)
     else:
         raise ValueError(
             f"Unsupported format: {extension} "
             "(supported: .epub / .txt / .md / .fb2 / .html / .xhtml / .pdf / .docx)"
         )
-    if source_sha256(input_path) != digest:
-        raise ValueError("Source changed during parsing; ensure the file is stable and retry.")
-    store = storage_factory(translation_run_dir(config.state_dir, title, config.target_lang))
-    return store, digest
+    run_dir = resolve_file_run_dir(
+        config.state_dir,
+        title,
+        config.target_lang,
+        source_lang=config.source_lang,
+        actual_sha256=digest,
+    )
+    return run_dir, digest

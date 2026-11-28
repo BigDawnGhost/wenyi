@@ -51,15 +51,14 @@ class ReviewRoundService:
         review_round: int,
         target_overrides: Mapping[tuple[int, int], str],
         progress: ProgressFn | None = None,
+        flush_usage: Callable[[], Any] | None = None,
     ) -> ReviewRoundResult:
         """Review and arbitrate one immutable whole-book shadow snapshot."""
         total = sum(len(chapter.text_segments) for chapter in loaded)
         done = 0
-        review_label = (
-            f"Whole-book review R{review_round}"
-            if review_round == 1
-            else f"Blind whole-book review R{review_round}"
-        )
+        # A stable key plus the round, so the client renders the number in the
+        # reader's language instead of receiving a sentence baked here.
+        review_label = f"progress.stage.reviewRound:{review_round}"
         if progress:
             progress(0, total, review_label)
         raw_issues: list[dict[str, Any]] = []
@@ -84,6 +83,7 @@ class ReviewRoundService:
                 target_overrides=target_overrides,
                 review_round=review_round,
                 on_chunk_finished=on_chunk_finished,
+                flush_usage=flush_usage,
             )
             for issue in chapter_issues:
                 issue["chapter"] = chapter.index
@@ -103,7 +103,7 @@ class ReviewRoundService:
         conflict_groups = build_conflict_groups(pre_arbitration_issues)
         arbitrations: list[dict[str, Any]] = []
         if conflict_groups and self._config.pipeline.review_conflict_arbitration:
-            arbitration_label = f"Conflict arbitration R{review_round}"
+            arbitration_label = f"progress.stage.arbitration:{review_round}"
             arbitration_total = len(conflict_groups)
             if progress:
                 progress(0, arbitration_total, arbitration_label)
@@ -268,16 +268,11 @@ class ReviewRoundService:
         jobs = sorted(grouped.items())
         if not jobs:
             return [], skipped
-        fix_label = f"Shadow revision R{fix_round}"
+        fix_label = f"progress.stage.shadowRevision:{fix_round}"
         fix_total = len(jobs)
         if progress:
             progress(0, fix_total, fix_label)
-        # The opt-in note channel replaces legacy global character guidance only when enabled.
-        style = self._style_brief(
-            {**analysis, "characters": []}
-            if self._config.pipeline.terminology_context
-            else analysis
-        )
+        style = self._style_brief(analysis)
         book_synopsis = str(analysis.get("book_synopsis", "") or "")
         fixer = ReviewFixer(self._client, self._config)
 
@@ -368,6 +363,11 @@ class ReviewRoundService:
                     relevant_glossary=relevant_terms,
                     nearby_pairs=nearby_pairs,
                     trace=record,
+                    **(
+                        {"object_contexts": evidence.object_contexts(chapter, index)}
+                        if any(evidence.object_contexts(chapter, index))
+                        else {}
+                    ),
                 )
             except Exception as error:  # noqa: BLE001 - Keep individual fixer failures as unresolved suggestions.
                 if is_resumable_provider_interrupt(error):

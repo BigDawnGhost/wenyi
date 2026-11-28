@@ -29,7 +29,7 @@ def test_builtin_policy_diagnostics_need_no_credentials(tmp_path):
     assert config.pipeline.polish is False
     assert preview["revision"]["fingerprint"] == config.language_policy_revision()
     assert preview["export"]["export"]["language_tag"] == "zh-Hant"
-    assert preview["export"]["export"]["preserve_source_ruby"] is True
+    assert "preserve_source_ruby" not in preview["export"]["export"]
     assert config.language_document() == {"source": "ja", "target": "zh-Hant"}
 
 
@@ -71,6 +71,7 @@ def test_help_advertises_translation_style_as_a_supported_option(
     tmp_path, monkeypatch, force_terminal
 ):
     monkeypatch.setattr("typer.rich_utils.FORCE_TERMINAL", force_terminal)
+    (tmp_path / "config.yaml").write_text("language: {source: en, target: zh}\n", encoding="utf-8")
     result = CliRunner().invoke(app, ["--config", str(tmp_path / "config.yaml"), "--help"])
     assert result.exit_code == 0, result.output
     if force_terminal:

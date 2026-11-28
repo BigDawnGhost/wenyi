@@ -1,15 +1,19 @@
 import { MoreHorizontal } from "lucide-react";
 import { useI18n } from "../../i18n";
+import { cn } from "../../lib/utils";
+import { bookTextFont } from "./bookText";
 import type { ParagraphMenuAnchor } from "./ParagraphMenu";
 
 export function ParagraphActions({
   index,
   target,
+  targetLanguage,
   expanded,
   onMenu,
 }: {
   index: number;
   target: string | null | undefined;
+  targetLanguage?: string;
   expanded: boolean;
   onMenu: (anchor: ParagraphMenuAnchor) => void;
 }) {
@@ -41,7 +45,9 @@ export function ParagraphActions({
     >
       <p
         data-testid="translation-text"
-        className="select-text whitespace-pre-wrap p-4 pr-10 text-sm leading-relaxed [overflow-wrap:anywhere]"
+        data-reader-text="target"
+        lang={target ? targetLanguage : undefined}
+        className={cn("select-text whitespace-pre-wrap p-4 pr-10 text-sm leading-relaxed [overflow-wrap:anywhere]", bookTextFont(target))}
       >
         {target == null ? (
           <span className="text-muted-foreground">
@@ -60,7 +66,7 @@ export function ParagraphActions({
         aria-label={t("proofreading.paragraphActions")}
         aria-haspopup="menu"
         aria-expanded={expanded}
-        className="absolute right-2 top-3 rounded p-1 text-muted-foreground opacity-0 hover:bg-accent focus-visible:ring-1 focus-visible:ring-ring group-hover:opacity-100 group-focus-within:opacity-100"
+        className="absolute right-2 top-3 rounded p-1 text-muted-foreground opacity-0 hover:bg-hover group-hover:opacity-100 group-focus-within:opacity-100"
         onClick={(event) => show(event.currentTarget)}
         onKeyDown={(event) => {
           if (

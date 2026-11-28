@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { fakeApi, pid, project, resolveFixture } from "../../sandbox/fixtures";
+import { expectCardSurface, expectTokenColor } from "./color-helper";
 
 
 /** Whether the Desktop host must keep running this suite as well.
@@ -10,6 +11,29 @@ export const desktopHostSensitive = true;
 
 /** Hosts register these checks after installing their own bootstrap hooks. */
 export function registerShellTests({ apiOrigin }: { apiOrigin?: string } = {}) {
+  for (const theme of ["light", "dark"]) {
+    test(`workspace controls and empty states have panel surfaces in ${theme}`, async ({ page }) => {
+      await page.addInitScript(theme => localStorage.setItem("wenyi.theme", theme), theme);
+      await fakeApi(page, { "/projects": [] }, apiOrigin);
+      await page.goto("/");
+      await expectCardSurface(page.getByText("No projects yet.", { exact: true }));
+      for (const feature of ["glossary", "contents"]) {
+        await page.goto(`/projects/${pid}/${feature}`);
+        await expectCardSurface(page.getByRole("main").getByRole("textbox").first());
+      }
+      await page.goto(`/projects/${pid}`);
+      await expectCardSurface(page.getByText(/^Progress connection:/));
+      await page.goto(`/projects/${pid}/proofreading/0`);
+      await expectCardSurface(page.getByRole("main").getByText(/^\d+ \/ \d+ paragraphs saved$/));
+      await page.route(`**/projects/${pid}`, route => route.fulfill({
+        json: { ...project, status: "translating" },
+      }));
+      await page.goto(`/projects/${pid}/glossary`);
+      await expect(page.getByRole("button", { name: "Add term", exact: true })).toBeDisabled();
+      await expect(page.getByText("Read-only while a task runs", { exact: true })).toHaveCount(0);
+    });
+  }
+
   test("shared sandbox project details preserve the metadata from the project list", () => {
     const projects = resolveFixture("GET", "/projects").json as Array<typeof project>;
     for (const summary of projects) {
@@ -99,24 +123,38 @@ export function registerShellTests({ apiOrigin }: { apiOrigin?: string } = {}) {
     }
   });
 
-  test("create project sidebar entry stays borderless when expanded and collapsed", async ({ page }) => {
-    await fakeApi(page, {}, apiOrigin);
-    await page.goto("/");
-    const create = page.getByRole("link", { name: "Create project", exact: true });
-    await expect(create).toBeVisible();
-    await expect(create).toHaveCSS("border-width", "0px");
-    await page.getByRole("button", { name: "Collapse sidebar", exact: true }).click();
-    await expect(create).toBeVisible();
-    await expect(create).toHaveCSS("border-width", "0px");
-  });
+  for (const theme of ["light", "dark"]) {
+    test(`the project list header has an outline create action with visible keyboard focus in ${theme}`, async ({ page }) => {
+      await page.addInitScript(theme => localStorage.setItem("wenyi.theme", theme), theme);
+      await fakeApi(page, {}, apiOrigin);
+      await page.goto("/");
+      const sidebar = page.getByRole("complementary");
+      const header = page.locator('[data-slot="page.header"]');
+      const create = header.getByRole("link", { name: "Create project", exact: true });
+      await expect(sidebar.getByRole("link", { name: "Create project", exact: true })).toHaveCount(0);
+      await expect(header.getByRole("button", { name: "Import existing project", exact: true })).toHaveCount(0);
+      await expect(create).toBeVisible();
+      await expectTokenColor(create, "background-color", "card");
+      await expectTokenColor(create, "color", "foreground");
+      const restingShadow = await create.evaluate(element => getComputedStyle(element).boxShadow);
+      await create.hover();
+      await expectTokenColor(create, "background-color", "card-hover");
+      await page.mouse.move(0, 0);
+      await sidebar.getByRole("link", { name: "Settings", exact: true }).focus();
+      await page.keyboard.press("Tab");
+      await expect(create).toBeFocused();
+      await expect(create).not.toHaveCSS("box-shadow", restingShadow);
+      await page.keyboard.press("Enter");
+      await expect(page.getByRole("dialog", { name: "Create project", exact: true })).toBeVisible();
+    });
+  }
 
-  test("creation closes back to the originating project and restores sidebar focus", async ({ page }) => {
-    await fakeApi(
-      page,
-      { [`/projects/${pid}`]: { ...project, initialized: false } },
-      apiOrigin,
-    );
+  test("creation closes to the project list and restores header focus", async ({ page }) => {
+    await fakeApi(page, {}, apiOrigin);
     await page.goto(`/projects/${pid}`);
+    await expect(page.getByRole("link", { name: "Create project", exact: true })).toHaveCount(0);
+    await page.getByRole("link", { name: "Projects", exact: true }).click();
+    await expect(page).toHaveURL("/");
     const create = page.getByRole("link", { name: "Create project", exact: true });
     for (const close of ["button", "escape"]) {
       await create.click();
@@ -127,8 +165,10 @@ export function registerShellTests({ apiOrigin }: { apiOrigin?: string } = {}) {
       } else {
         await page.keyboard.press("Escape");
       }
-      await expect(page).toHaveURL(`/projects/${pid}`);
+      await expect(page).toHaveURL("/");
       await expect(create).toBeFocused();
     }
+    await page.goBack();
+    await expect(page).toHaveURL(`/projects/${pid}`);
   });
 }

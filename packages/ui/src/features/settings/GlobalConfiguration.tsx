@@ -1,38 +1,45 @@
-import { useEffect, useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { toast } from "../../lib/toast";
+import { useIsMutating, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import type { GlobalConfig } from "../../api/types";
 import { platform } from "../../platform";
 import { LazyBoundary } from "../../routes/LazyBoundary";
 import type { SettingsSectionId } from "../../routes/manifest";
 import { useI18n } from "../../i18n";
-import { Button } from "../../components/ui/button";
 import { ErrorNotice } from "../../components/ui/data";
-import { Textarea } from "../../components/ui/form";
+import { ConfigurationSaveStatus, ConfigurationYaml, useConfigurationEditor } from "./ConfigurationEditor";
 import { LanguageSettings } from "./LanguageSettings";
+import { cardSurface } from "../../components/ui/card";
+import { cn } from "../../lib/utils";
 import { ModelSelection } from "./ModelSelection";
+import { ExportSettings } from "./ExportSettings";
 import { ProviderSettings } from "./ProviderSettings";
-import { MinerUSettings } from "./MinerUSettings";
-import { SettingsActionBar, SettingsGroup, SettingsSection } from "./SettingsSection";
+import type { ProviderChanges } from "./ProviderDialog";
+import { PdfSettings } from "./PdfSettings";
+import { SettingsGroup, SettingsSection } from "./SettingsSection";
 import { WorkflowSettings, workflowField } from "./WorkflowSettings";
-import { renameRegistryId, type RegistryGroup } from "./registryEdits";
+import { renameSelections } from "./registryEdits";
+import { SETTINGS_CONTENT_CLASSNAME } from "./SettingsRow";
 
 type Document = Record<string, unknown>;
 const object = (value: unknown) => (value || {}) as Document;
-const noPendingCredentials = () => false;
+
+function DeferredSettingsPanel({ active, children }: { active: boolean; children: ReactNode }) {
+  // Don't load hidden panels on entry, but preserve pending saves and update
+  // state once the user has opened them.
+  const [opened, setOpened] = useState(active);
+  if (active && !opened) setOpened(true);
+  if (!active && !opened) return null;
+  return <div hidden={!active}>{children}</div>;
+}
 
 export function GlobalConfiguration({ section }: { section: SettingsSectionId }) {
   const { t } = useI18n();
   const location = useLocation();
   const qc = useQueryClient();
   const credentials = platform().capabilities.credentials;
-  // The platform is fixed before React mounts, so the hook identity is stable.
-  const useCredentialsPending = credentials?.usePending ?? noPendingCredentials;
-  const credentialsPending = useCredentialsPending();
   const Updates = platform().capabilities.updates?.Section;
-  const Plugins = platform().capabilities.plugins?.Section;
   const Diagnostics = platform().capabilities.diagnostics?.Section;
   const mutations = useIsMutating();
   const [installing, setInstalling] = useState(false);
@@ -44,214 +51,115 @@ export function GlobalConfiguration({ section }: { section: SettingsSectionId })
     queryKey: ["capabilities"],
     queryFn: api.capabilities,
   });
-  const [draft, setDraft] = useState<GlobalConfig | null>(null);
-  const [yamlDirty, setYamlDirty] = useState(false);
-  // A toast disappears; a key that failed to reach the credential store stays
-  // unsaved until the user acts, so the reason has to stay on the page.
-  const [credentialsFailed, setCredentialsFailed] = useState(false);
-  const [uncommitted, setUncommitted] = useState(false);
-  const [registryKey, setRegistryKey] = useState(0);
-  const [editingIds, setEditingIds] = useState(false);
-  const [renames, setRenames] = useState<Record<string, string>>({});
-  const [providerRenames, setProviderRenames] = useState<Record<string, string>>({});
-  useEffect(() => {
-    if (query.data && !draft) setDraft(query.data);
-  }, [query.data, draft]);
-  useEffect(() => () => credentials?.retain([]), [credentials]);
-  const input = () => ({
-    yaml: draft!.yaml,
-    revision: draft!.revision,
-    default_template: "标准翻译" as const,
-    model_renames: renames,
-    ...(credentials ? { provider_renames: providerRenames } : {}),
-  });
-  const apply = (value: GlobalConfig) => {
-    setDraft(value);
-    setYamlDirty(false);
+  const [providerSaving, setProviderSaving] = useState(false);
+  const rememberSaved = (value: GlobalConfig) => {
+    void qc.cancelQueries({ queryKey: ["globalConfig"], exact: true });
+    if (credentials) void credentials.refresh();
+    qc.setQueryData(["globalConfig"], value);
+    for (const key of ["config", "models", "templates"])
+      void qc.invalidateQueries({ queryKey: [key] });
   };
-  const save = useMutation({
-    mutationFn: async () => {
-      // Keep submitted keys outside the mutation cache and independent of the page draft.
-      const commitCredentials = credentials?.prepareCommit();
-      const value = await api.saveGlobalConfig(input());
-      // Keys are written only after their connections exist in the saved configuration.
-      let keysFailed = false;
-      if (commitCredentials) {
-        try {
-          await commitCredentials(Object.keys(object(object(value.effective.llm).providers)));
-        } catch {
-          keysFailed = true;
-        }
-      }
-      return { value, keysFailed };
-    },
-    onSuccess: ({ value, keysFailed }) => {
-      apply(value);
-      setUncommitted(false);
-      setRenames({});
-      setProviderRenames({});
-      if (credentials) void credentials.refresh();
-      qc.setQueryData(["globalConfig"], value);
-      for (const key of ["config", "models", "templates"])
-        void qc.invalidateQueries({ queryKey: [key] });
-      setCredentialsFailed(keysFailed);
-      if (keysFailed) toast.error(t("settings.credentialsFailed"));
-      else toast.success(t("settings.globalSaved"));
-    },
+  const editor = useConfigurationEditor({
+    scope: "global",
+    saved: query.data,
+    write: (yaml, base) => api.saveGlobalConfig({
+      yaml, revision: base.revision, default_template: base.default_template,
+    }),
+    onSaved: rememberSaved,
+    successMessage: "settings.globalSaved",
   });
-  const validate = useMutation({
-    mutationFn: () => api.validateGlobalConfig(input()),
-    onSuccess: (value) => {
-      setUncommitted((current) => current || draft?.yaml !== query.data?.yaml);
-      apply(value);
-      toast.success(t("settings.configurationIsValidButNotSavedYet"));
-    },
-  });
-  const restore = useMutation({
-    mutationFn: api.getGlobalDefaults,
-    onSuccess: (value) => {
-      setUncommitted(true);
-      apply({ ...value, revision: draft!.revision });
-      setRenames({});
-      setProviderRenames({});
-      setRegistryKey((value) => value + 1);
-      credentials?.retain(Object.keys(object(object(value.effective.llm).providers)));
-      toast.success(t("settings.defaultsLoaded"));
-    },
-  });
-  const error = save.error || validate.error || restore.error;
-  const pending = save.isPending || validate.isPending || restore.isPending || installing;
-  const disabled = !draft || yamlDirty || pending;
-  const effective = draft?.effective || {};
+  const readOnly = !query.data || installing || providerSaving;
+  const disabled = readOnly || editor.formBlocked;
+  const { effective, change } = editor;
   const llm = object(effective.llm);
-  const configSaved = !!draft && draft.yaml === query.data?.yaml;
-  const dirty = !configSaved || uncommitted || yamlDirty || credentialsPending;
-  const change = (next: Document) => {
-    if (draft)
-      setDraft({
-        ...draft,
-        effective: next,
-        yaml: JSON.stringify(next, null, 2),
-      });
-  };
   const changeLlm = (value: Document) => {
     change({ ...effective, llm: { ...value, preset: null } });
-    credentials?.retain(Object.keys(object(value.providers)));
-    setProviderRenames((current) =>
-      Object.fromEntries(
-        Object.entries(current).filter(([, id]) => id in object(value.providers)),
-      ),
-    );
-    setRenames((current) =>
-      Object.fromEntries(
-        Object.entries(current).filter(([, id]) => id in object(value.models)),
-      ),
-    );
   };
-  const rename = (group: RegistryGroup, oldId: string, newId: string) => {
-    if (group === "providers" && credentials) {
-      credentials.rename(oldId, newId);
-      const next = { ...providerRenames };
-      const original = Object.keys(next).find((id) => next[id] === oldId);
-      if (original) {
-        if (original === newId) delete next[original];
-        else next[original] = newId;
-      } else if (oldId in object(object(query.data?.effective.llm).providers)) {
-        next[oldId] = newId;
-      }
-      setProviderRenames(next);
+  const savedLlm = object(query.data?.effective.llm);
+  const saveProvider = async ({ llm: next, models, provider, revision }: ProviderChanges) => {
+    const saved = query.data!;
+    setProviderSaving(true);
+    try {
+      const registry = { preset: next.preset, providers: next.providers, models: next.models };
+      const value = await api.saveGlobalConfig({
+        yaml: JSON.stringify({
+          ...saved.effective,
+          llm: { ...savedLlm, ...registry, ...renameSelections(savedLlm, models) },
+        }),
+        revision,
+        default_template: saved.default_template,
+        model_renames: models,
+        ...(credentials && provider ? { provider_renames: { [provider.from]: provider.to } } : {}),
+      });
+      rememberSaved(value);
+      return value;
+    } finally {
+      setProviderSaving(false);
     }
-    if (group === "models") {
-      const next = { ...renames };
-      const original = Object.keys(next).find((id) => next[id] === oldId);
-      if (original) {
-        if (original === newId) delete next[original];
-        else next[original] = newId;
-      } else if (
-        oldId in object(object(query.data?.effective.llm).models) &&
-        !(oldId in next)
-      )
-        next[oldId] = newId;
-      setRenames(next);
-    }
-    changeLlm(renameRegistryId(llm, group, oldId, newId));
   };
   return (
     <>
-      <ErrorNotice error={query.error || error} />
-      {/* Distinct from the toast that announces the failure: this one stays, so
-          it describes the state the keys are in rather than repeating the event. */}
-      {credentialsFailed && (
-        <ErrorNotice error={t("settings.credentialsFailedNotice")} />
-      )}
-      {/* Keep controls mounted so category navigation preserves local ID/key drafts. */}
-      <div className="flex-1">
+      <ErrorNotice error={query.error} />
+      <div className={SETTINGS_CONTENT_CLASSNAME}>
+        <ConfigurationSaveStatus editor={editor} disabled={readOnly} />
+        {editor.yamlDirty && section !== "advanced" && (
+          <Link to="/settings/advanced" state={location.state} className="text-sm text-warning-text underline underline-offset-4">
+            {t("settings.finishYamlChanges")}
+          </Link>
+        )}
         <div hidden={section !== "general"}>
           <LanguageSettings />
+          <SettingsGroup title={t("settings.sectionExport")}>
+            <ExportSettings
+              config={effective}
+              disabled={disabled}
+              onField={(group, key, value) => change(workflowField(effective, group, key, value))}
+            />
+          </SettingsGroup>
         </div>
         <div hidden={section !== "providers"}>
-          <SettingsSection id="provider-models" title={t("settings.sectionProviders")}>
-            <ProviderSettings
-              key={registryKey}
-              config={effective}
-              kinds={caps?.providers || []}
-              disabled={disabled}
-              onChange={changeLlm}
-              onRename={rename}
-              onEditingChange={setEditingIds}
-              saved={configSaved && !credentialsPending}
-            />
+          <SettingsSection id="provider-models" title={t("settings.sectionProviders")} grouped>
+            {section === "providers" && <ProviderSettings
+              revision={query.data?.revision ?? 0}
+              llm={savedLlm}
+              capabilities={caps}
+              disabled={disabled || editor.pending || editor.dirty}
+              onSave={saveProvider}
+            />}
           </SettingsSection>
         </div>
         <div hidden={section !== "defaults"}>
-          <SettingsSection title={t("settings.sectionDefaultModels")}>
+          <SettingsSection title={t("settings.stageModels")} grouped>
             <ModelSelection
               llm={llm}
               models={object(llm.models)}
+              registeredModels={query.data?.registered_models}
               disabled={disabled}
               onChange={changeLlm}
             />
           </SettingsSection>
         </div>
         <div hidden={section !== "workflow"}>
-          <SettingsSection title={t("settings.sectionWorkflow")}>
-            <WorkflowSettings
-              scope="global"
-              config={effective}
-              disabled={disabled}
-              onField={(group, key, value) => change(workflowField(effective, group, key, value))}
-            />
+          <SettingsSection title={t("settings.sectionWorkflow")} grouped>
+            <SettingsGroup title={t("settings.pipelineSteps")}>
+              <WorkflowSettings
+                scope="global"
+                config={effective}
+                disabled={disabled}
+                onField={(group, key, value) => change(workflowField(effective, group, key, value))}
+              />
+            </SettingsGroup>
           </SettingsSection>
         </div>
-        <div hidden={section !== "mineru"}>
-          <MinerUSettings />
-        </div>
-        {Plugins && (
-          <div hidden={section !== "plugins"}>
-            <LazyBoundary>
-              <Plugins disabled={installing} />
-            </LazyBoundary>
-          </div>
-        )}
+        <DeferredSettingsPanel active={section === "pdf"}>
+          <PdfSettings disabled={installing} />
+        </DeferredSettingsPanel>
         <div hidden={section !== "advanced"}>
-          <SettingsSection id="advanced-yaml" title={t("settings.sectionAdvanced")}>
-            <SettingsGroup
-              title={t("settings.advancedYamlConfiguration")}
-              summary={yamlDirty ? t("settings.unsavedSummary") : undefined}
-            >
-              <Textarea
-                aria-label={t("settings.advancedYamlConfiguration")}
-                spellCheck={false}
-                className="min-h-[420px] font-mono text-xs"
-                value={draft?.yaml || ""}
-                disabled={!draft || pending}
-                onChange={(event) => {
-                  if (draft) {
-                    setDraft({ ...draft, yaml: event.target.value });
-                    setYamlDirty(true);
-                  }
-                }}
-              />
+          <SettingsSection id="advanced-yaml" title={t("settings.sectionAdvanced")} grouped>
+            <SettingsGroup title={t("settings.advancedYamlConfiguration")}>
+              <div className={cn(cardSurface, "p-4")}>
+                <ConfigurationYaml editor={editor} disabled={readOnly} />
+              </div>
             </SettingsGroup>
           </SettingsSection>
         </div>
@@ -259,53 +167,16 @@ export function GlobalConfiguration({ section }: { section: SettingsSectionId })
           <div hidden={section !== "diagnostics"}><Diagnostics /></div>
         )}
         {Updates && (
-          <div hidden={section !== "updates"}>
+          <DeferredSettingsPanel active={section === "updates"}>
             <LazyBoundary>
               <Updates
-                blocked={!draft || !query.data || draft.yaml !== query.data.yaml ||
-                  uncommitted || yamlDirty || editingIds || pending || mutations > 0 ||
-                  Object.keys(renames).length > 0 || Object.keys(providerRenames).length > 0}
+                blocked={!query.data || editor.dirty || editor.pending || providerSaving || mutations > 0}
                 onInstalling={setInstalling}
               />
             </LazyBoundary>
-          </div>
+          </DeferredSettingsPanel>
         )}
       </div>
-      <SettingsActionBar
-        notices={
-          <>
-            {yamlDirty && (
-              <Link to="/settings/advanced" state={location.state} className="block text-amber-700 underline underline-offset-4 dark:text-amber-300">
-                {t("settings.advancedYamlHasUnvalidatedChangesValidateIt")}
-              </Link>
-            )}
-            {editingIds && (
-              <Link to="/settings/providers" state={location.state} className="block text-amber-700 underline underline-offset-4 dark:text-amber-300">
-                {t("registry.finishRenaming")}
-              </Link>
-            )}
-            {!yamlDirty && !editingIds && dirty && (
-              <span className="text-muted-foreground">{t("settings.unsavedSummary")}</span>
-            )}
-          </>
-        }
-      >
-        <Button variant="ghost" disabled={!draft || pending} onClick={() => restore.mutate()}>
-          {t("settings.restoreDefaults")}
-        </Button>
-        {section === "advanced" && (
-          <Button
-            variant="outline"
-            disabled={!draft || pending || editingIds}
-            onClick={() => validate.mutate()}
-          >
-            {t("settings.validateConfiguration")}
-          </Button>
-        )}
-        <Button disabled={!draft || pending || editingIds} onClick={() => save.mutate()}>
-          {pending ? t("common.saving") : t("settings.saveConfiguration")}
-        </Button>
-      </SettingsActionBar>
     </>
   );
 }

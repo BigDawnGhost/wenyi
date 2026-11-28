@@ -6,7 +6,9 @@
 
 ## 本地开发环境
 
-使用 Python 3.10+、`uv`、Node 22、pnpm 9、PostgreSQL 16 和 Redis 7。命令从仓库根目录执行。默认 Python 工作区安装仅选择 CLI/Core，开发 Web 需安装完整 workspace：
+使用 Python 3.10+、`uv`、[前端工具链](frontend.md#两端验证)、PostgreSQL 16
+和 Redis 7。命令从仓库根目录执行。默认 Python 工作区安装仅选择 CLI/Core，
+开发 Web 需安装完整 workspace：
 
 ```bash
 uv sync --locked --all-packages --group dev
@@ -68,7 +70,22 @@ pnpm -C apps/web dev
 MOCK_API=1 pnpm -C apps/web dev
 ```
 
-Vite 通过 `packages/ui/sandbox/fixtures.ts` 中与 Playwright 共用的 fixture 应答 `/api`。操作作用于 mock 状态，不接触真实项目。Mock 不提供进度 WebSocket，界面使用 HTTP 后备读取。不设置 `MOCK_API` 时，恢复正常代理开发。
+Vite 通过 `packages/ui/sandbox/fixtures.ts` 中与 Playwright 共用的 fixture 应答 `/api`。操作作用于 mock 状态，不接触真实项目。开发服务器还用同一翻译状态机仿真 `/ws/projects/{pid}/progress` 进度 WebSocket，因此脱机也能看到实时进度。不设置 `MOCK_API` 时，恢复正常代理开发。
+
+`MOCK_SCENARIO=<id>` 选择 `packages/ui/sandbox/scenarios.ts` 中的命名场景，例如 `MOCK_SCENARIO=error500 MOCK_API=1 pnpm -C apps/web dev`。场景可注入 HTTP、网络与延迟故障，调整沙箱状态（翻译中、已暂停、空库），并可让未 mock 的写端点返回 `404` 而非笼统成功。
+
+<a id="offline-platform-mock"></a>
+
+### 脱机平台 Mock
+
+`VITE_MOCK_PLATFORM=1` 将注入的整个平台服务替换为 `packages/ui/sandbox/mock-platform.tsx` 中的共享适配器：传输、进度 socket、偏好、前后台感知、源文件拖放与一组沙箱能力全部在页面内基于同一批 fixture 运行，不依赖开发服务器中间件或后端。通过 `VITE_MOCK_SCENARIO=<id>` 或 URL 参数 `?scenario=<id>` 选择场景。Desktop 使用相同开关：
+
+```bash
+VITE_MOCK_PLATFORM=1 pnpm -C apps/web dev
+VITE_MOCK_PLATFORM=1 pnpm dev:desktop-ui
+```
+
+组件 playground 位于 <http://localhost:5173/sandbox.html>，这是仅开发环境使用的 Vite 入口，在 mock platform 上挂载共享 `App` 并提供场景切换器；生产构建不包含它。
 
 Mock 成功只能证明浏览器行为，不能证明鉴权、存储事务、队列恢复、解析服务可用性或翻译质量。这些保证需对应后端／集成测试验证。界面布局、国际化、共享 fixture、平台隔离和分包体积规范见[前端开发](frontend.md)。
 
@@ -112,6 +129,8 @@ HTTP 响应包含 `X-Request-ID`，服务端失败还包含 `X-Error-ID`，可�
 
 ## 进度身份与实时统计
 
+后端将 Core [进度回调](pipeline.md#progress-callbacks)中的可选定位字段转发为事件的 `payload`。
+
 把项目身份和运行身份视为事件契约的一部分：
 
 - 每个订阅属于一个项目。运行级进度、统计、状态和错误事件携带 `project_id`、`run_id`；客户端不得把其他项目的事件或旧运行输出套用到当前流程。
@@ -134,11 +153,23 @@ API 在入队前接纳并持久化任务。流程接纳时捕获该次运行的�
 
 `BackendContext` 注入应用拥有的仓库、存储、遥测、模型构造和队列端口。ASGI 请求、WebSocket 处理器、Worker 入口和恢复循环均绑定自己的上下文。`asyncio.to_thread` 与 AnyIO 会传播上下文，原生线程需显式复制。不要新增进程全局的「当前平台」开关，也不要让回调误用其他应用的适配器。
 
-长流程使用 PostgreSQL **会话 advisory lock** 保持项目执行归属。状态修改使用短事务与事务级 advisory lock。模型请求期间可持续持有会话锁，但不需保持数据库写事务。模型请求、解析及渲染不得塞进短状态事务。
+长流程使用 PostgreSQL **会话 advisory lock** 保持项目执行归属，锁持有在独立连接上，等待或运行中的任务不会占满共享连接池。状态修改使用短事务与事务级 advisory lock。模型请求期间可持续持有会话锁，但不需保持数据库写事务。模型请求、解析及渲染不得塞进短状态事务。共享池只服务短请求与状态连接；池深由 `WENYI_DB_POOL_MAX_SIZE` 配置，池饱和时返回 `503` 与 `Retry-After`，而不是 `500`。
 
 导出有持久任务／导出身份和独立执行锁。保存的一致快照允许渲染与翻译并行，不必持有项目长时间写锁。重复投递不得再次生成已完成导出。
 
-取消时须等待同步执行及检查点写入收尾，之后才能释放执行归属。流程终态须在退出运行锁后发布；成功完成还要等完成事件持久化和实时统计收尾。观察到流程终态时，不应仍有旧 Worker 占用保护编辑的运行锁。
+只有解析后的格式、选项、冻结配置及原文身份都相同，才重用仍在排队的导出任务。
+Worker 一旦领取任务，就可能已经取得章节快照；后续请求必须使用新快照，以包含期间
+保存的校对。目录库在同一次准入操作中返回运行身份以及是否需要入队。
+发布按完成顺序保留最近五份成功产物，将更早的记录标记为不可见。旧文件在提交后持有
+项目导出历史锁再清理；Worker 恢复循环也会重试清理，不会重新生成导出。
+
+<a id="workflow-cancellation"></a>
+
+### 工作流取消
+
+暂停尚在排队的任务会立即提交已暂停状态，迟到的投递不能再领取它。已领取的工作流在独立进程中写入。暂停、退出或达到执行时限时，监管方终止写入进程，不要求额外保存；等待进程退出后再发布终态。仅已提交的检查点可以续用。
+
+写入者仍可能修改检查点时，继续阻止冲突的启动和编辑。通过[目录库事务](architecture.md#执行与发布)发布任务与项目状态，无需重新打开项目存储。若最后的 Review 检查点仍为 `running`，历史视图展示所属运行的终态，读取历史不改写检查点。工作流视图的 `progress_quiet` 只表示运行中的任务已两分钟没有可观察的阶段更新；它和统计心跳都不能作为终止写入者或接管任务的依据。
 
 ### 恢复不是总运行时长超时
 
@@ -146,7 +177,7 @@ API 在入队前接纳并持久化任务。流程接纳时捕获该次运行的�
 
 1. 非阻塞尝试获取对应的项目或导出会话锁；其他 Worker 仍持锁时不处理该任务。
 2. 持锁重新读取任务。排队任务在判定投递丢失前，还须核对对应 Redis 队列。
-3. 确认失联的流程记为 `interrupted`，仅当它仍是该项目最新流程时暂停项目。恢复继续原任务类型和已保存进度。
+3. 若写入者已记录执行结果，则发布该结果；否则将失联流程记为 `interrupted`。只有最新工作流能更新项目状态。续跑继续原任务类型和已保存进度。
 4. 失联导出的任务与导出记录记为 `error`，由用户重新创建导出。
 
 两分钟只是恢复候选记录的年龄阈值，不是失败证据，也不是合法任务的最大运行时长。Arq 执行上限与此恢复规则分开。修改调度或恢复时必须保留活跃锁检查；一次长模型调用可能不更新任务行，但仍然健康。
@@ -159,8 +190,9 @@ API 在入队前接纳并持久化任务。流程接纳时捕获该次运行的�
 
 | 指标 | 含义 |
 |---|---|
-| `wenyi_tasks_total{status,code}` | 结束的流程任务，结果为 `done`、`paused` 或 `error`；不包含导出 |
+| `wenyi_tasks_total{status,code}` | 结束的流程任务，结果为 `done`、`paused`、`interrupted` 或 `error`；不包含导出 |
 | `wenyi_llm_retries_total{provider,reason}` | 实际重试等待，按 call ID 与 attempt 去重；耗尽通知不另计一次重试 |
+| `wenyi_task_cancel_drains_total{outcome,bucket}` | 旧版进程内协作取消的排空耗时。隔离工作流不等待最后一次保存，不再上报此指标。 |
 | `wenyi_queue_depth` | PostgreSQL 任务目录中已接纳、仍排队的流程和导出任务，不含运行中任务 |
 
 API 与 Worker 必须共享 Redis 数据库才能看到共同计数。计数保留时间取决于 Redis key；最近任务／重试身份使用 20,000 条有界去重窗口，不是无限期的 exactly-once 历史。计数写入尽力完成，不能令流程失败。计数存储或任务目录不可用时，采集请求返回 HTTP 503，而非伪造的零值快照。
@@ -209,7 +241,7 @@ pnpm -C apps/web exec playwright install chromium
 pnpm -C apps/web test:e2e
 ```
 
-Playwright 在回环地址 4173 端口启动 Vite，用 mock HTTP／WebSocket 响应验证浏览器契约，不能代替服务集成测试。共享 UI 变更还需 Desktop typecheck／build／E2E，并在两端构建后运行 `pnpm test:frontend-boundaries`，见[前端开发](frontend.md)。真实模型质量评估与离线／浏览器检查分开报告。
+Playwright 在回环地址 4173 端口启动 Vite，用 mock HTTP／WebSocket 响应验证浏览器契约，不能代替服务集成测试。共享 UI 变更还需 Desktop typecheck／build／E2E，并在两端构建后运行 `pnpm test:frontend-boundaries`，见[前端开发](frontend.md)。WebKit 引擎族由可选的 `web-webkit` 项目覆盖：先用 `pnpm -C apps/web exec playwright install webkit` 安装浏览器，再用 `PLAYWRIGHT_PROJECTS=web-webkit` 选择；CI 中该任务与 Chromium 并行运行。真实模型质量评估与离线／浏览器检查分开报告。
 
 <a id="docker-builds"></a>
 

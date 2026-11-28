@@ -102,7 +102,11 @@ def test_chapter_service_limits_blank_allowance_and_resumes_without_retranslatio
     store = _store(str(tmp_path))
     manifest = store.load_manifest()
     manifest["fmt"] = "text" if backend == "text" else "pdf"
-    manifest["meta"] = {"babeldoc": True} if backend == "babeldoc" else {}
+    manifest["meta"] = {
+        "text": {},
+        "babeldoc": {"babeldoc": True},
+        "mineru": {"mineru_epub_sha256": "a" * 64},
+    }[backend]
     manifest["chapters"][0]["status"] = STATUS_PENDING
     store.save_manifest(manifest)
     chapter = store.load_chapter(0)
@@ -120,16 +124,12 @@ def test_chapter_service_limits_blank_allowance_and_resumes_without_retranslatio
 
     client = FakeClient(handler=handler)
     service = Orchestrator(config, client)._translation
-    if backend != "mineru":
-        with pytest.raises(AlignmentError):
-            service.run(store, book_synopsis="")
-        assert store.load_chapter(0).text_segments[0].target is None
-        return
-
-    service.run(store, book_synopsis="")
-    assert store.load_chapter(0).text_segments[0].target == ""
-    assert service.progress_counts(store, [0]) == (1, 1)
-    store.set_chapter_status(0, STATUS_PENDING)
+    with pytest.raises(AlignmentError):
+        service.run(store, book_synopsis="")
+    chapter = store.load_chapter(0)
+    assert chapter.text_segments[0].target is None
+    chapter.text_segments[0].target = ""
+    store.save_chapter(chapter)
     resumed_client = FakeClient(handler=handler)
     Orchestrator(config, resumed_client)._translation.run(store, book_synopsis="")
     assert store.load_chapter(0).text_segments[0].target == ""
@@ -141,7 +141,9 @@ class TestTranslationService(unittest.TestCase):
     def test_progress_label_prefers_real_title(self):
         self.assertEqual(TranslationService.chapter_progress_label("引言", 0), "引言")
         self.assertEqual(TranslationService.chapter_progress_label("第一章", 1), "第一章")
-        self.assertEqual(TranslationService.chapter_progress_label("", 1), "Chapter 2")
+        self.assertEqual(
+            TranslationService.chapter_progress_label("", 1), "progress.stage.chapter:2"
+        )
 
     def test_resume_batch_from_continuation_receives_absolute_annotation_slice(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -199,6 +201,7 @@ class TestTranslationService(unittest.TestCase):
                 {
                     "title": "Book",
                     "fmt": "epub",
+                    "source_sha256": "a" * 64,
                     "source_lang": "en",
                     "target_lang": "zh",
                     "chapters": [{"index": 0, "title": "", "status": "pending"}],

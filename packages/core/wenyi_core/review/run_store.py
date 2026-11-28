@@ -193,7 +193,13 @@ class ReviewRunStore:
         """
         return status in {"running", "interrupted", "failed"}
 
-    def start(self, *, reviewed_content_digest: str, metadata: dict[str, Any]) -> None:
+    def start(
+        self,
+        *,
+        reviewed_content_digest: str,
+        metadata: dict[str, Any],
+        workflow_run_id: str | None = None,
+    ) -> None:
         """Create a running result and save parameters before the first model call.
         On resume with status=running/interrupted/failed, preserve existing results and
         metadata instead of overwriting them.
@@ -201,7 +207,11 @@ class ReviewRunStore:
         self._reviewed_content_digest = reviewed_content_digest
         result_path = os.path.join(self.run_dir, "result.json")
         existing = self._read(result_path)
+        # Ownership is per invocation, not part of the content/config cache fingerprint.
+        owner = {"workflow_run_id": workflow_run_id} if workflow_run_id else {}
         if isinstance(existing, dict) and self.is_resumable_status(existing.get("status")):
+            existing.pop("workflow_run_id", None)
+            existing.update(owner)
             existing["status"] = "running"
             existing["termination"] = "running"
             existing["resumed_at"] = datetime.now().astimezone().isoformat(timespec="microseconds")
@@ -218,6 +228,7 @@ class ReviewRunStore:
             result_path,
             {
                 "review_id": self.review_id,
+                **owner,
                 "status": "running",
                 "termination": "not_started",
                 "reviewed_content_digest": reviewed_content_digest,
@@ -322,6 +333,17 @@ class ReviewRunStore:
 
     def load_chunk_result(self, chunk_id: str) -> dict[str, Any] | None:
         return self._read(os.path.join(self.run_dir, "chunks", f"{chunk_id}.json"))
+
+    def glossary_alerts(self) -> list[dict[str, Any]]:
+        """Rebuild read-only glossary observations from completed leaves, including on resume."""
+        rows = {}
+        for name in sorted(self._names("chunks")):
+            if name.endswith(".json"):
+                chunk = self.load_chunk_result(name[:-5]) or {}
+                for alert in chunk.get("glossary_alerts", []):
+                    key = (alert["chapter"], alert["index"], alert["term"], alert["note"])
+                    rows.setdefault(key, alert)
+        return [rows[k] for k in sorted(rows)]
 
     def rebuild_snapshots_from_chunks(self, review_round: int) -> None:
         """Rebuild initial/dismissed snapshots from persisted chunk caches.

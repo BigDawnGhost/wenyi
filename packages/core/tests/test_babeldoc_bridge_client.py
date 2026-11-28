@@ -4,15 +4,110 @@ from __future__ import annotations
 
 import json
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import httpx
+import pytest
 from wenyi_core.assemble.pdf_writer import _assemble_pdf
 from wenyi_core.ingest.pdf_babeldoc import _is_image_only_pdf, read_pdf_babeldoc
 from wenyi_core.pdf_bridge.client import BabeldocBridgeClient, BabeldocBridgeError
 
 
 class BabeldocBridgeClientTests(unittest.TestCase):
+    def test_explicit_omission_requires_capability_and_is_forwarded(self):
+        import tempfile
+
+        client = BabeldocBridgeClient("http://bridge.test")
+        capabilities = ["annotation-best-effort-v1", "protected-objects-v1"]
+        annotations = {
+            "0:0": {
+                "protected_objects": True,
+                "omitted_protected_objects": ["formula:1"],
+                "target_digest": "synthetic",
+                "placements": [],
+            }
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "output.pdf"
+            with (
+                patch.object(client, "health", return_value={"capabilities": capabilities}),
+                patch("wenyi_core.pdf_bridge.client.httpx.stream") as stream,
+            ):
+                with pytest.raises(BabeldocBridgeError, match="omission support"):
+                    client.fillback(
+                        "session", {"0:0": "译文"}, out_path=output, annotations=annotations
+                    )
+                stream.assert_not_called()
+                capabilities.append("protected-object-omission-v1")
+                response = stream.return_value.__enter__.return_value
+                response.status_code = 200
+                response.iter_bytes.return_value = iter([b"%PDF-", b"synthetic"])
+                response.headers = {}
+                client.fillback(
+                    "session", {"0:0": "译文"}, out_path=output, annotations=annotations
+                )
+                self.assertEqual(stream.call_args.kwargs["json"]["annotations"], annotations)
+                self.assertEqual(output.read_bytes(), b"%PDF-synthetic")
+
+    def test_protected_objects_require_bridge_capability_before_publication(self):
+        import tempfile
+
+        client = BabeldocBridgeClient("http://bridge.test")
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "existing.pdf"
+            output.write_bytes(b"unchanged")
+            with (
+                patch.object(
+                    client,
+                    "health",
+                    return_value={
+                        "capabilities": ["annotation-best-effort-v1"],
+                    },
+                ),
+                patch("wenyi_core.pdf_bridge.client.httpx.stream") as stream,
+            ):
+                with pytest.raises(BabeldocBridgeError, match="protected object"):
+                    client.fillback(
+                        "session",
+                        {"0:0": "译文"},
+                        out_path=output,
+                        annotations={"0:0": {"protected_objects": True}},
+                    )
+                stream.assert_not_called()
+                self.assertEqual(output.read_bytes(), b"unchanged")
+
+    def test_interrupted_pdf_stream_keeps_previous_export(self):
+        import tempfile
+
+        class Interrupted(httpx.SyncByteStream):
+            def __iter__(self):
+                yield b"%PDF-" + b"x" * (256 * 1024)
+                raise httpx.ReadError("interrupted")
+
+        @contextmanager
+        def stream(*args, **kwargs):
+            response = httpx.Response(200, stream=Interrupted())
+            try:
+                yield response
+            finally:
+                response.close()
+
+        client = BabeldocBridgeClient("http://bridge.test")
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "existing.pdf"
+            output.write_bytes(b"unchanged")
+            with (
+                patch.object(client, "health", return_value={}),
+                patch("wenyi_core.pdf_bridge.client.httpx.stream", stream),
+                patch("wenyi_core.pdf_bridge.client._sleep"),
+                pytest.raises(BabeldocBridgeError, match="interrupted"),
+            ):
+                client.fillback("session", {"0:0": "text"}, out_path=output)
+            self.assertEqual(output.read_bytes(), b"unchanged")
+            self.assertEqual(list(Path(directory).iterdir()), [output])
+
     def test_scoped_connection_keeps_saved_url_and_credentials_separate(self):
         from wenyi_core.pdf_bridge.connection import (
             BridgeConnection,
@@ -38,11 +133,12 @@ class BabeldocBridgeClientTests(unittest.TestCase):
         self.assertEqual(resolve_connection(logical).headers, {})
         self.assertNotIn("synthetic", repr(local))
 
-    def test_fillback_uses_configured_timeout(self):
+    def test_fillback_sends_all_paragraphs_in_one_request_with_configured_timeout(self):
+        translations = {f"0:{index}": f"译文 {index}" for index in range(33)}
         with (
             patch(
-                "wenyi_core.assemble.pdf_writer.translations_from_store",
-                return_value=("session", "http://bridge.test", {"0:0": "译文"}),
+                "wenyi_core.assemble.pdf_writer.fillback_from_store",
+                return_value=("session", "http://bridge.test", translations, {}),
             ),
             patch("wenyi_core.assemble.pdf_writer.BabeldocBridgeClient") as client_class,
         ):
@@ -56,7 +152,7 @@ class BabeldocBridgeClientTests(unittest.TestCase):
         client_class.assert_called_once_with("http://bridge.test", timeout=3600)
         client_class.return_value.fillback.assert_called_once_with(
             "session",
-            {"0:0": "译文"},
+            translations,
             out_path="output.pdf",
         )
         self.assertIs(result, client_class.return_value.fillback.return_value)
@@ -122,7 +218,6 @@ class BabeldocBridgeClientTests(unittest.TestCase):
         fake.extract.return_value = payload
         with (
             patch("wenyi_core.ingest.pdf_babeldoc.BabeldocBridgeClient", return_value=fake),
-            patch("wenyi_core.ingest.pdf_babeldoc.toc_chapter_starts", return_value=[]),
             tempfile_directory() as cache_dir,
         ):
             doc = read_pdf_babeldoc(
@@ -143,21 +238,6 @@ class BabeldocBridgeClientTests(unittest.TestCase):
             self.assertTrue(cache.is_file())
             saved = json.loads(cache.read_text(encoding="utf-8"))
             self.assertEqual(saved["session_id"], "sess1")
-
-    def test_image_only_pdf_is_rejected_before_bridge_request(self):
-        with (
-            patch("wenyi_core.ingest.pdf_babeldoc._is_image_only_pdf", return_value=True),
-            patch("wenyi_core.ingest.pdf_babeldoc.BabeldocBridgeClient") as client,
-            self.assertRaisesRegex(BabeldocBridgeError, "only scanned images.*MinerU"),
-        ):
-            read_pdf_babeldoc(
-                "scan.pdf",
-                "en",
-                "zh",
-                bridge_url="http://bridge.test",
-            )
-
-        client.assert_not_called()
 
     def test_image_only_detection_accepts_an_ocr_text_layer(self):
         page = MagicMock()

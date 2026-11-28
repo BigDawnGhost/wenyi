@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Request } from "@playwright/test";
-import { fakeApi, pid, project } from "../../sandbox/fixtures";
+import { fakeApi, mockChapter, pid, project } from "../../sandbox/fixtures";
 
 
 /** Whether the Desktop host must keep running this suite as well.
@@ -22,6 +22,58 @@ async function waitForProjectReconciliation(
 }
 
 export function registerTests() {
+test("cold proofreading reads its initial paragraph window only once", async ({ page }) => {
+  await fakeApi(page);
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route(`**/api/projects/${pid}`, async route => {
+    await held;
+    return route.fulfill({ json: project });
+  });
+  let windows = 0;
+  page.on("response", r => { if (r.url().includes("/window?")) windows++; });
+  await mockChapter(page, 0, () => ({
+    index: 0, segments: [{ index: 0, source: "Source", target: "Saved" }],
+  }));
+  await page.goto(`/projects/${pid}/proofreading/0`);
+  await expect(page.getByRole("button", { name: "Proofread by chapter" })).toBeVisible();
+  release();
+  await expect(page.getByTestId("translation-text")).toHaveText("Saved");
+  expect(windows).toBe(1);
+});
+
+test("scrolling into a prefetched window after completion reconciles its translations", async ({ page }) => {
+  const saved = { ...project, status: "translating" };
+  const segments = Array.from({ length: 110 }, (_, index) => ({
+    index, source: `Source paragraph ${index}`, target: `Draft ${index}`,
+  }));
+  await fakeApi(page, { [`/projects/${pid}`]: saved });
+  await mockChapter(page, 0, () => ({ index: 0, title: "Test chapter", segments }));
+  let neighborReads = 0;
+  page.on("response", r => {
+    const url = new URL(r.url());
+    if (url.pathname.endsWith("/window") && url.searchParams.get("offset") === "32") neighborReads++;
+  });
+  await page.goto(`/projects/${pid}/proofreading/0`);
+  await expect(page.locator("#paragraph-0").getByTestId("translation-text")).toHaveText("Draft 0");
+  await expect.poll(() => neighborReads).toBeGreaterThan(0);
+  const prefetched = neighborReads;
+  for (const row of segments) row.target = `Final ${row.index}`;
+  saved.status = "done";
+  await expect(page.locator("#paragraph-0").getByTestId("translation-text")).toHaveText("Final 0");
+  const pane = page.locator('[data-slot="content"]');
+  const row = page.locator("#paragraph-48");
+  // Scroll progressively: jumping across the window would evict it and mask a stale prefetch.
+  await expect.poll(async () => {
+    if (await row.count()) return true;
+    await pane.evaluate(e => { e.scrollTop += 180; });
+    return false;
+  }, { intervals: [30], timeout: 8000 }).toBe(true);
+  await row.scrollIntoViewIfNeeded();
+  await expect(row.getByTestId("translation-text")).toHaveText("Final 48");
+  expect(neighborReads).toBe(prefetched);
+});
+
 for (const status of ["done", "paused"]) {
   for (const route of [
     "", "/proofreading/0", "/contents", "/glossary", "/review",
@@ -84,14 +136,12 @@ test("a terminal project read fetches the final chapter before stopping polling"
   let target = "Partial translation";
   let reads = 0;
   await fakeApi(page, { [`/projects/${pid}`]: saved });
-  await page.route(`**/api/projects/${pid}/review/0`, route => {
+  await mockChapter(page, 0, () => {
     reads++;
-    return route.fulfill({
-      json: {
+    return {
         index: 0, title: "Chapter One", review_issues: [],
         segments: [{ index: 0, source: "Source", target, kind: "text" }],
-      },
-    });
+    };
   });
   await page.goto(`/projects/${pid}/proofreading/0`);
   await expect(page.getByTestId("translation-text")).toHaveText(target);
@@ -118,27 +168,26 @@ test("an in-flight chapter read cannot swallow the final paused snapshot", async
   let release!: () => void;
   const delayed = new Promise<void>(resolve => { release = resolve; });
   await fakeApi(page, { [`/projects/${pid}`]: saved });
-  await page.route(`**/api/projects/${pid}/review/0`, async route => {
+  await mockChapter(page, 0, async () => {
     reads++;
     const initial = holding;
     if (initial) await delayed;
-    await route.fulfill({
-      json: {
+    return {
         index: 0, title: "Chapter One", review_issues: [],
         segments: [{
           index: 0, source: "Source",
           target: initial ? "Old snapshot" : "Final paused snapshot", kind: "text",
         }],
-      },
-    });
+    };
   });
   await page.goto(`/projects/${pid}/proofreading/0`);
   // Development StrictMode may cancel and restart the first mount's request.
   await expect.poll(() => reads).toBeGreaterThan(0);
-  await expect(page.getByText("Read-only while a task runs", { exact: true })).toBeVisible();
+  // The chapter window is still held; the sidebar observes the project's terminal read.
   saved.status = "paused";
+  saved.name = "Paused snapshot";
   await page.clock.runFor(4000);
-  await expect(page.getByText("Read-only while a task runs", { exact: true })).toHaveCount(0);
+  await expect(page.getByTitle(saved.name, { exact: true })).toBeVisible();
   const beforeRelease = reads;
   holding = false;
   release();
@@ -226,30 +275,42 @@ test("the dashboard does not poll when every project is complete or paused", asy
 });
 
 test("leaving a chapter cancels its unused in-flight content request", async ({ page }) => {
+  await page.addInitScript(() => {
+    const signals: AbortSignal[] = [];
+    Object.defineProperty(window, "chapterSignals", { value: signals });
+    const original = window.fetch;
+    window.fetch = (input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url.includes("/chapters/0/window?") && init?.signal) signals.push(init.signal);
+      return original(input, init);
+    };
+  });
   await fakeApi(page, {
     [`/projects/${pid}/review/1`]: {
       index: 1, title: "Next chapter", review_issues: [],
       segments: [{ index: 0, source: "Next source", target: "Next translation", kind: "text" }],
     },
   });
-  let aborted = 0;
   let release!: () => void;
   const delayed = new Promise<void>(resolve => { release = resolve; });
-  page.on("requestfailed", request => {
-    if (request.url().endsWith(`/review/0`)) aborted++;
-  });
-  await page.route(`**/api/projects/${pid}/review/0`, async route => {
+  await mockChapter(page, 0, async () => {
     await delayed;
-    await route.fulfill({ json: { index: 0, title: "Old chapter", segments: [], review_issues: [] } });
+    return { index: 0, title: "Old chapter", segments: [], review_issues: [] };
   });
   try {
     await page.goto(`/projects/${pid}/proofreading/0`);
     const next = page.getByRole("link", { name: "Next chapter", exact: true });
     await expect(next).toBeVisible();
-    const before = aborted;
+    // Observe the application's fetch signal, not engine-specific requestfailed delivery
+    // for an intercepted request whose mock response is still held.
+    await expect.poll(() => page.evaluate(() =>
+      (window as unknown as { chapterSignals: AbortSignal[] }).chapterSignals
+        .some(signal => !signal.aborted))).toBe(true);
     await next.click();
     await expect(page.getByTestId("translation-text")).toHaveText("Next translation");
-    await expect.poll(() => aborted).toBeGreaterThan(before);
+    await expect.poll(() => page.evaluate(() =>
+      (window as unknown as { chapterSignals: AbortSignal[] }).chapterSignals
+        .every(signal => signal.aborted))).toBe(true);
   } finally {
     release();
   }

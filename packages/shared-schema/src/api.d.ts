@@ -430,6 +430,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/settings/models/ping/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ping Draft
+         * @description Test the current editor draft without updating the registry or credential store.
+         */
+        post: operations["ping_draft_settings_models_ping_draft_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/settings/models/list": {
         parameters: {
             query?: never;
@@ -476,6 +496,57 @@ export interface paths {
         };
         /** Get Chapter */
         get: operations["get_chapter_projects__pid__chapters__ci__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{pid}/chapters/{ci}/window": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Chapter Window */
+        get: operations["get_chapter_window_projects__pid__chapters__ci__window_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{pid}/chapters/{ci}/updates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Get Chapter Updates */
+        post: operations["get_chapter_updates_projects__pid__chapters__ci__updates_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{pid}/chapters/{ci}/issues": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Chapter Issues */
+        get: operations["get_chapter_issues_projects__pid__chapters__ci__issues_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -962,9 +1033,7 @@ export interface components {
             /** Providers */
             providers: string[];
             /** Operations */
-            operations: {
-                [key: string]: unknown;
-            }[];
+            operations: components["schemas"]["OperationSpec"][];
         };
         /** ChapterDigest */
         ChapterDigest: {
@@ -974,6 +1043,11 @@ export interface components {
             title: string;
             /** Digest */
             digest: string;
+        };
+        /** ChapterRefresh */
+        ChapterRefresh: {
+            /** Segments */
+            segments: components["schemas"]["ParagraphRevision"][];
         };
         /** ChapterSegments */
         ChapterSegments: {
@@ -1046,6 +1120,25 @@ export interface components {
             title_translated: string;
             /** Expected Title Translated */
             expected_title_translated: string | null;
+        };
+        /** ChapterWindow */
+        ChapterWindow: {
+            /** Index */
+            index: number;
+            /** Title */
+            title: string;
+            /** Title Translated */
+            title_translated: string | null;
+            /** Total */
+            total: number;
+            /** Saved Count */
+            saved_count: number;
+            /** Offset */
+            offset: number;
+            /** Position */
+            position?: number | null;
+            /** Segments */
+            segments: components["schemas"]["ReaderSegment"][];
         };
         /** ConfigInput */
         ConfigInput: {
@@ -1136,8 +1229,6 @@ export interface components {
              * @default false
              */
             preserve_source_style: boolean;
-            /** Punctuation Normalize */
-            punctuation_normalize?: boolean | null;
         };
         /** GlobalConfigInput */
         GlobalConfigInput: {
@@ -1174,6 +1265,10 @@ export interface components {
             default_template: "标准翻译";
             /** Revision */
             revision: number;
+            /** Registered Models */
+            registered_models: {
+                [key: string]: components["schemas"]["RegisteredModel"];
+            };
         };
         /** GlossaryImport */
         GlossaryImport: {
@@ -1248,6 +1343,8 @@ export interface components {
         };
         /** ModelPingRequest */
         ModelPingRequest: {
+            /** Connection */
+            connection?: string | null;
             /**
              * Timeout
              * @default 30
@@ -1279,12 +1376,69 @@ export interface components {
             /** Latency Ms */
             latency_ms?: number | null;
         };
+        /**
+         * OperationSpec
+         * @description Declare routing and workflow reachability together.
+         */
+        OperationSpec: {
+            /** Id */
+            id: string;
+            /** Description */
+            description: string;
+            /**
+             * Workflows
+             * @default [
+             *       "translate"
+             *     ]
+             */
+            workflows: string[];
+            /**
+             * Flags
+             * @default []
+             */
+            flags: string[];
+            /**
+             * Review
+             * @default false
+             */
+            review: boolean;
+            /**
+             * Resumable Conversation
+             * @default false
+             */
+            resumable_conversation: boolean;
+            /**
+             * Protocol Version
+             * @default 1
+             */
+            protocol_version: number;
+        };
         /** PDFCapabilities */
         PDFCapabilities: {
             /** Backends */
             backends: string[];
             /** Export Backends */
             export_backends: string[];
+        };
+        /** ParagraphRevision */
+        ParagraphRevision: {
+            /** Index */
+            index: number;
+            /** Revision */
+            revision: string;
+        };
+        /** ParagraphUpdate */
+        ParagraphUpdate: {
+            /** Index */
+            index: number;
+            /** Target */
+            target: string | null;
+            /** Target Before Polish */
+            target_before_polish: string | null;
+            /** Revision */
+            revision: string;
+            /** Previous Revision */
+            previous_revision: string;
         };
         /** PrecisionCandidateOut */
         PrecisionCandidateOut: {
@@ -1381,7 +1535,7 @@ export interface components {
             editable: boolean;
             /** Registered Models */
             registered_models: {
-                [key: string]: unknown;
+                [key: string]: components["schemas"]["RegisteredModel"];
             };
         };
         /** ProjectCreate */
@@ -1415,6 +1569,11 @@ export interface components {
              * @enum {string}
              */
             translation_mode: "standard" | "three_draft_synthesis";
+            /**
+             * Glossary Notes
+             * @default false
+             */
+            glossary_notes: boolean;
             /**
              * Prompt Genre
              * @default literary
@@ -1501,6 +1660,39 @@ export interface components {
                 [key: string]: unknown;
             };
             live?: components["schemas"]["LiveStatsMetadata"] | null;
+        };
+        /** ReaderSegment */
+        ReaderSegment: {
+            /** Index */
+            index: number;
+            /** Source */
+            source: string;
+            /** Target */
+            target?: string | null;
+            /** Target Before Polish */
+            target_before_polish?: string | null;
+            /** Anchor */
+            anchor?: string | null;
+            /**
+             * Kind
+             * @default text
+             */
+            kind: string;
+            /** Position */
+            position: number;
+            /** Revision */
+            revision: string;
+        };
+        /** RegisteredModel */
+        RegisteredModel: {
+            /** Provider */
+            provider: string;
+            /** Model */
+            model: string;
+            /** Thinking Levels */
+            thinking_levels: string[];
+            /** Thinking Value */
+            thinking_value: string | null;
         };
         /** ResolveConflict */
         ResolveConflict: {
@@ -1845,6 +2037,11 @@ export interface components {
             progress?: {
                 [key: string]: unknown;
             } | null;
+            /**
+             * Progress Quiet
+             * @default false
+             */
+            progress_quiet: boolean;
         };
         /** WorkflowStage */
         WorkflowStage: {
@@ -2690,6 +2887,52 @@ export interface operations {
             };
         };
     };
+    ping_draft_settings_models_ping_draft_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Connection */
+                    connection?: string | null;
+                    /** Draft Id */
+                    draft_id: string;
+                    /** Provider */
+                    provider: {
+                        [key: string]: unknown;
+                    };
+                    /** Models */
+                    models: {
+                        [key: string]: {
+                            [key: string]: unknown;
+                        };
+                    };
+                    /** Api Key */
+                    api_key?: string | null;
+                    /**
+                     * Timeout
+                     * @default 30
+                     */
+                    timeout?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelPingResult"][];
+                };
+            };
+        };
+    };
     list_models_settings_models_list_post: {
         parameters: {
             query?: never;
@@ -2778,6 +3021,112 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChapterSegments"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_chapter_window_projects__pid__chapters__ci__window_get: {
+        parameters: {
+            query?: {
+                offset?: number;
+                limit?: number;
+                around?: number | null;
+            };
+            header?: never;
+            path: {
+                pid: string;
+                ci: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChapterWindow"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_chapter_updates_projects__pid__chapters__ci__updates_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+                ci: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChapterRefresh"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParagraphUpdate"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_chapter_issues_projects__pid__chapters__ci__issues_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+                ci: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    }[];
                 };
             };
             /** @description Validation Error */
@@ -3223,6 +3572,20 @@ export interface operations {
                 content: {
                     "application/json": {
                         [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Glossary import request exceeds 5 MiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @constant */
+                        code: "glossary_import_too_large";
+                        message: string;
+                        request_id?: string;
                     };
                 };
             };

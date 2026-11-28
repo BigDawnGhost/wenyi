@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import sqlite3
 from collections.abc import Callable, Mapping
@@ -10,17 +11,19 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from threading import RLock
-from typing import Literal
+from typing import Any, Literal, cast
 from uuid import uuid4
 
+from wenyi_backend.security import validate_credential
 from wenyi_core.config import Config
 from wenyi_core.llm.configuration import ProviderConfig
-from wenyi_core.llm.credentials import validate_credential
 from wenyi_core.llm.registry import provider_spec
 from wenyi_core.llm.router import RoutedLLMClient
 
 from . import catalog, paths
 from .diagnostic_client import DesktopLLMClient
+
+log = logging.getLogger(__name__)
 
 SERVICE = "org.wenyi.desktop"
 
@@ -47,7 +50,7 @@ def system_keyring():
 
         backend = keyring.get_keyring()
         candidates = (
-            backend.backends
+            cast(Any, backend).backends
             if type(backend).__module__ == "keyring.backends.chainer"
             else [backend]
         )
@@ -65,7 +68,10 @@ def system_keyring():
             ),
             None,
         )
-    except Exception:
+    except Exception as error:
+        # Keyring backends raise unrelated types; no usable OS vault simply
+        # means the store falls back to session-only secrets.
+        log.debug("OS keyring probe failed: %s", type(error).__name__)
         return None
 
 
@@ -76,13 +82,16 @@ class CredentialStore:
         *,
         vault=None,
         vault_factory: Callable | None = None,
+        session: dict[str, str] | None = None,
     ):
         self.database = paths.catalog(workspace.resolve())
-        catalog.initialize(self.database)
         self._vault = vault
         self._vault_factory = vault_factory
         self._lock = RLock()
-        self._session: dict[str, str] = {}
+        self._session = dict(session or {})
+        if session is not None:
+            return  # The owner already initialized the tables before handing over volatile keys.
+        catalog.initialize(self.database)
         with self._connection() as conn:
             conn.execute(
                 "CREATE TABLE IF NOT EXISTS desktop_credentials "
@@ -196,10 +205,11 @@ class CredentialStore:
         system_available = self.vault is not None
         record, secret = self._mineru_snapshot()
         available = secret is not None
-        if available:
+        if secret is not None:
             try:
                 self._validate_mineru_token(secret)
             except ValueError:
+                # A malformed stored reference reports unavailable, not fatal.
                 available = False
         return {
             "mode": record.get("mode", "manual"),
@@ -223,7 +233,8 @@ class CredentialStore:
                 elif self.vault is not None:
                     try:
                         secret = self.vault.get_password(SERVICE, reference)
-                    except Exception:
+                    except Exception as error:
+                        log.warning("MinerU vault read failed: %s", type(error).__name__)
                         secret = None
             if self._mineru_source() == (record, revision):
                 return secret
@@ -252,7 +263,8 @@ class CredentialStore:
                 elif self.vault is not None:
                     try:
                         secret = self.vault.get_password(SERVICE, reference)
-                    except Exception:
+                    except Exception as error:
+                        log.warning("MinerU vault read failed: %s", type(error).__name__)
                         secret = None
             if self._mineru_source() == (record, revision):
                 return record, secret
@@ -326,6 +338,11 @@ class CredentialStore:
         with self._lock:
             self._session.clear()
 
+    def session_snapshot(self) -> dict[str, str]:
+        """Share volatile keys with an owned writer over its private bootstrap pipe."""
+        with self._lock:
+            return self._session.copy()
+
     def _discard(self, record: dict) -> None:
         reference = record.get("reference")
         if not reference:
@@ -335,9 +352,9 @@ class CredentialStore:
         if record.get("storage") == "system" and self.vault is not None:
             try:
                 self.vault.delete_password(SERVICE, reference)
-            except Exception:
+            except Exception as error:
                 # Detached references can never be reused by another connection.
-                pass
+                log.debug("MinerU vault delete failed: %s", type(error).__name__)
 
     def _resolve(self, record: dict, provider: ProviderConfig) -> str | None:
         if record.get("mode", "environment") == "environment":
@@ -354,7 +371,8 @@ class CredentialStore:
             return None
         try:
             return self.vault.get_password(SERVICE, reference)
-        except Exception:
+        except Exception as error:
+            log.warning("Provider vault read failed: %s", type(error).__name__)
             return None
 
     def status(
@@ -377,9 +395,9 @@ class CredentialStore:
             "requires_key": adapter.requires_api_key,
         }
 
-    def resolve(self, connection: str, provider: ProviderConfig) -> str | None:
+    def resolve(self, connection: str | None, provider: ProviderConfig) -> str | None:
         """Return one connection's effective key for local display or a draft model listing."""
-        return self._resolve(self._records().get(connection, {}), provider)
+        return self._resolve(self._records().get(connection, {}) if connection else {}, provider)
 
     def manual_secret(self, connection: str, provider: ProviderConfig) -> str | None:
         """Return a manually saved key for display; environment values are never revealed."""
@@ -415,7 +433,9 @@ class CredentialStore:
 def credential_store() -> CredentialStore:
     from wenyi_backend.context import current_context
 
-    return current_context().settings_store.credentials
+    from .settings import DesktopSettings
+
+    return cast(DesktopSettings, current_context().settings_store).credentials
 
 
 def build_local_client(config: Config, store: CredentialStore | None = None) -> RoutedLLMClient:

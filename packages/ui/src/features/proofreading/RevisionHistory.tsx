@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { useI18n } from "../../i18n";
 import { Button } from "../../components/ui/button";
+import { cn } from "../../lib/utils";
+import { bookTextFont } from "./bookText";
 import type { SegmentRevision } from "../../api/types";
 import { TranslationDiff } from "./TranslationDiff";
 
@@ -100,7 +102,7 @@ function HistoryEntry({
       <details
         open={expanded}
         onToggle={(event) => setExpanded(event.currentTarget.open)}
-        className="rounded-lg border"
+        className="rounded-xl shadow-e1"
       >
         <summary className="cursor-pointer px-4 py-3 text-sm">
           <span className="font-medium">{label}</span>
@@ -111,7 +113,7 @@ function HistoryEntry({
           </span>
         </summary>
         {expanded && (
-          <div className="space-y-4 border-t p-4">
+          <div className="space-y-4 p-4">
             {notice && (
               <p className="text-xs text-muted-foreground">{notice}</p>
             )}
@@ -128,7 +130,8 @@ function HistoryEntry({
                     <h3 className="text-xs font-medium text-muted-foreground">
                       {t("proofreading.beforeChange")}
                     </h3>
-                    <p className="whitespace-pre-wrap text-sm leading-relaxed [overflow-wrap:anywhere]">
+                    <p lang={entry.before ? language : undefined}
+                      className={cn("select-text whitespace-pre-wrap text-sm leading-relaxed [overflow-wrap:anywhere]", bookTextFont(entry.before))}>
                       {entry.before || t("review.emptyTranslation")}
                     </p>
                   </section>
@@ -137,7 +140,8 @@ function HistoryEntry({
                   <h3 className="text-xs font-medium text-muted-foreground">
                     {t("proofreading.savedVersion")}
                   </h3>
-                  <p className="whitespace-pre-wrap text-sm leading-relaxed [overflow-wrap:anywhere]">
+                  <p lang={entry.after ? language : undefined}
+                    className={cn("select-text whitespace-pre-wrap text-sm leading-relaxed [overflow-wrap:anywhere]", bookTextFont(entry.after))}>
                     {entry.after == null
                       ? t("proofreading.waitingForTranslation")
                       : entry.after || t("review.emptyTranslation")}

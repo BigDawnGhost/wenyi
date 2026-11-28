@@ -27,6 +27,11 @@ export function registerTests({ projectLocation = false }: { projectLocation?: b
         await page.goto("/projects/new");
         await page.evaluate(dark => document.documentElement.classList.toggle("dark", dark), dark);
         const dialog = page.getByRole("dialog", { name: chinese ? "创建项目" : "Create project", exact: true });
+        await expect(dialog).toBeVisible();
+        // Wait for the actual entrance, not a guessed delay between separate measurements.
+        await dialog.evaluate(async element => {
+          await Promise.all(element.getAnimations().map(animation => animation.finished));
+        });
         const source = await bounds(page.getByLabel(chinese ? "源语言" : "Source language", { exact: true }));
         const target = await bounds(page.getByLabel(chinese ? "目标语言" : "Target language", { exact: true }));
         const style = page.getByLabel(chinese ? "翻译风格" : "Translation style", { exact: true });
@@ -50,8 +55,10 @@ export function registerTests({ projectLocation = false }: { projectLocation?: b
           await expect(folder).toHaveCount(0);
         }
         const precision = page.getByRole("switch", { name: chinese ? "三译合润" : "Three drafts + synthesis", exact: true });
+        const notes = page.getByRole("switch", { name: chinese ? "增量术语备注" : "Incremental glossary notes", exact: true });
         const prepare = page.getByRole("switch", { name: chinese ? "创建后执行译前准备" : "Prepare before translating", exact: true });
         const first = await bounds(precision);
+        expect((await bounds(notes)).y).toBeCloseTo(first.y, 0);
         const second = await bounds(prepare);
         expect(first.y).toBeCloseTo(second.y, 0);
         await expect(precision).not.toBeChecked();
@@ -61,7 +68,9 @@ export function registerTests({ projectLocation = false }: { projectLocation?: b
         await expect(prepare).toBeChecked();
         await page.keyboard.press("Enter");
         await expect(prepare).not.toBeChecked();
-        expect((await bounds(dialog)).height).toBeLessThanOrEqual(600);
+        const box = await bounds(dialog);
+        expect(box.y).toBeGreaterThanOrEqual(16);
+        expect(box.y + box.height).toBeLessThanOrEqual(640 - 16);
         expect(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
         await expect(dialog.getByRole("button", {
           name: chinese ? "创建项目" : "Create project", exact: true,

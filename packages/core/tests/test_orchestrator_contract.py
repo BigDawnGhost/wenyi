@@ -10,6 +10,7 @@ import unittest
 from contextlib import contextmanager
 from unittest.mock import MagicMock, Mock, patch
 
+import pytest
 from wenyi_core.config import Config
 from wenyi_core.pipeline.orchestrator import Orchestrator
 
@@ -74,6 +75,8 @@ class TestOrchestratorContract(unittest.TestCase):
         orch._preparation = self.preparation
         self.translation = MagicMock(spec=type(orch._translation))
         orch._translation = self.translation
+        self.annotations = MagicMock(spec=type(orch._annotations))
+        orch._annotations = self.annotations
         self.review = MagicMock(spec=type(orch._review))
         orch._review = self.review
         self.review_autofix = MagicMock(spec=type(orch._review_autofix))
@@ -89,7 +92,7 @@ class TestOrchestratorContract(unittest.TestCase):
     def test_removed_report_step_is_rejected_before_state_access(self):
         orch = self._orchestrator()
 
-        with self.assertRaisesRegex(ValueError, "Unknown workflow steps: report"):
+        with pytest.raises(ValueError, match="Unknown workflow steps: report"):
             orch.run_steps("novel.txt", {"translate", "report"})
 
         self.preparation.prepare.assert_not_called()
@@ -131,7 +134,7 @@ class TestOrchestratorContract(unittest.TestCase):
         self.preparation.prepare.return_value = store
         self.preparation.activate.return_value = {"chapters": [{"index": 0}]}
 
-        with self.assertRaisesRegex(ValueError, "Chapter index 7 does not exist"):
+        with pytest.raises(ValueError, match="Chapter index 7 does not exist"):
             orch.run("novel.txt", only_chapter=7)
 
         self.preparation.activate.assert_not_called()
@@ -365,10 +368,14 @@ class TestOrchestratorContract(unittest.TestCase):
             calls.append("assemble") or ["out.epub"]
         )
         self.translation.run.side_effect = lambda *a, **k: calls.append("translate") or store
+        self.annotations.repair_fallbacks.side_effect = lambda *a, **k: calls.append("repair")
 
         result = orch.run_steps("novel.txt", {"translate", "review", "assemble"})
 
-        self.assertEqual(calls, ["translate", "review", "assemble"])
+        self.assertEqual(calls, ["translate", "review", "repair", "assemble"])
+        self.annotations.repair_fallbacks.assert_called_once_with(
+            store, progress=None, objects_only=True
+        )
         self.review.session_terms.assert_called_once_with(store)
         self.assertEqual(result["review_result"], {"r": 1})
         self.assertNotIn("report", result)

@@ -150,6 +150,13 @@ the clean original tag, not the workflow branch; this does not move a tag or inc
 new runtime fixes. All four platforms must pass before assets are uploaded.
 Existing asset names are not overwritten, and CLI/PyPI publication is not rerun.
 
+The Desktop packages job reads the frontend toolchain from the checked-out ref's
+`package.json`. Tags that predate the pins fall back to Node 22 and pnpm 9.
+For legacy tags, the backend test step also corrects the `TCP_NODELAY` assertion
+to accept any nonzero enabled value (`4` on macOS, rather than only `1`). It runs
+the full backend suite and restores the original test bytes on success or failure,
+so version validation and packaging still use the clean original tag.
+
 Desktop PR checks use reduced platform/build tiers; a passing PR is not the full
 release packaging matrix. Published releases and manual Desktop builds exercise the
 full Linux x64, Windows x64 and two native macOS targets. Push-to-main Desktop work
@@ -218,36 +225,54 @@ Do not reduce it to “no running job rows.”
 [Upgrade snapshots](../../apps/desktop/src/migration/backup.rs#L114) are written under
 `<data-root>/backups/<version>-<timestamp>/`. Copy the catalog and selected project
 directories, not the entire root, user-selected parent folders or earlier backups.
-Include existing catalog WAL/SHM files after shutdown and preserve project database
+Include existing catalog WAL/SHM/rollback-journal files after shutdown and preserve project database
 sidecars; forced process exit does not prove checkpointing. The manifest records
 source paths, file sizes and SHA-256, and is written only after the copy succeeds.
 Credentials remain references, not exported vault/session secrets. Plugin runtime
 and PDF sessions require the separate [manual backup](../guide/desktop.md#data-locations-and-backups).
 
 Missing sources, unsafe links, insufficient space or copy/verification failure abort
-before installer execution. Recovery attempts to reopen the existing engine; this
-is not a promise of automatic restoration from backup after every installation failure.
+before installer execution. The native host binds one already-verified manifest
+digest, snapshot ID and target release to the current attempt, then launches the
+installer. After a healthy first start the engine retires the attempt before
+`WENYI_READY`, even if an unchanged engine came up after an installer failure.
+Ordinary startup errors never initiate restoration.
+
+[Offline recovery](../guide/desktop.md#restore-a-pre-upgrade-snapshot) requires the
+installed target release, the exact snapshot ID and exclusive profile, native,
+engine and writer leases. It refuses external project libraries rather than
+assuming ownership across roots. Stage and verify the backup on the same volume
+before journaled moves. Run SQLite `quick_check` on disposable copies of the
+catalog and initialized project databases with their sidecars, leaving the
+snapshot and staged files unchanged. Quarantine complete owned project directories
+and the old catalog with **all** its sidecars, then publish the staged set. An interrupted move
+keeps the marker; startup checks it before SQLite admission and tells the user to
+repeat the same offline command. Only a completely verified publication retires the
+marker. Retention ranks complete SHA-256-verified snapshots by creation time, not
+version text, and never evicts the recovery snapshot or its quarantine.
+
 If cancellation of engine update preparation is not acknowledged, keep an explicit
 unavailable/error state rather than resuming writes speculatively.
 
 ### Windows installer safety
 
-Keep [Windows bundle configuration](../../apps/desktop/tauri.windows.conf.json#L1)
-connected to the [NSIS template](../../apps/desktop/installer.nsi#L106) and
-[directory-admission hooks](../../apps/desktop/installer.nsh#L140):
+Keep the [Windows bundle configuration](../../apps/desktop/tauri.windows.conf.json)
+connected to the [NSIS template](../../apps/desktop/installer.nsi) and
+[installer hooks](../../apps/desktop/installer.nsh):
 
-- `installMode` stays `currentUser`, and elevated launches are refused. Program and
-  data defaults are separate, as listed in the [Desktop guide](../guide/desktop.md).
-  Keep both English and Simplified Chinese installer UI available.
+- `installMode` is `both`. Setup starts without requesting elevation, and only
+  all-users installation and removal require administrator approval. Keep the
+  registry and shortcuts scoped to the selection, and keep both installer languages.
 - Setup and uninstall share a mutex. Check both the native executable and
   `sidecar/wenyi-engine/wenyi-engine.exe` for occupancy before replacement/removal;
   never force-kill translations. Interactive, silent and passive modes must all
   refuse occupied files and downgrades. Project SQLite version refusal is a
   separate guard, not permission for an older installer to proceed.
-- Before payload writes, reject drive/share/user roots, Windows/Program Files,
-  data or legacy-location overlap, linked ancestors and unwritable targets.
-  A new or different target must be empty. Only the registered current-layout
-  in-place upgrade may preserve unrelated files in an occupied program directory.
+- Before payload writes, reject drive/share/user roots, Windows, linked ancestors,
+  and unwritable targets. Current-user installation also rejects Program Files and
+  overlap with data or legacy locations. All-users installation only accepts the
+  fixed machine folder. A new or different target must be empty; only registered
+  current-layout in-place upgrades may preserve unrelated files.
 - Runtime layout checks use the actual executable directory, including source,
   unpacked and explicit `--data-dir` launches. Resolve existing ancestors of missing
   destinations so links and Windows short paths cannot conceal overlap. Apply the
@@ -255,22 +280,27 @@ connected to the [NSIS template](../../apps/desktop/installer.nsi#L106) and
 - A manual installer does not create a snapshot or require a historical
   `MANIFEST.json`. The in-app updater still creates and verifies its snapshot
   before launching `/UPDATE`; these are distinct guarantees.
-- Use active Add/Remove Programs registration, not a remembered location alone.
-  Replace an old registered program through its recorded uninstaller and known
-  program files; do not recursively remove a legacy mixed program/data directory
-  or migrate its data.
-- Ordinary uninstall offers two independent, initially unchecked options: remove
-  catalog/settings/logs/locks/runtime, or remove default projects and upgrade backups.
+- Current-user setup and uninstall run without administrative rights, even when
+  launched by the built-in Administrator. Use the previous version's uninstaller
+  to remove its known payload. A current-user in-app update requires a matching
+  active registration, pins its directory at launch, and refuses a changed target.
+  Unregistered and machine installations update manually. Full installers embed
+  Microsoft's WebView2 bootstrapper; installing a missing runtime still needs internet.
+- Current-user uninstall offers two independent, initially unchecked options: remove
+  catalog/settings/logs/runtime, or remove default projects and upgrade backups.
+  Hold the native profile's exclusive lease for the entire cleanup; keep the
+  lock directory intact. If admission fails, offer program-only removal.
   They affect only the default Windows data root. Custom roots, external libraries
   and legacy directories remain untouched; recursive cleanup must not follow links.
   Removing the catalog loses the project list even if project files remain.
-  Silent/passive uninstall and upgrade replacement must not select data cleanup.
+  Silent/passive uninstall, upgrade replacement and all-users uninstall must not
+  select data cleanup.
 
-Run acceptance as a standard user on Windows itself: fresh install, same-version
-reinstall, upgrade, downgrade/elevation refusal, occupied native/engine files,
-concurrent setup/uninstall, each data-deletion choice, and directory/link aliases
-including not-yet-created targets. Cross-compilation and browser IPC mocks do not
-validate these installer behaviors.
+On Windows itself, test current-user installation from a standard account and the
+built-in Administrator, and all-users installation and removal with UAC approval
+and cancellation. Exercise both scopes coexisting, same-version reinstall, upgrade,
+downgrade refusal, occupied native/engine files, concurrent setup/uninstall,
+each data-deletion choice, and directory/link aliases including missing targets.
 
 ## Release notes
 
@@ -309,7 +339,9 @@ an upgrade instruction depend on a clickable link or image inside the app.
 Draft notes from the verified net changes since the previous stable release on the
 target's history, not a commit dump or unrelated “latest” tag. State platform scope,
 real upgrade actions and caveats; do not claim signing, test execution, performance
-or quality improvements without evidence. Keep languages equivalent and process
+or quality improvements without evidence. If the reason for a behavior reversal is
+not clear from the diff, link to its decision record under Development and
+documentation. Keep languages equivalent and process
 context outside the copyable release body. The repository
 [release-notes skill](../../.agents/skills/release-notes/SKILL.md) supplies the
 detailed drafting workflow; drafting does not authorize publishing.

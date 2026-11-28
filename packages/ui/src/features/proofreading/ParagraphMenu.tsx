@@ -21,6 +21,7 @@ export function ParagraphMenu({
   disabled,
   onOpen,
   onClose,
+  selectionText,
 }: {
   anchor: ParagraphMenuAnchor;
   source: string;
@@ -28,6 +29,7 @@ export function ParagraphMenu({
   disabled: boolean;
   onOpen: (index: number, view: "edit" | "history" | "precision") => void;
   onClose: () => void;
+  selectionText?: () => Promise<string>;
 }) {
   const { t } = useI18n();
   const popup = useRef<HTMLDivElement>(null);
@@ -65,11 +67,11 @@ export function ParagraphMenu({
       window.removeEventListener("scroll", scrolled, true);
     };
   }, [anchor, onClose]);
-  const copy = async (text: string) => {
+  const copy = async (text: string | Promise<string>) => {
     // Closing now also prevents a slow clipboard write from closing a newer menu.
     close();
     try {
-      await copyText(text);
+      await copyText(await text);
       toast.success(t("proofreading.copied"));
     } catch {
       toast.error(t("proofreading.copyFailed"));
@@ -80,13 +82,13 @@ export function ParagraphMenu({
     onOpen(anchor.index, view);
   };
   const item =
-    "flex w-full items-center gap-2 rounded px-3 py-2 text-left text-sm hover:bg-accent focus:bg-accent focus:outline-none disabled:opacity-40";
+    "flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-hover focus:bg-hover focus:outline-none disabled:opacity-40";
   return createPortal(
     <div
       ref={popup}
       role="menu"
       aria-label={t("proofreading.paragraphActions")}
-      className="fixed z-50 w-52 max-w-[calc(100vw-16px)] rounded-lg border bg-background p-1 shadow-lg"
+      className="pop-content fixed z-50 w-52 max-w-[calc(100vw-16px)] rounded-xl bg-background p-1 shadow-e4"
       style={{ left: anchor.x, top: anchor.y }}
       onContextMenu={(event) => event.preventDefault()}
       onKeyDown={(event) => {
@@ -126,9 +128,9 @@ export function ParagraphMenu({
         <History className="h-4 w-4" />
         {t("proofreading.precisionDrafts")}
       </button>
-      <div role="separator" className="my-1 border-t" />
+      <div role="separator" className="my-1 border-t border-subtle" />
       {anchor.selection && (
-        <button role="menuitem" className={item} onClick={() => void copy(anchor.selection)}>
+        <button role="menuitem" className={item} onClick={() => void copy(selectionText ? selectionText() : anchor.selection)}>
           <Copy className="h-4 w-4" />
           {t("proofreading.copySelection")}
         </button>

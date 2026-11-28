@@ -2,7 +2,10 @@
 
 import hashlib
 import json
+from io import BytesIO
 from pathlib import Path
+from xml.etree import ElementTree as ET
+from zipfile import ZipFile
 
 import pytest
 from pypdf import PdfReader
@@ -10,13 +13,58 @@ from typer.testing import CliRunner
 from wenyi_cli.cli import app
 from wenyi_core.assemble.writer import assemble
 from wenyi_core.config import Config
+from wenyi_core.ingest.pdf_babeldoc import read_pdf_babeldoc
+from wenyi_core.ingest.pdf_reader import read_pdf
 from wenyi_core.llm.providers.fake import FakeClient
 from wenyi_core.models.document import Chapter, Document, Segment
 from wenyi_core.pipeline.orchestrator import Orchestrator
+from wenyi_core.storage.file import FileStorage
 from wenyi_core.storage.run_store import RunStore
 
 from tests.fake_llm import routing_handler
 from tests.pdf_fixtures import pdf_bytes
+
+
+@pytest.mark.parametrize("flag", ["babeldoc", "pdf_export"])
+@pytest.mark.parametrize("bilingual", [False, True])
+def test_babeldoc_epub_reflows_saved_paragraphs_without_html_anchors(
+    tmp_path, monkeypatch, flag, bilingual
+):
+    source = tmp_path / "book.pdf"
+    source.write_bytes(pdf_bytes(["Source text"]))
+    monkeypatch.setattr(
+        "wenyi_core.pdf_bridge.BabeldocBridgeClient.extract",
+        lambda *a, **kw: {
+            "session_id": "offline",
+            "paragraphs": {"paragraphs": [{"id": "0:0", "page": 0, "source": "Source text"}]},
+        },
+    )
+    doc = read_pdf_babeldoc(str(source), "en", "zh", bridge_url="http://bridge.invalid")
+    assert not doc.chapters[0].template and not doc.chapters[0].segments[0].anchor
+    del doc.meta["pdf_export" if flag == "babeldoc" else "babeldoc"]
+    doc.chapters[0].segments[0].target = "译文"
+    store = FileStorage(str(tmp_path / "state"))
+    try:
+        store.save_manifest(
+            store.stage_document(doc, source_hash=hashlib.sha256(source.read_bytes()).hexdigest())
+        )
+        out = assemble(
+            store,
+            str(source),
+            str(tmp_path / "out.epub"),
+            "epub",
+            bilingual=bilingual,
+            order="source_first",
+            about_page=False,
+        )
+        with ZipFile(out) as archive:
+            name = next(name for name in archive.namelist() if name.endswith("/ch0.xhtml"))
+            body = ET.fromstring(archive.read(name)).find("{*}body")
+        assert body is not None
+        assert list(body.itertext()) == (["Source text", "译文"] if bilingual else ["译文"])
+        assert store.load_chapter(0).segments[0].target == "译文"
+    finally:
+        store.close()
 
 
 @pytest.fixture
@@ -207,13 +255,34 @@ def test_saved_babeldoc_state_defaults_to_pdf_after_config_switches_to_mineru(pd
     assert Path(requests[0][2]).suffix == ".pdf"
 
 
-def test_saved_non_babeldoc_pdf_still_defaults_to_epub(pdf_project):
-    config, source, requests = pdf_project
-    store = Orchestrator(config).run(str(source))
-    manifest = store.load_manifest()
-    manifest["meta"] = {"mineru": True}
-    store.save_manifest(manifest)
+def _initialize_mineru(pdf_project, monkeypatch):
+    config, source, _ = pdf_project
+    paragraph = {
+        "type": "paragraph",
+        "content": {"paragraph_content": [{"type": "text", "content": "A short source."}]},
+    }
+    result = BytesIO()
+    with ZipFile(result, "w") as archive:
+        archive.writestr("sample_content_list_v2.json", json.dumps([[paragraph]]))
 
+    def submit(_self, _paths, work_dir):
+        downloaded = work_dir / "result-1.zip"
+        downloaded.write_bytes(result.getvalue())
+        return [downloaded]
+
+    monkeypatch.setattr("wenyi_core.ingest.mineru_api.MinerUApi.submit_batch", submit)
+    monkeypatch.setenv("MINERU_API_KEY", "offline")
+    monkeypatch.setattr(
+        "wenyi_core.pipeline.prepare.input_preparation.load_document",
+        lambda path, src, tgt, *, cache_dir, **_: read_pdf(path, src, tgt, cache_dir=cache_dir),
+    )
+    config.pipeline.pdf_backend = "mineru"
+    return Orchestrator(config).run(str(source))
+
+
+def test_mineru_pdf_still_defaults_to_epub(pdf_project, monkeypatch):
+    _initialize_mineru(pdf_project, monkeypatch)
+    _, source, requests = pdf_project
     result = CliRunner().invoke(app, ["assemble", str(source)])
 
     assert result.exit_code == 0, result.output
@@ -221,13 +290,9 @@ def test_saved_non_babeldoc_pdf_still_defaults_to_epub(pdf_project):
     assert requests == []
 
 
-@pytest.mark.parametrize("meta", [None, {}, {"mineru": True}, {"babeldoc": False}])
-def test_non_babeldoc_pdf_export_fails_before_creating_output(pdf_project, tmp_path, meta):
-    config, source, requests = pdf_project
-    store = Orchestrator(config).run(str(source))
-    manifest = store.load_manifest()
-    manifest["meta"] = meta
-    store.save_manifest(manifest)
+def test_non_babeldoc_pdf_export_fails_before_creating_output(pdf_project, tmp_path, monkeypatch):
+    store = _initialize_mineru(pdf_project, monkeypatch)
+    _, source, requests = pdf_project
     output = tmp_path / "rejected" / "book.pdf"
 
     with pytest.raises(ValueError, match="PDF export is only available for BabelDOC"):
@@ -237,13 +302,9 @@ def test_non_babeldoc_pdf_export_fails_before_creating_output(pdf_project, tmp_p
     assert requests == []
 
 
-def test_cli_rejects_non_babeldoc_pdf_export_without_traceback(pdf_project):
-    config, source, requests = pdf_project
-    store = Orchestrator(config).run(str(source))
-    manifest = store.load_manifest()
-    manifest["meta"] = {"mineru": True}
-    store.save_manifest(manifest)
-
+def test_cli_rejects_non_babeldoc_pdf_export_without_traceback(pdf_project, monkeypatch):
+    _initialize_mineru(pdf_project, monkeypatch)
+    _, source, requests = pdf_project
     result = CliRunner().invoke(app, ["assemble", str(source), "--format", "pdf"])
 
     assert result.exit_code == 1, result.output

@@ -1,4 +1,6 @@
 import type { Page } from "@playwright/test";
+import type { desktopComponents } from "@wenyi/shared-schema";
+import type { Output } from "../src/api/types";
 
 export const pid = "book-1";
 export const project = {
@@ -9,12 +11,19 @@ export const project = {
   source_lang: "ja",
   target_lang: "en",
   status: "done",
+  error: null,
+  initialized: true,
+  strategy: null,
+  created_at: "2026-10-05T08:00:00Z",
+  available: true,
+  source_changed: false,
+  book_title: null,
   chapter_count: 3,
   total_word_count: 24,
   done_chapters: 3,
-  initialized: true,
+  source_meta: {},
   output_formats: ["epub", "txt", "html", "markdown", "docx"],
-};
+} satisfies Output<"ProjectDetail">;
 // Specs build their own chapter variants from this base; keep it free of
 // presentation-only fields so overrides stay fully deterministic.
 // Extra sandbox projects so sidebar recall/switching can be exercised by
@@ -54,12 +63,13 @@ const extraProjects = [
 export const chapter = {
   index: 0,
   title: "Chapter One",
+  title_translated: null,
   status: "done",
   word_count: 12,
   target_word_count: 12,
   review_issue_count: 0,
   review_status: "pending",
-};
+} satisfies Output<"ChapterSummary">;
 const chapters = [
   { ...chapter, title_translated: "Chapter One: Departure" },
   {
@@ -82,34 +92,38 @@ const chapters = [
     review_issue_count: 0,
     review_status: "pending",
   },
-];
+] satisfies Output<"ChapterSummary">[];
 export const workflow = {
   source: "snapshot",
   kind: "translation",
   status: "done",
   run_id: "run-a",
+  review_id: null,
   stages: [
-    { id: "book_understanding", label: "全书理解与结构解析", enabled: true },
-    { id: "translation", label: "分批翻译章节", enabled: true },
-    { id: "polish", label: "逐章润色", enabled: true },
-    { id: "review", label: "全书 Review", enabled: true },
-    { id: "review_autofix", label: "Review 自动修复", enabled: true },
-    { id: "annotation_alignment", label: "注释与排版对齐", enabled: false },
+    // label mirrors id: the client translates a known stage id, so the fixture
+    // does not pin the UI to the language it happens to be written in.
+    { id: "book_understanding", label: "book_understanding", enabled: true },
+    { id: "translation", label: "translation", enabled: true },
+    { id: "polish", label: "polish", enabled: true },
+    { id: "review", label: "review", enabled: true },
+    { id: "review_autofix", label: "review_autofix", enabled: true },
+    { id: "annotation_alignment", label: "annotation_alignment", enabled: false },
   ],
   progress: null,
-};
+  progress_quiet: false,
+} satisfies Output<"WorkflowOut">;
+const modelOperations = [
+  { id: "translation.body", description: "Translate paragraphs" },
+  { id: "review.verify", description: "Verify issues with evidence" },
+  { id: "autofix.verify", description: "Verify issues before publication" },
+];
 export const effective = {
   language: { source: "ja", target: "en" },
   llm: {
     preset: "deepseek",
-    providers: { default: { kind: "deepseek" } },
-    models: { default_model: { provider: "default", model: "deepseek-flash" } },
-    tiers: {
-      strong: "default_model",
-      cheap: "default_model",
-      fast: "default_model",
-    },
-    routes: {},
+    providers: { deepseek: { kind: "deepseek" } },
+    models: { "deepseek/deepseek-flash": {} },
+    routes: Object.fromEntries(modelOperations.map(({ id }) => [id, { model: "deepseek/deepseek-flash" }])),
   },
   segment: { max_tokens_per_batch: 1800, max_tokens_per_segment: 1200 },
   pipeline: {
@@ -121,25 +135,32 @@ export const effective = {
     review_concurrency: 4,
     pdf_backend: "mineru",
   },
-  output: { punctuation_normalize: true },
+  output: { about_page: true },
 };
 export const projectEffective = {
   ...effective,
-  llm: { tiers: effective.llm.tiers, routes: effective.llm.routes, budget: {} },
+  llm: { routes: effective.llm.routes, budget: {} },
+};
+const registeredModels = {
+  "deepseek/deepseek-flash": {
+    provider: "deepseek", model: "deepseek-flash", thinking_levels: ["off", "low", "high", "max"],
+    thinking_value: "high",
+  },
 };
 export const configuration = {
   yaml: JSON.stringify(projectEffective, null, 2),
   effective: projectEffective,
-  registered_models: effective.llm.models,
+  registered_models: registeredModels,
   routes: [{ operation: "translate", model: "model-a" }],
   editable: true,
-};
+} satisfies Output<"ProjectConfigOut">;
 export const globalConfiguration = {
   yaml: JSON.stringify(effective, null, 2),
   effective,
   default_template: "标准翻译",
   revision: 0,
-};
+  registered_models: registeredModels,
+} satisfies Output<"GlobalConfigOut">;
 export const capabilities = {
   languages: [
     { code: "zh", name: "中文" },
@@ -153,14 +174,11 @@ export const capabilities = {
     export_backends: ["babeldoc"],
   },
   providers: ["deepseek"],
-  operations: [
-    {
-      id: "translation.body",
-      tier: "strong",
-      description: "Translate paragraphs",
-    },
-  ],
-};
+  operations: modelOperations.map(spec => ({
+    workflows: ["translate"], flags: [], review: false, resumable_conversation: false,
+    protocol_version: 1, ...spec,
+  })),
+} satisfies Output<"Capabilities">;
 export const preview = {
   title: "Source preview",
   fmt: "epub",
@@ -172,32 +190,29 @@ export const preview = {
     { index: 1, title: "Two", word_count: 400 },
     { index: 2, title: "Three", word_count: 400 },
   ],
-};
+} satisfies Output<"UploadPreview">;
 
 function tableData(): Record<string, unknown> {
   return {
     "/capabilities": capabilities,
     "/settings": globalConfiguration,
-    "/settings/defaults": globalConfiguration,
-    "/settings/validate": globalConfiguration,
     "/desktop/external-credentials/mineru": {
       mode: "manual", storage: null, available: false, environment: "MINERU_API_KEY",
       system_storage_available: false, requires_key: true,
-    },
+    } satisfies Required<desktopComponents["schemas"]["MinerUCredentialStatus"]>,
     "/strategies/templates": [
       {
         name: "标准翻译",
         description: "完整流程",
+        time_factor: 1,
         recommended: true,
         steps: {},
       },
-    ],
+    ] satisfies Output<"StrategyTemplateOut">[],
     "/projects": [project, ...extraProjects],
     [`/projects/${pid}`]: project,
     [`/projects/${pid}/chapters`]: chapters,
     [`/projects/${pid}/config`]: configuration,
-    [`/projects/${pid}/config/defaults`]: configuration,
-    [`/projects/${pid}/config/validate`]: configuration,
     [`/projects/${pid}/models`]: configuration.routes,
     [`/projects/${pid}/preview`]: preview,
     [`/projects/${pid}/glossary/terms`]: [],
@@ -244,7 +259,7 @@ function tableData(): Record<string, unknown> {
             "抵达沉眠钟楼，遥真以钟舌敲钟，地脉归位。代价生效：他忘记旅伴的名字，却在听到钟声时无意识地叫出钟守的名字。",
         },
       ],
-    },
+    } satisfies Output<"AnalysisOut">,
     [`/projects/${pid}/stats`]: {
       usage: {
         schema_version: 2,
@@ -286,11 +301,12 @@ function tableData(): Record<string, unknown> {
             calls: 1,
           },
         },
+        // Only proper names here. A stage or tier label is translated by the
+        // client from its id, so supplying one in the fixture pinned the UI to
+        // whatever language the fixture was written in.
         labels: {
           "deepseek-flash": "Deepseek Flash",
           deepseek: "Deepseek",
-          translation: "分批翻译章节",
-          strong: "强档模型",
         },
       },
       timing: {
@@ -319,7 +335,8 @@ function tableData(): Record<string, unknown> {
           },
         ],
       },
-    },
+      live: null,
+    } satisfies Output<"ProjectStats">,
     [`/projects/${pid}/workflow`]: workflow,
     [`/projects/${pid}/exports`]: [],
     [`/projects/${pid}/events`]: [],
@@ -327,16 +344,19 @@ function tableData(): Record<string, unknown> {
     [`/projects/${pid}/review/0`]: {
       index: 0,
       title: "Chapter One",
+      title_translated: null,
       segments: [
         {
           index: 0,
           source: "原文第一段",
           target: "Original translation",
+          target_before_polish: null,
+          anchor: null,
           kind: "text",
         },
       ],
       review_issues: [],
-    },
+    } satisfies Output<"ChapterSegments">,
   };
 }
 
@@ -346,20 +366,20 @@ export interface FixtureResponse {
 }
 
 /**
- * Dev-sandbox runtime state: only the MOCK_API middleware passes this in, so
- * the Playwright suites keep the stateless fixture behavior. Projects start as
- * \"ready\"; starting a translation advances them through translating to done.
+ * Dev-sandbox state for settings and simulated workflow progress. Playwright
+ * uses isolated configuration writes without simulating live runs.
  */
 export interface SandboxState {
   runs: Record<string, { startedAt: number | null; pausedAt: number | null }>;
+  configurationWrites: Record<string, unknown>;
 }
 export function createSandboxState(): SandboxState {
-  return { runs: {} };
+  return { runs: {}, configurationWrites: {} };
 }
 
-const RUN_MS = 15_000;
+export const RUN_MS = 15_000;
 
-function runRatio(run?: { startedAt: number | null; pausedAt: number | null }): number | null {
+export function runRatio(run?: { startedAt: number | null; pausedAt: number | null }): number | null {
   if (!run?.startedAt) return null;
   return Math.min(1, ((run.pausedAt ?? Date.now()) - run.startedAt) / RUN_MS);
 }
@@ -426,7 +446,7 @@ function evolveSandbox(json: unknown, path: string, state: SandboxState): unknow
       ...workflow,
       status: "running",
       progress: {
-        label: "分批翻译章节",
+        label: "translation",
         done: Math.min(enabled, Math.floor((ratio as number) * (enabled + 1))),
         total: enabled,
         updated_at: new Date().toISOString(),
@@ -467,9 +487,12 @@ function familyFixture(path: string): FixtureResponse | null {
  * sandbox behave identically:
  *
  * - GET/HEAD: fixture table first, then 404 (tests notice unmocked reads).
- * - Other methods: per-test overrides, then mutation rules (create project,
- *   glossary import), then the table (save/validate respond with stored
- *   state), then a generic success so action buttons can complete.
+ * - Configuration PUTs update the mock document for subsequent reads.
+ * - Other methods: per-test overrides, explicit mutation rules, then the
+ *   table or a generic success so action buttons can complete.
+ *
+ * `options.unknownWrite = "notFound"` replaces that generic success with a
+ * 404 so the offline template can surface unmocked write endpoints.
  */
 export function resolveFixture(
   method: string,
@@ -477,6 +500,7 @@ export function resolveFixture(
   rawBody?: string,
   overrides: Record<string, unknown> = {},
   sandbox?: SandboxState,
+  options?: { unknownWrite?: "ok" | "notFound"; configurationWrites?: Record<string, unknown> },
 ): FixtureResponse {
   const path = rawPath.replace(/^\/api/, "").split("?")[0];
   const verb = method.toUpperCase();
@@ -502,12 +526,28 @@ export function resolveFixture(
       }
     }
   }
-  const data = { ...tableData(), ...overrides };
+  const configurationWrites = sandbox?.configurationWrites ?? options?.configurationWrites;
+  const data = { ...tableData(), ...overrides, ...configurationWrites };
+  const reader = path.match(/^(\/projects\/[^/]+)\/chapters\/(\d+)\/(window|updates|issues)$/);
+  if (reader) {
+    const sourcePath = `${reader[1]}/review/${reader[2]}`;
+    const chapter = data[sourcePath] ?? familyFixture(sourcePath)?.json;
+    if (chapter) return chapterReaderFixture(chapter, rawPath, rawBody);
+  }
   if (verb === "GET" || verb === "HEAD") {
     const respond = (json: unknown): FixtureResponse => ({
       status: 200,
       json: sandbox ? evolveSandbox(json, path, sandbox) : json,
     });
+    if (path.endsWith("/chapters") && !(path in overrides) && Array.isArray(data[path])) {
+      return respond((data[path] as { index: number }[]).map((row) => {
+        const chapter = overrides[`${path.replace(/\/chapters$/, "")}/review/${row.index}`] as ReaderFixture | undefined;
+        if (!chapter?.segments) return row;
+        const segments = chapter.segments.filter((s) => s.source.trim());
+        return { ...row, word_count: segments.length,
+          target_word_count: segments.filter((s) => s.target != null).length };
+      }));
+    }
     if (path in data) return respond(data[path]);
     if (path.endsWith("/glossary/terms/page")) {
       const sourcePath = path.replace(/\/page$/, "");
@@ -518,7 +558,30 @@ export function resolveFixture(
     if (family) return respond(family.json);
     return { status: 404, json: { detail: `Unexpected endpoint ${path}` } };
   }
+  if (verb === "PUT" && (path === "/settings" || /^\/projects\/[^/]+\/config$/.test(path)) && data[path]) {
+    const base = data[path] as typeof configuration | typeof globalConfiguration;
+    try {
+      const { yaml } = JSON.parse(rawBody || "{}") as { yaml: string };
+      const effective: unknown = JSON.parse(yaml);
+      const value = {
+        ...base, yaml, effective,
+        ...("revision" in base ? { revision: base.revision + 1 } : {}),
+      };
+      if (configurationWrites) configurationWrites[path] = value;
+      return { status: 200, json: value };
+    } catch {
+      return { status: 422, json: { detail: "The mock API accepts JSON configuration only." } };
+    }
+  }
   if (path in overrides) return { status: 200, json: overrides[path] };
+  if (verb === "POST" && path === "/settings/models/ping/draft") {
+    const { draft_id: connection, models, provider } = JSON.parse(rawBody || "{}");
+    return { status: 200, json: Object.keys(models ?? {}).map(model => ({
+      profile: `${connection}/${model}`, connection, model, provider: provider?.kind,
+      endpoint: provider?.base_url ?? null, operations: [], ok: true, category: "ok",
+      message: "Mock connection passed.", status_code: null, latency_ms: 42,
+    })) };
+  }
   if (verb === "POST" && path.endsWith("/glossary/terms/lookup")) {
     const sources = new Set((JSON.parse(rawBody || "{}") as { sources?: string[] }).sources);
     const terms = data[path.replace(/\/lookup$/, "")] as { source: string }[] || [];
@@ -536,6 +599,8 @@ export function resolveFixture(
   const family = familyFixture(path);
   if (family) return family;
   const project_id = path.match(/^\/projects\/([^/]+)/)?.[1];
+  if (options?.unknownWrite === "notFound")
+    return { status: 404, json: { detail: `Unexpected endpoint ${path}` } };
   return {
     status: 200,
     json: { ok: true, message: "mock", job_id: "mock-job", task_id: "mock-job", project_id },
@@ -566,6 +631,7 @@ export async function fakeApi(
   overrides: Record<string, unknown> = {},
   apiOrigin?: string,
 ) {
+  const configurationWrites = {};
   await page.routeWebSocket("**/ws/**", () => {});
   await page.route(apiOrigin ? `${apiOrigin}/**` : url => url.pathname.startsWith("/api/"), async (route) => {
     const url = new URL(route.request().url());
@@ -573,7 +639,74 @@ export async function fakeApi(
     const method = route.request().method();
     const rawBody =
       method === "GET" ? undefined : route.request().postData() ?? undefined;
-    const { status, json } = resolveFixture(method, pathname, rawBody, overrides);
+    const { status, json } = resolveFixture(method, pathname, rawBody, overrides, undefined, {
+      configurationWrites,
+    });
     return route.fulfill({ status, json });
+  });
+}
+
+type ReaderFixture = {
+  index: number;
+  title?: string;
+  title_translated?: string | null;
+  segments: {
+    index: number; source: string; target?: string | null; target_before_polish?: string | null;
+    kind?: string; anchor?: string | null;
+  }[];
+  review_issues?: unknown[];
+};
+
+function fixtureRevision(segment: ReaderFixture["segments"][number]) {
+  let hash = 2166136261;
+  for (const char of JSON.stringify([segment.index, segment.target ?? null, segment.target_before_polish ?? null]))
+    hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
+/** Model the reader's bounded wire contract; never send the complete fixture to the page. */
+export function chapterReaderFixture(value: unknown, rawPath: string, rawBody?: string): FixtureResponse {
+  const chapter = value as ReaderFixture;
+  const url = new URL(rawPath, "http://fixture");
+  const rows = chapter.segments.filter((s) => s.source.trim());
+  const projectRow = (s: ReaderFixture["segments"][number], position: number) => ({
+    ...s, target: s.target ?? null, target_before_polish: s.target_before_polish ?? null,
+    kind: s.kind || "text", anchor: s.anchor ?? null, position, revision: fixtureRevision(s),
+  });
+  if (url.pathname.endsWith("/issues")) return { status: 200, json: chapter.review_issues || [] };
+  if (url.pathname.endsWith("/updates")) {
+    const known = new Map<number, string>(
+      JSON.parse(rawBody || "{}").segments?.map((s: { index: number; revision: string }) => [s.index, s.revision]),
+    );
+    return { status: 200, json: rows.filter((s) => known.has(s.index)).map(projectRow)
+      .filter((s) => known.get(s.index) !== s.revision)
+      .map((s) => ({ index: s.index, target: s.target, target_before_polish: s.target_before_polish,
+        revision: s.revision, previous_revision: known.get(s.index) })) };
+  }
+  const limit = Number(url.searchParams.get("limit") || 128);
+  let offset = Number(url.searchParams.get("offset") || 0);
+  let position: number | null = null;
+  if (url.searchParams.has("around")) {
+    position = rows.findIndex((s) => s.index === Number(url.searchParams.get("around")));
+    if (position < 0) return { status: 404, json: { detail: "Paragraph not found" } };
+    offset = Math.floor(position / limit) * limit;
+  }
+  return { status: 200, json: {
+    index: chapter.index, title: chapter.title || "", title_translated: chapter.title_translated ?? null,
+    total: rows.length, saved_count: rows.filter((s) => s.target != null).length,
+    offset, position, segments: rows.slice(offset, offset + limit).map((s, i) => projectRow(s, offset + i)),
+  } };
+}
+
+export async function mockChapter(
+  page: Page,
+  ci: number,
+  read: () => unknown | Promise<unknown>,
+  origin = "**/api",
+) {
+  await page.route(`${origin}/projects/${pid}/chapters/${ci}/{window*,updates,issues}`, async (route) => {
+    const chapter = await read();
+    const response = chapterReaderFixture(chapter, route.request().url(), route.request().postData() || undefined);
+    await route.fulfill(response);
   });
 }

@@ -30,8 +30,11 @@ language:
 
 # ── LLM ──────────────────────────────────────────────────────────────────
 llm:
-  preset: deepseek # All tiers: deepseek-flash, thinking enabled, reasoning_effort high
-  # Add providers, models and routes to override individual operations.
+  preset: deepseek # Registers deepseek-flash and assigns it to each operation.
+  # Select a registered connection/model for each operation with routes.<operation>.model.
+  # Optionally override its thinking effort with routes.<operation>.thinking.
+  # Budget and quota estimates divide prompt bytes by 2.0 by default; set
+  # budget.token_estimate_divisor to 1.0 to keep the previous byte estimate.
   # Inspect effective settings with: wenyi models list
 
 # ── Segmentation ─────────────────────────────────────────────────────────────────
@@ -47,12 +50,16 @@ pipeline:
   review: true # Run final review after whole-book translation; disable with --no-review
   # Additional structural retries for standard translation and each precision stage; 0 disables retries.
   align_retry_limit: 2
-  polish: true # Polish the full translation with the strong tier; enabled by default and adds substantial cost
+  polish: true # Polish the full translation using polish.body; enabled by default and adds substantial cost
   translation_mode: standard # standard | three_draft_synthesis; three_draft_synthesis requires polish
   rolling_context_tokens: 512 # Recent translation budget in tokens (tiktoken cl100k_base)
-  terminology_context: false # CLI-only experimental whole-book terminology evidence
+  glossary_note_workers: 0 # Incremental evidence notes: 0 disables, 1-16 workers per batch
   book_understanding: true # Prescan complete chapters for digests and a whole-book synopsis; disable to save prescan cost
   prescan_concurrency: 4 # Concurrent chapter-digest workers; chapters are independent, 1 runs serially
+  # Prescan content budgets in cl100k_base tokens; prompt/context overhead is additional.
+  # Larger values reduce splitting but may exceed model limits or reduce summary quality.
+  synopsis_source_tokens: 8000 # Maximum source tokens per chapter-digest chunk
+  synopsis_reduce_tokens: 12000 # Maximum joined digest tokens per merge and per generated summary
   annotation_alignment: true # Align translated annotations; EPUB uses fallback markers, PDF omits failed items
   annotation_alignment_concurrency: 4 # Maximum concurrent per-annotation requests for a logical paragraph with multiple annotations
   review_concurrency: 4 # Concurrent review blocks over a read-only translation/glossary snapshot; 1 runs serially
@@ -83,7 +90,6 @@ output:
   # true=preserve source styles; false=muted source in EPUB/HTML, normal body text in DOCX
   bilingual_preserve_source_style: false
   about_page: true # Append an About This Translation page
-  punctuation_normalize: true # Normalize only exported copies; preserve formal translations in state
 """
 
 
@@ -110,20 +116,38 @@ class PipelineConfig(BaseModel):
             raise ValueError("three_draft_synthesis translation mode requires pipeline.polish=true")
         return self
 
+    @model_validator(mode="before")
+    @classmethod
+    def retire_terminology_context(cls, raw: Any) -> Any:
+        # Older default YAML explicitly disabled the removed pretranslation experiment.
+        if isinstance(raw, dict) and "terminology_context" in raw:
+            if raw["terminology_context"] is not False:
+                raise ValueError(
+                    "pipeline.terminology_context has been removed; use glossary_note_workers for incremental notes"
+                )
+            return {key: value for key, value in raw.items() if key != "terminology_context"}
+        return raw
+
     review: bool = True
     # Additional structural retries for standard translation and precision generation/synthesis.
     align_retry_limit: int = 2
-    polish: bool = (
-        True  # Polish the full translation with the strong tier by default; disable to save cost
-    )
+    polish: bool = True  # Polish the full translation by default; disable to save cost
     rolling_context_tokens: int = Field(default=512, ge=0)
-    # Experimental evidence production requires the CLI prepare/translate entrypoint.
-    terminology_context: bool = False
+    # Note generation requires an opted-in workflow runner.
+    glossary_note_workers: int = Field(default=0, ge=0, le=16)
+
+    @property
+    def use_glossary_notes(self) -> bool:
+        return self.glossary_note_workers > 0
+
     # Prescan for a synopsis and chapter digests; disable to save prescan cost.
     book_understanding: bool = True
     prescan_concurrency: int = (
         4  # Concurrent chapter-digest workers; chapters are independent, 1 runs serially
     )
+    # Prescan content budgets in cl100k_base tokens, excluding prompt/context overhead.
+    synopsis_source_tokens: int = Field(default=8000, gt=0)
+    synopsis_reduce_tokens: int = Field(default=12000, gt=0)
     annotation_alignment: bool = (
         True  # Align annotations after each logical paragraph; PDF omits failed items
     )
@@ -172,9 +196,6 @@ class OutputConfig(BaseModel):
     )
     bilingual_preserve_source_style: bool = False  # EPUB/HTML styling and DOCX source metadata
     about_page: bool = True  # Append the project about page
-    punctuation_normalize: bool = (
-        True  # Normalize export copies only; never write back to chapter target
-    )
 
 
 class LanguageConfig(BaseModel):
@@ -225,13 +246,7 @@ class Config(BaseModel):
 
     @model_validator(mode="after")
     def validate_builtin_language_policy(self) -> Config:
-        resolve_policy(
-            PolicyContext(
-                self.source_lang,
-                self.target_lang,
-                punctuation_normalize=self.output.punctuation_normalize,
-            ),
-        )
+        resolve_policy(PolicyContext(self.source_lang, self.target_lang))
         return self
 
     @property
@@ -266,42 +281,36 @@ class Config(BaseModel):
             phase=phase,
             format=format,
             backend=backend,
-            punctuation_normalize=self.output.punctuation_normalize,
             source_identity=source_identity,
             task_groups=self._policy_tasks(phase),
             bilingual=self.output.bilingual,
             order=self.output.bilingual_order,
             preserve_source_style=self.output.bilingual_preserve_source_style,
             about_page=self.output.about_page,
-            terminology_context=self.pipeline.terminology_context,
             genre=self._prompt_genre,
         )
         return resolve_policy(context)
 
     def _policy_tasks(self, phase: Phase) -> tuple[str, ...]:
-        terminology = (
-            ("terminology_discover", "terminology_evidence", "terminology_merge")
-            if self.pipeline.terminology_context
-            else ()
-        )
         if phase == "analysis":
             return (
                 ("analyzer", "chapter_digest", "book_synopsis")
                 if self.pipeline.book_understanding
                 else ("analyzer",)
-            ) + terminology
+            )
         if phase == "translation":
+            notes = ("glossary_note",) if self.pipeline.glossary_note_workers else ()
             if self.pipeline.translation_mode == "three_draft_synthesis":
                 return (
                     "precision",
                     "title_translator",
                     "glossary_extractor",
                     "glossary_history",
-                ) + terminology
+                ) + notes
             return (
                 ("translator", "title_translator", "glossary_extractor", "glossary_history")
                 + (("polisher",) if self.pipeline.polish else ())
-                + terminology
+                + notes
             )
         if phase == "review":
             groups = ["reviewer"]

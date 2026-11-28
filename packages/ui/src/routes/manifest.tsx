@@ -5,7 +5,6 @@ import {
   Code,
   FileOutput,
   FileScan,
-  FolderPlus,
   Info,
   Languages,
   LayoutDashboard,
@@ -13,7 +12,6 @@ import {
   ListChecks,
   ListTree,
   Plug,
-  Puzzle,
   ScrollText,
   Settings,
   Settings2,
@@ -28,7 +26,7 @@ import { platform } from "../platform";
 // intent prefetch. Adding or removing a page changes only this file.
 
 const loadDashboard = () => import("../features/dashboard/Dashboard");
-const loadCreateProject = () => import("../features/project-create/CreateProject");
+export const loadCreateProject = () => import("../features/project-create/CreateProject");
 const loadProgressPage = () => import("../features/progress/ProgressPage");
 const loadGlossaryPage = () => import("../features/glossary/GlossaryPage");
 const loadStylePage = () => import("../features/style/StylePage");
@@ -98,24 +96,29 @@ export const routeEntries: RouteEntry[] = [
 ];
 
 export type SettingsSectionId =
-  | "general" | "providers" | "defaults" | "workflow" | "mineru"
-  | "plugins" | "advanced" | "diagnostics" | "updates";
+  | "general" | "providers" | "defaults" | "workflow" | "pdf"
+  | "advanced" | "diagnostics" | "updates";
+
+export const settingsSectionAliases = new Map<string, SettingsSectionId>([
+  ["general", "general"],
+  ["mineru", "pdf"],
+  ["plugins", "pdf"],
+]);
 
 type SettingsNavEntry = {
   id: SettingsSectionId;
   icon: LucideIcon;
 } & (
   | { label: MessageKey; capability?: never }
-  | { label?: never; capability: "plugins" | "diagnostics" | "updates" }
+  | { label?: never; capability: "diagnostics" | "updates" }
 );
 
 const settingsSections: SettingsNavEntry[] = [
   { id: "general", label: "settings.sectionGeneral", icon: Settings2 },
   { id: "providers", label: "settings.sectionProviders", icon: Plug },
-  { id: "defaults", label: "settings.sectionDefaultModels", icon: Sparkles },
+  { id: "defaults", label: "settings.stageModels", icon: Sparkles },
   { id: "workflow", label: "settings.sectionWorkflow", icon: Workflow },
-  { id: "mineru", label: "settings.sectionPdf", icon: FileScan },
-  { id: "plugins", icon: Puzzle, capability: "plugins" },
+  { id: "pdf", label: "settings.sectionPdf", icon: FileScan },
   { id: "advanced", label: "settings.sectionAdvanced", icon: Code },
   { id: "diagnostics", icon: Activity, capability: "diagnostics" },
   { id: "updates", icon: Info, capability: "updates" },
@@ -152,8 +155,6 @@ export interface NavEntry {
   /** Exact-match highlighting (overview and the project list). */
   end?: boolean;
   group: "global" | "project";
-  /** Sidebar stratum a global entry renders in (layered-sidebar slots). */
-  slot?: "action" | "panel" | "foot";
   order: number;
   audience: Audience;
   /** Chunk loader used for warm-up and hover/focus prefetch. */
@@ -161,9 +162,8 @@ export interface NavEntry {
 }
 
 export const navEntries: NavEntry[] = [
-  { to: "/", label: "appLayout.projects", icon: LayoutDashboard, end: true, group: "global", slot: "panel", order: 10, audience: "all", loader: loadDashboard },
-  { to: "/projects/new", label: "common.createProject", icon: FolderPlus, group: "global", slot: "action", order: 20, audience: "all", loader: loadCreateProject },
-  { to: "/settings", label: "settings.title", icon: Settings, group: "global", slot: "foot", order: 30, audience: "all", loader: loadInterfaceSettingsPage },
+  { to: "/", label: "appLayout.projects", icon: LayoutDashboard, end: true, group: "global", order: 10, audience: "all", loader: loadDashboard },
+  { to: "/settings", label: "settings.title", icon: Settings, group: "global", order: 30, audience: "all", loader: loadInterfaceSettingsPage },
   { to: "/projects/:pid", label: "common.translationOverview", icon: Sparkles, end: true, group: "project", order: 10, audience: "all", loader: loadProgressPage },
   { to: "/projects/:pid/proofreading", label: "progress.manualProofreading", icon: BookOpenCheck, group: "project", order: 20, audience: "book", loader: loadProofreadingPage },
   { to: "/projects/:pid/review", label: "common.wholeBookReview", icon: ListChecks, group: "project", order: 30, audience: "book", loader: loadReviewPage },

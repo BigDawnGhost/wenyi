@@ -44,6 +44,7 @@ from .orchestrator import Orchestrator  # noqa: F401
 # prepare: source parsing, language detection, prescan and book synthesis
 from .prepare import (
     book_understanding,  # noqa: F401
+    epub_objects,  # noqa: F401
     input_preparation,  # noqa: F401
     preparation,  # noqa: F401
 )
@@ -68,10 +69,9 @@ from .run import (
 from .translate import (
     babeldoc_context,  # noqa: F401
     context,  # noqa: F401
+    glossary_notes,  # noqa: F401
     precision,  # noqa: F401
     precision_records,  # noqa: F401
-    terminology,  # noqa: F401
-    terminology_metadata,  # noqa: F401
     title_translation,  # noqa: F401
     translation,  # noqa: F401
     translation_batch,  # noqa: F401
@@ -83,12 +83,12 @@ __all__ = [
     "language_policies",
     "preparation",
     "input_preparation",
+    "epub_objects",
     "book_understanding",
     "translation",
     "translation_batch",
     "title_translation",
-    "terminology",
-    "terminology_metadata",
+    "glossary_notes",
     "context",
     "babeldoc_context",
     "precision",

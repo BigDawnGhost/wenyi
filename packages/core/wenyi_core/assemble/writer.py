@@ -6,11 +6,17 @@ epub_writer.
 
 from __future__ import annotations
 
+import json
+import logging
+import os
+from pathlib import Path
 from typing import Literal
 
 from ..i18n.policy.models import PolicyContext, PolicyPlan
 from ..i18n.policy.resolver import resolve_policy
-from .about import append_about_page
+from ..ingest.pdf_reader import cached_epub_source, pdf_cache_epub_path
+from ..models.document import MINERU_EPUB_DIGEST, uses_epub_template
+from .about import AboutPage
 from .docx_writer import _assemble_docx
 from .epub_writer import (
     _assemble_epub,
@@ -28,9 +34,30 @@ from .writer_common import (
     _manifest_target_lang,
     default_output_format,
     output_backend,
+    validate_pdf_source_format,
 )
 
 __all__ = ["assemble"]
+
+logger = logging.getLogger(__name__)
+
+
+def _write_warnings_sidecar(out_path: str, warnings: list[str]) -> None:
+    """Write the export warning list beside the artifact so export results stay queryable."""
+    sidecar = Path(f"{out_path}.warnings.json")
+    sidecar.write_text(json.dumps(warnings, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def validate_output_path(
+    store: AssembleStore, manifest: dict, source: str, destination: str
+) -> None:
+    """Protect both the original and the derived template, including staged exports."""
+    protected = {os.path.realpath(source)}
+    if MINERU_EPUB_DIGEST in (manifest.get("meta") or {}):
+        cached = pdf_cache_epub_path(store.source_dir, manifest["source_sha256"])
+        protected.add(os.path.realpath(cached))
+    if os.path.realpath(destination) in protected:
+        raise ValueError("--out must not point at the source file; choose a different output path")
 
 
 def assemble(
@@ -44,8 +71,8 @@ def assemble(
     preserve_source_style: bool = False,
     about_page: bool = True,
     babeldoc_timeout: float = 600.0,
-    punctuation_normalize: bool = False,
     language_policy: PolicyPlan | None = None,
+    warnings: list[str] | None = None,
 ) -> str:
     """Generate translated output, defaulting to PDF for BabelDOC state and EPUB otherwise.
     EPUB input reuses the original layout and resources; template-free input produces a
@@ -55,14 +82,16 @@ def assemble(
     With bilingual=True, include source text in the requested order. PDF pairs matching pages
     left to right in that order. preserve_source_style reuses
     original styles instead of muted CSS in EPUB/HTML or plain source text in DOCX.
-    about_page appends the translation about page. punctuation_normalize changes only export
-    copies, never chapter target state.
+    about_page appends the translation about page.
+    warnings collects href resolution failures encountered while building EPUB output; when
+    any are recorded they are logged and written to '<out>.warnings.json' beside the artifact.
     """
     if out_format is not None and out_format not in _OUT_EXT:
         supported = " / ".join(_OUT_EXT)
         raise ValueError(f"Unsupported output format: {out_format} (supported: {supported})")
 
     m = store.load_manifest()
+    validate_pdf_source_format(m)
     if out_format is None:
         out_format = default_output_format(m)
     backend = output_backend(m, out_format)
@@ -74,7 +103,6 @@ def assemble(
                 phase="export",
                 format=out_format,
                 backend=backend,
-                punctuation_normalize=punctuation_normalize,
                 source_identity=m.get("source_sha256", ""),
                 bilingual=bilingual,
                 order=order,
@@ -88,15 +116,24 @@ def assemble(
         or language_policy.context.backend != backend
     ):
         raise ValueError("Export language policy does not match the actual output format")
-    view: AssembleStore
-    if isinstance(store, ExportViewStore):
-        view = store
-    else:
-        view = ExportViewStore(
-            store, punctuation_normalize=punctuation_normalize, plan=language_policy
-        )
+    view = (
+        store
+        if isinstance(store, ExportViewStore)
+        else ExportViewStore(store, plan=language_policy)
+    )
     m = view.load_manifest()
-    view.prepare()
+    template_source = source_path
+    meta = m.get("meta") or {}
+    if out_path is not None:
+        validate_output_path(store, m, source_path, out_path)
+    if MINERU_EPUB_DIGEST in meta and out_format in {"epub", "html"}:
+        template_source = cached_epub_source(
+            store.source_dir, m["source_sha256"], meta[MINERU_EPUB_DIGEST]
+        )
+    # EPUB and PDF writers project all chapters before opening output or making
+    # a bridge request. Prewarming their view would deep-copy the same chapters twice.
+    if out_format not in {"epub", "pdf"}:
+        view.prepare()
     target_lang = _manifest_target_lang(m)
     if out_format == "txt":
         out_path = out_path or _default_out(
@@ -111,7 +148,7 @@ def assemble(
         _ensure_parent_dir(out_path)
         return _assemble_html(
             view,
-            source_path,
+            template_source,
             out_path,
             bilingual=bilingual,
             order=order,
@@ -142,41 +179,36 @@ def assemble(
             bilingual=bilingual,
             order=order,
             preserve_source_style=preserve_source_style,
+            source_path=source_path,
         )
     out_path = out_path or _default_out(
         source_path, "epub", "", bilingual=bilingual, target_lang=target_lang
     )
     _ensure_parent_dir(out_path)
-    if m["fmt"] == "epub":
-        result = _assemble_epub(
-            view,
-            source_path,
-            out_path,
-            bilingual=bilingual,
-            order=order,
-            preserve_source_style=preserve_source_style,
-        )
-    elif m["fmt"] in {"html", "pdf"}:
-        result = _build_epub_from_html_templates(
-            view,
-            source_path,
-            out_path,
-            bilingual=bilingual,
-            order=order,
-            preserve_source_style=preserve_source_style,
-        )
+    about = (
+        AboutPage(language_policy.export.language_tag, language_policy.export.about_locale)
+        if about_page
+        else None
+    )
+    if uses_epub_template(m["fmt"], meta):
+        writer = _assemble_epub
+    elif m["fmt"] == "html":
+        writer = _build_epub_from_html_templates
     else:
-        # FB2/text: build a standard EPUB from chapter data.
-        result = _build_epub_from_chapters(
-            view,
-            source_path,
-            out_path,
-            bilingual=bilingual,
-            order=order,
-            preserve_source_style=preserve_source_style,
-        )
-    if about_page:
-        append_about_page(
-            result, language_policy.export.language_tag, locale=language_policy.export.about_locale
-        )
+        writer = _build_epub_from_chapters
+    collected_warnings = warnings if warnings is not None else []
+    result = writer(
+        view,
+        template_source,
+        out_path,
+        bilingual=bilingual,
+        order=order,
+        preserve_source_style=preserve_source_style,
+        about=about,
+        warnings=collected_warnings,
+    )
+    if collected_warnings:
+        for message in collected_warnings:
+            logger.warning("%s", message)
+        _write_warnings_sidecar(out_path, collected_warnings)
     return result

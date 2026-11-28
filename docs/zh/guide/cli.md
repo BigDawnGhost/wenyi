@@ -51,7 +51,8 @@ wenyi models list
 wenyi languages
 ```
 
-缺少配置时，CLI 会创建带注释的 `config.yaml`，帮助和版本命令也会执行此检查。
+默认位置的 `config.yaml` 缺失时，CLI 会创建带注释的配置文件，帮助和版本命令也会执行此检查。
+显式指定的 `--config` 路径必须已存在：文件缺失时 CLI 会报配置错误并退出，不会自动创建。
 `models list` 只预览实际模型路由，不发送请求。
 翻译前检查提供商、语言、流程与输出设置。
 
@@ -136,6 +137,10 @@ wenyi translate book.epub
 - `translate` 复用匹配的解析与准备结果，再处理待译内容。
   常规术语抽取从翻译过程中完成的原译文对开始。
 
+已有 MinerU 结果 ZIP 时，运行 `wenyi mineru-epub result.zip source.epub` 即可离线生成原文 EPUB，
+单文件版 CLI 也支持。也可传入解压后的 `*_content_list_v2.json` 和相邻的图片目录。
+用 `--lang` 指定原文语言标签（默认 `en`）。
+
 首次通过 MinerU 导入未缓存的 PDF，还需在进程环境中设置 `MINERU_API_KEY`。
 BabelDOC 配置、PDF 导出条件及其他格式要求见[格式参考](../reference/formats.md)。
 
@@ -209,22 +214,23 @@ Web/Desktop 的创建时选择见[工作区指南](workspace.md)。
 
 <a id="terminology-context"></a>
 
-### 实验性术语证据
+### 增量术语备注
 
-设置 `pipeline.terminology_context: true`，可开启仅 CLI 支持的全书人物原文证据。
-使用前先检查路由：
-
-```bash
-wenyi models explain --operation terminology.evidence
-wenyi models check --for translate
-wenyi translate book.epub
-```
-
-此功能在待译批次中增加人物发现和取证；`prepare` 仍不抽取或建立术语。
-其他类型保持常规译后抽取。已有权威译名和受保护的人工字段保留。
-它会增加上下文、模型调用和首批延迟，默认关闭，也不是逐次出现的词义选择系统。
-Review 可以消费已有备注，但不生产这类证据。
-用于长书前请阅读[上下文与术语](pipeline.md#context-and-glossary)。
+要让备注随翻译更新，设置 `pipeline.glossary_note_workers: 4`，然后照常运行 `wenyi translate book.epub`。
+每批译完后，`glossary.note` 并行维护本批命中的词条，不预读后文；
+下一批等本批备注发布后再开始。新事实逐条追加，标有原文位置
+`c章:s段:起点-终点`（从 0 开始，终点不含）。纠正必须指明哪条旧判断有误、
+为什么，以及新证据在哪；其他事实继续有效。维护时可回读该词条引用过的原文。
+正文只接收命中词在当前语境下仍有效的事实及原有备注；标准翻译需要时可分页查历史。
+依赖说话对象的亲属称呼记在人物证据里，不作为全书固定译法。已有映射不会自动删除，
+历史记录也不会回写到已存译文。
+响应格式无法识别或适用条件无法在引用原文中找到时，该词条最多再答一次。
+无依据的事实记为“未采纳”，不写入备注；同批有效事实保留，正文继续。
+续跑不会重试同批已记录的结果，后文有新证据仍可更新。模型服务、额度和存储故障仍会暂停任务。
+即使关闭备注生成，Review 也会逐段对照已存主译名、适用备注和实际译文。只有原文支持的正文错误
+才进入修订流程；词条自身与备注不一致时，另记在 Review 目录的 `rounds/final/glossary_alerts.json`，
+供人工判断，不会触发 Autofix 或改写术语库。
+可对比 `glossary.note` 与 `translation.body` 的用量；并行能缩短等待，并不减少计费调用。
 
 <a id="resume"></a>
 
@@ -246,6 +252,10 @@ wenyi inspect-run book.epub
 状态绑定源内容，不只是文件名。同名但内容不同、源语言与状态冲突或保存的原文哈希无效，
 均不能续跑。需要全新翻译时，选择新的 `paths.state_dir`；
 不要只为试另一项设置而删除旧状态。CLI、Web 和 Desktop 不共享项目状态。
+
+CLI 新任务会缩短过长的书籍目录名。已有的完整旧目录名保持不变，照常使用原文和原目标语言配置即可。
+如果所选目标语言的新旧目录同时存在，Wenyi 会停止，不会自动选择或合并。
+请先备份两份目录，再在配置的状态根目录下只保留要继续使用的那份。
 
 Ctrl+C 会协作式停止排队请求与重试等待；正在执行的请求可能完成或等待到提供商超时。
 强杀可能丢失最后未保存的工作或用量，优先正常中断。
@@ -436,7 +446,7 @@ CLI 会拒绝与源文件、配置及显式 `--out` 路径冲突。
 
 | 文件／状态 | 字段与含义 |
 |---|---|
-| 运行中进度 | `status: "running"`、`done`、可为空的 `total`、`label`；计数只描述当前阶段，不是全流程百分比。 |
+| 运行中进度 | `status: "running"`、`done`、可为空的 `total`、`label`；计数只描述当前阶段，不是全流程百分比。可选的 `payload` 对象携带当前进度经白名单筛选的结构化定位字段（如 `chapter`、`batch`、`batch_size`）；当前阶段没有定位信息时省略该字段。 |
 | 预检前结果 | `status: "running"`、空 `outputs`，替换旧回执。 |
 | 成功结果 | `status: "success"`、`source_sha256`、绝对 `state_dir`；`outputs` 含绝对 `path`、字节 `size` 和 `sha256`。 |
 | 失败结果 | `status: "failed"`、空 `outputs` 和通用 `error`；详情在终端／日志中。 |

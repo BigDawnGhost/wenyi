@@ -7,7 +7,8 @@ Packaging and upgrades belong in [Releasing](releasing.md); shared UI rules are 
 
 ## Run from source
 
-Use Python 3.10+, `uv`, Node 22, pnpm 9, Rust stable and the
+Use Python 3.10+, `uv`, the [frontend toolchain](frontend.md#validation-in-both-hosts),
+Rust stable and the
 [Tauri platform prerequisites](https://v2.tauri.app/start/prerequisites/).
 Debian/Ubuntu also needs `libdbus-1-dev` for the native tray availability checks.
 These are development requirements; packaged applications carry their Python engine.
@@ -32,11 +33,16 @@ is no separate shared catalog behind it. Automated tests should inject a tempora
 root, temporary external libraries and fake credential storage: the OS credential
 vault is not inside the data root. Never use a real project library as disposable data.
 
-The [launcher](../../scripts/dev/desktop.mjs#L55) resolves the Git version, builds
+The [launcher](../../scripts/dev/desktop.mjs#L89) resolves the Git version, builds
 the UI, then starts the native debug application. It uses the repository's `.venv`
 unless `WENYI_DESKTOP_PYTHON` selects an explicit development interpreter. There is
 no remote `--url` mode or silent fallback to a Web server. A UI-only Vite server
 does not provide a native engine or IPC implementation.
+
+For the default `.venv`, `pnpm desktop` refreshes the Desktop package metadata
+only if it no longer matches the checkout, without removing other development
+packages. It never edits an interpreter selected with `WENYI_DESKTOP_PYTHON`;
+install matching Desktop components there before launching.
 
 Build the frontend before invoking Cargo directly: Tauri embeds its output during
 compilation. For example:
@@ -64,10 +70,21 @@ PostgreSQL/Redis/Arq/keyring adapters. See [Architecture](architecture.md) for t
 repository-wide dependency direction.
 
 The engine listens on a random loopback port with a fresh memory-only bearer token.
-The [native process protocol](../../apps/desktop/src/process.rs#L65) validates the
+The host passes the expected PEP 440 distribution version alongside its native
+SemVer; the engine checks the full installed version, including prerelease and
+local qualifiers, before opening the catalog. A standalone or older launcher
+without version information, or a source engine without distribution metadata,
+gets a warning instead of a refusal. The
+[native process protocol](../../apps/desktop/src/process.rs#L93) validates the
 `WENYI_READY` protocol version, port and exact owned child PID before publishing a
 connection. The UI waits for readiness; startup failure is not permission to try
 another endpoint. Do not persist ports or tokens in project data.
+
+Engine startup overlaps WebView creation after native admission. Readiness and
+failure must survive a window that has not loaded yet, and setup failure must
+close spawn admission and reap the owned child even before the event loop runs.
+The loopback listener uses an explicit TCP protocol and `TCP_NODELAY`; test the
+accepted connection, not just an in-process ASGI client.
 
 On Windows, a debug Python override must be an existing executable path, not a
 PATH command or wrapper. For a CPython venv, the host starts the base interpreter
@@ -102,11 +119,23 @@ contracts aligned. `workspace` in existing APIs means this selected data root,
 not a second storage location. The system credential vault and macOS-managed
 WKWebView data remain outside it.
 
+The native host restores UI zoom from `<data-root>/runtime/interface-zoom.json`
+before showing the window. Only the supported integer percentages are accepted;
+missing or invalid data falls back to 100%. Zoom is independent of project
+configuration and network availability. The settings row reads the live WebView
+scale. Before persisting a change, the host confirms the scale on the WebView's
+UI thread; failed changes do not overwrite the saved preference.
+
 Resolve projects through the
 [catalog's project-directory resolver](../../apps/desktop/backend/wenyi_desktop/local_backend.py#L157),
 not by concatenating the current root and project ID. Changing the default library
 does not move registered projects; a readable directory suffix is not stronger
 identity evidence than its project marker.
+
+A project-list read scans each required library once and shares that inventory
+only within the read. Duplicate identities, conflicting markers and links still
+refuse the affected project. Never reuse this inventory for write admission or
+across requests: relocation and new duplicate folders must be detected next time.
 
 The data root and libraries must be on local disks. Network shares and cloud-synced
 folders are unsupported because SQLite locks, placeholders and independently copied
@@ -154,10 +183,25 @@ accepts only a deliberately selected current-format project:
   succeed. Import is not an old-format migration or restoration of the old catalog.
 
 Project databases separately carry `PRAGMA user_version`.
-[Schema checks](../../packages/core/wenyi_core/storage/sqlite.py#L193) reject unknown
+[Schema checks](../../packages/core/wenyi_core/storage/sqlite.py#L210) reject unknown
 newer versions for both reads and writes. Keep the catalog entry visible as
-unavailable while other projects remain usable. Supported version-zero database
-stamping does not bypass catalog or project-marker admission.
+unavailable while other projects remain usable. Normal HTTP reads may upgrade an
+existing admitted database without creating a missing project; recovery inspection
+does not upgrade it. Version 2 repairs compact paragraph counts, including headings
+and excluding blank sources; an empty target counts as translated. Manifest,
+statistics and Review status share one WAL snapshot. Upgrading schema 0/1 atomically
+rebuilds the compact statistics; recovery reads calculate from chapter bodies until
+the upgrade, without changing data. Version 3 adds a derived paragraph index inside
+the same database. Each chapter is indexed on first use; later seeks use indexed
+positions and translation refresh uses segment IDs, without scanning chapter JSON.
+Artifact writes update existing indexes in the same transaction, including rollback
+and deletion. Chapter artifacts remain authoritative and unchanged by index creation.
+The index trades extra disk space and a one-time cold build for bounded warm reads.
+The optional manual-edit event index is built on the first upgrade-enabled open
+without changing the project schema version or rewriting the ledger. Segment history
+looks up legacy edits by chapter and segment; recovery can run the same filtered
+query without the index, but must then scan the event ledger.
+Schema upgrades never bypass catalog or project-marker admission.
 
 Deletion and recovery share directory ownership rules. Preserve the
 [deletion sentinel](../../apps/desktop/backend/wenyi_desktop/local_backend.py#L795):
@@ -167,18 +211,19 @@ directory marked for deletion.
 
 ## Concurrent workflows and shutdown
 
-[LocalRuntime](../../apps/desktop/backend/wenyi_desktop/local_runtime.py#L191)
+[LocalRuntime](../../apps/desktop/backend/wenyi_desktop/local_runtime.py#L197)
 supervises independent parse, preparation, translation, chapter-translation and
 Review workflows across projects. Durable job/run identity and the configuration
 snapshot are recorded before dispatch; rejected admission is compensated.
 Conflicting writes to the same project remain mutually exclusive.
 
 Each invocation owns an async supervisor and a
-[private single-thread executor](../../apps/desktop/backend/wenyi_desktop/local_runtime.py#L177).
-Copy context into that thread. Do not substitute a shared fixed workflow pool:
-the default executor must remain available for control requests and snapshots.
+[private writer process](../../apps/desktop/backend/wenyi_desktop/workflow_child.py#L59).
+The process opens the admitted catalog and project store and relays progress and
+diagnostics to the engine on a private pipe. Session credentials travel only in
+the private bootstrap pipe and are never persisted or passed on the command line.
 There is no Desktop workflow-count admission cap; this does not promise unlimited
-memory, threads, throughput or provider quota. Per-client limits and retry policy
+memory, processes, throughput or provider quota. Per-client limits and retry policy
 still apply, and shared credentials do not create an account-wide limiter.
 Exports retain their separate bounded queue and two consumers; telemetry is bounded.
 
@@ -188,29 +233,77 @@ status alone does not mean the runtime is idle.
 
 1. Register ownership before scheduling; duplicate dispatch of an owned or terminal
    run must not execute it again.
-2. Give each run its own client, stop signal and storage. One run's pause/failure,
-   including thread-allocation failure, must not cancel sibling projects.
-3. On timeout or shutdown, cancel the async worker **once**. The
-   [shared execution runner](../../packages/backend/wenyi_backend/execution/runner.py#L207)
-   signals cooperative stop and shields the synchronous operation until its
-   checkpoint writes finish. Repeated cancellation can interrupt that wait.
+2. Give each run its own client and storage. One run's pause or failure,
+   including process launch failure, must not cancel sibling projects.
+3. On pause, timeout or shutdown, terminate the owned writer process and
+   wait for it to exit, not for a final save. After committing a pause, the
+   API wakes the supervisor for that run. The supervisor also checks the
+   catalog once so a pause committed before it registered cannot be lost.
+   A native shutdown command closes workflow admission and signals the
+   writers before the HTTP server drains its connections. See the
+   [shared cancellation contract](web.md#workflow-cancellation).
 4. Stop admission before draining. Accepted work that has not entered execution
    becomes interrupted/resumable without starting model work; handle cancellation
    before the worker's first instruction as well.
 5. Await active writers, supervisors, exports and progress persistence before
-   releasing the workspace lock. Update admission must also include pending and
-   draining ownership, even when catalog rows are already terminal.
+   releasing the workspace lock, even if the shutdown caller is cancelled.
+   Update admission must also include pending and draining ownership, even when
+   catalog rows are already terminal.
 6. After a crash, recover orphaned jobs into resumable/error state as appropriate;
    do not automatically restart all interrupted work.
 
-Python threads are not forcibly killed; a thread that has not stopped remains owned.
-The native host can terminate an unresponsive child process after its grace period.
-That is forced recovery, not evidence that checkpoints were flushed; retain WAL and
-apply the usual interrupted-run recovery on the next start.
+The native host can still terminate an unresponsive engine after its grace period.
+A lost supervisor pipe tells the writer to exit. Retain WAL and apply normal
+interrupted-run recovery; neither process exit guarantees a final checkpoint.
 
 Hiding/minimizing the window is not shutdown. Background activity suppresses periodic
 UI work while leaving the engine and progress subscription alive. Restoring reconciles
 saved state without discarding editor drafts; ordinary loss of focus is not minimization.
+
+## Native notification contracts
+
+The notification center owns validation, localization, run deduplication, rate limits,
+and startup/shutdown suppression. The platform factory is the sole support decision:
+it returns an optional `Sink`; no adapter means no dispatcher or native effects.
+Adapters do not import task execution or inspect frontend routes. Windows uses WinRT,
+Linux uses freedesktop notifications over the session bus, and macOS uses UserNotifications
+with the installed bundle identity. There are no shell commands or click/deep-link handlers.
+The native host's macOS minimum is explicitly 10.14 in the base Tauri bundle configuration;
+do not advertise 10.13 while linking UserNotifications. Linux desktop-entry and icon hints
+follow Tauri's product-name and main-binary naming, not the macOS/Windows application ID.
+
+All `Sink` methods, including cleanup, run serially on one dedicated dispatcher.
+Availability and delivery never request permission. D-Bus method calls have a one-second
+deadline; macOS settings/delivery callbacks have two-second deadlines. A successful
+`show` means **the OS accepted the request**, not that a user saw it. Do not compensate
+for focus-mode suppression with another alert. Native failures become typed `Failure`
+values; diagnostics retain only their fixed reason codes, never framework error text.
+Failure fallback requests attention without showing/focusing the window; Linux/macOS
+UI work is queued onto the main thread without waiting for it. Every delivery attempt,
+including an unavailable service or permission fallback, consumes the shared rate budget.
+
+The native host owns the single enabled preference in `<data-root>/runtime/notifications.json`,
+separate from translation YAML and browser storage. Missing preferences default to enabled;
+unreadable or invalid preferences fail closed and expose a generic, retryable settings error.
+The host loads the preference before starting the engine. The Desktop-only General settings row
+saves immediately through trusted IPC, publishing a same-directory temporary file atomically
+before changing the shared flag. The flag is not a dispatcher command, so a full queue cannot
+drop a disable request. Queued deliveries and main-thread attention callbacks recheck it;
+notifications already accepted by the OS are not recalled.
+
+The frontend queries permission only while notifications are enabled and the engine is ready. On macOS, only the
+explicit **Allow notifications** button requests authorization. That IPC uses a separate
+blocking worker with a 90-second callback deadline, leaving both the main thread and
+notification dispatcher free. Dismissal is not persisted as permission; denial is managed
+in system settings. An unbundled macOS development binary reports unavailable instead
+of calling UserNotifications with an invalid bundle identity.
+
+Use an isolated bus for the Linux transport test; it must not deliver to the developer's
+desktop notification service:
+
+```bash
+dbus-run-session -- env WENYI_PRIVATE_NOTIFICATION_BUS=1 cargo test --locked --manifest-path apps/desktop/Cargo.toml private_bus_delivery -- --ignored
+```
 
 ## Diagnostic contracts
 
@@ -234,9 +327,11 @@ locations, not exception stringification or traceback dumps. Do not attach arbit
 stdout/stderr or third-party loggers to the persistent sink.
 
 The native process is the **single file writer**. Python sends bounded
-`WENYI_DIAGNOSTIC` frames through the private pipe; `WENYI_READY` stays a separate
-protocol frame and arbitrary stderr is discarded. Frontend IPC accepts registered
-event names from the trusted window, not arbitrary payloads or file-read requests.
+`WENYI_DIAGNOSTIC` frames through the saved stdout pipe. `WENYI_READY` and
+`WENYI_FAILED` are separate control frames on that pipe; startup failure carries
+only a registered code and the native host supplies the user-facing guidance.
+Arbitrary stderr is discarded. Frontend IPC accepts registered event names from
+the trusted window, not arbitrary payloads or file-read requests.
 Reuse task/run/model-call identities, explicitly propagate context into threads and
 reset it after each operation. Desktop generates request/error IDs; caller-supplied
 request IDs are not persisted. Export aliases session/project/run/call references.
@@ -310,3 +405,58 @@ Diagnostic privacy tests share [Desktop fixtures](../../apps/desktop/diagnostic-
 Browser IPC mocks do not validate packaged dialogs, tray behavior, process ownership
 or OS-specific installation; perform that acceptance on each supported target and
 report unavailable integration services separately.
+
+## Cross-platform style walkthrough
+
+The packaged targets render with different WebView engines: WebView2 on Windows
+(Evergreen, tracks current Chromium), WKWebView on macOS (ships with the OS;
+plan for the Safari 15.4 capability level) and WebKitGTK 4.1 on Linux
+(distribution-provided; Ubuntu 22.04 and Debian 12 ship 2.36). CI covers the
+WebKit engine family through the opt-in `web-webkit` Playwright project
+(see [Web development](web.md)); real WebView behaviour still needs a manual
+walkthrough on each supported OS after packaging or major style changes, at
+roughly 1280×800 and 1920×1080:
+
+- [ ] The main layout fills the window without leaking background (`h-dvh`) and
+  survives resize and maximize.
+- [ ] Dialog overlays keep the 2px backdrop blur, center their content and
+  scroll tall bodies inside the maximum height.
+- [ ] Native `<dialog>` editors (for example the paragraph editor) open and
+  close on Esc/Cancel without losing state, and return focus on close.
+- [ ] Checkbox and radio controls keep their drawn appearance (checked,
+  disabled) in light and dark themes.
+- [ ] The focus ring appears for keyboard focus only (`:focus-visible`).
+- [ ] Native control colors follow the light/dark theme (`color-scheme`).
+- [ ] With `prefers-reduced-motion` enabled, placeholder animations stop.
+- [ ] The brand wordmark font loads without a visible substitute flash.
+- [ ] Select popovers stay inside the window edge.
+
+Platform additions:
+
+- Windows/WebView2: the console shows no CSP violations, and the layout holds
+  at 125% and 150% system scaling.
+- macOS/WKWebView: disclosure chevrons still rotate.
+- Linux/WebKitGTK: the first requests succeed (the timeout/abort path must work
+  on this engine family); dialog backdrops still blur — a plain tint means the
+  `-webkit-backdrop-filter` prefix went missing from the build; the WebKit-only
+  disclosure marker stays hidden.
+
+## Packaged build smoke test
+
+Run once per release against each OS installer (NSIS `.exe`, `.dmg`, AppImage)
+built by `pnpm desktop:build`; [Releasing](releasing.md) covers the build
+itself.
+
+1. The installer launches, and the first paint shows the runtime placeholder,
+   not a white screen.
+2. After the engine is ready, repeat the common style walkthrough quickly in
+   the packaged app: fonts, viewport layout, dialogs and theme switching.
+3. The first network requests succeed (sign-in, project list); with the network
+   cut, the UI reports the request timeout instead of hanging.
+4. Native capability styling works: the diagnostics copy button reports
+   success/failure, dragged files show the highlight ring, and exports open the
+   native save dialog.
+5. The update panel shows its manual mode while release signing is not
+   configured, instead of reporting an error.
+6. The console and diagnostics show no CSP violations and no
+   `frontend_render_failed` events.

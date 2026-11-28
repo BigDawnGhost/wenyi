@@ -1,5 +1,5 @@
 import { expect, test, type Locator } from "@playwright/test";
-import { chapter, fakeApi, pid, project } from "../../../packages/ui/sandbox/fixtures";
+import { chapter, fakeApi, mockChapter, pid, project } from "../../../packages/ui/sandbox/fixtures";
 
 const longTitle =
   "Lịch sử và văn hóa Việt Nam / Études sur les échanges et les traditions régionales — ".repeat(
@@ -88,11 +88,7 @@ for (const locale of ["en", "zh-CN"] as const) {
       page,
     }) => {
       const untitled = locale === "en" ? "Untitled chapter" : "未命名章节";
-      await page.route(`**/api/projects/${pid}/review/1`, (route) =>
-        route.fulfill({
-          json: { index: 1, title: "", segments: [], review_issues: [] },
-        }),
-      );
+      await mockChapter(page, 1, () => ({ index: 1, title: "", segments: [], review_issues: [] }));
       await page.goto(`/projects/${pid}/proofreading`);
       const item = page
         .getByRole("list")
@@ -130,7 +126,7 @@ for (const locale of ["en", "zh-CN"] as const) {
       });
       await page.goto(`/projects/${pid}/style`);
       await page
-        .getByRole("button", {
+        .getByRole("tab", {
           name: locale === "en" ? "Chapter summaries" : "章节摘要",
           exact: true,
         })
@@ -193,7 +189,7 @@ for (const locale of ["en", "zh-CN"] as const) {
         }),
       );
       await page.reload();
-      await page.getByRole("button", {
+      await page.getByRole("tab", {
         name: locale === "en" ? "Chapter summaries" : "章节摘要", exact: true,
       }).click();
       await expect(
@@ -208,16 +204,12 @@ for (const locale of ["en", "zh-CN"] as const) {
       const source =
         `Một buổi sáng yên tĩnh bên dòng sông. `.repeat(32) + reference;
       const target = "清晨，河水从村庄旁流过。".repeat(20) + reference;
-      await page.route(`**/api/projects/${pid}/review/0`, (route) =>
-        route.fulfill({
-          json: {
+      await mockChapter(page, 0, () => ({
             index: 0,
             title: `${longTitle}${reference}`,
             segments: [{ index: 12, source, target, kind: "text" }],
             review_issues: [],
-          },
-        }),
-      );
+      }));
       await page.goto(`/projects/${pid}/proofreading/0`);
       const row = page.locator("#paragraph-12");
       await expect(row.getByTestId("translation-text")).toHaveText(target);
@@ -229,18 +221,14 @@ for (const locale of ["en", "zh-CN"] as const) {
           page.getByRole("heading", { level: 1 }),
         );
         await expectNoHorizontalOverflow(row);
-        const sourceBox = await row
-          .locator(":scope > div")
-          .first()
-          .boundingBox();
-        const targetBox = await row
-          .locator(":scope > div")
-          .nth(1)
-          .boundingBox();
-        expect(sourceBox).not.toBeNull();
-        expect(targetBox).not.toBeNull();
-        expect(targetBox!.y).toBe(sourceBox!.y);
-        expect(targetBox!.width).toBeCloseTo(sourceBox!.width, 0);
+        const [sourceBox, targetBox] = await row.evaluate(element =>
+          [...element.children].map(child => {
+            const { y, width } = child.getBoundingClientRect();
+            return { y, width };
+          }),
+        );
+        expect(targetBox.y).toBe(sourceBox.y);
+        expect(targetBox.width).toBeCloseTo(sourceBox.width, 0);
         for (const label of locale === "en"
           ? ["Source", "Translation"]
           : ["原文", "译文"]) {

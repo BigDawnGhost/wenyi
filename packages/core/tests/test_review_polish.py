@@ -9,10 +9,12 @@ import threading
 import unittest
 from unittest.mock import patch
 
+import pytest
 from wenyi_core.agents.polisher import Polisher
 from wenyi_core.agents.reviewer import Reviewer, ReviewOutputError
 from wenyi_core.glossary.store import GlossaryStore, GlossaryTerm
 from wenyi_core.llm.providers.fake import FakeClient
+from wenyi_core.llm.retrying import TruncatedResponseError, safe_provider_error
 from wenyi_core.models.document import Segment
 from wenyi_core.pipeline.orchestrator import Orchestrator
 from wenyi_core.review.run_store import ReviewRunStore
@@ -71,7 +73,7 @@ class TestReviewer(unittest.TestCase):
         r = Reviewer(client, _cfg())
         out = r.review(["あ", "い"], ["甲", "乙"])
         self.assertEqual(len(out), 2)
-        self.assertEqual(client.calls[-1]["tier"], "cheap")  # Review uses the cheap tier.
+        self.assertEqual(client.calls[-1]["operation"], "review.scan")
         self.assertIn('"reviewed_segments":2', client.calls[-1]["messages"][1]["content"])
 
     def test_reviewer_drops_fields_outside_the_initial_issue_contract(self):
@@ -115,7 +117,7 @@ class TestReviewer(unittest.TestCase):
             _cfg(),
         )
 
-        with self.assertRaisesRegex(ReviewOutputError, "reviewed_segments_mismatch"):
+        with pytest.raises(ReviewOutputError, match="reviewed_segments_mismatch"):
             reviewer.review(["あ"], ["甲"])
 
     def test_reviewer_rejects_missing_completion_marker(self):
@@ -131,7 +133,7 @@ class TestReviewer(unittest.TestCase):
             _cfg(),
         )
 
-        with self.assertRaisesRegex(ReviewOutputError, "completion_marker_missing"):
+        with pytest.raises(ReviewOutputError, match="completion_marker_missing"):
             reviewer.review(["あ"], ["甲"])
 
     def test_reviewer_accepts_completion_receipt_before_issues(self):
@@ -164,7 +166,7 @@ class TestReviewer(unittest.TestCase):
             _cfg(),
         )
 
-        with self.assertRaisesRegex(ReviewOutputError, "completion_marker_missing"):
+        with pytest.raises(ReviewOutputError, match="completion_marker_missing"):
             reviewer.review(["あ"], ["甲"])
 
     def test_reviewer_rejects_truncated_issues_after_completion_marker(self):
@@ -173,7 +175,7 @@ class TestReviewer(unittest.TestCase):
             _cfg(),
         )
 
-        with self.assertRaisesRegex(ReviewOutputError, "unsafe_json_repair"):
+        with pytest.raises(ReviewOutputError, match="unsafe_json_repair"):
             reviewer.review(["あ"], ["甲"])
 
     def test_reviewer_rejects_bare_issue_array_without_completion_receipt(self):
@@ -194,7 +196,7 @@ class TestReviewer(unittest.TestCase):
             _cfg(),
         )
 
-        with self.assertRaisesRegex(ReviewOutputError, "response_not_object"):
+        with pytest.raises(ReviewOutputError, match="response_not_object"):
             reviewer.review(["あ"], ["甲"])
 
     def test_reviewer_rejects_wrong_completion_receipt(self):
@@ -203,7 +205,7 @@ class TestReviewer(unittest.TestCase):
             _cfg(),
         )
 
-        with self.assertRaisesRegex(ReviewOutputError, "reviewed_segments_mismatch"):
+        with pytest.raises(ReviewOutputError, match="reviewed_segments_mismatch"):
             reviewer.review(["あ", "い"], ["甲", "乙"])
 
     def test_missing_final_brace_is_repaired_without_another_model_call(self):
@@ -243,9 +245,9 @@ class TestReviewer(unittest.TestCase):
             _cfg(),
         )
 
-        with self.assertRaisesRegex(
+        with pytest.raises(
             ReviewOutputError,
-            "invalid_issue_suggestion",
+            match="invalid_issue_suggestion",
         ):
             reviewer.review(["あ"], ["甲"])
 
@@ -267,7 +269,7 @@ class TestReviewer(unittest.TestCase):
             _cfg(),
         )
 
-        with self.assertRaisesRegex(ReviewOutputError, "invalid_issue_index"):
+        with pytest.raises(ReviewOutputError, match="invalid_issue_index"):
             reviewer.review(["あ"], ["甲"])
 
     def test_malformed_chunk_is_recursively_split_and_logged(self):
@@ -320,6 +322,62 @@ class TestReviewer(unittest.TestCase):
         self.assertTrue(all(event["reason"] == "unsafe_json_repair" for event in splits))
         self.assertTrue(all("source" not in event and "target" not in event for event in events))
 
+    def test_truncated_chunk_splits_and_resumes_from_saved_children(self):
+        calls = []
+
+        def handler(messages, tier, json_mode):
+            indices = re.findall(r"源文(\d+)", messages[-1]["content"])
+            calls.append(tuple(indices))
+            if len(indices) > 2:
+                raise safe_provider_error(
+                    TruncatedResponseError("provider output ended"),
+                    provider="openai-compatible",
+                    operation="review.scan",
+                )
+            if indices == ["2", "3"] and calls.count(("2", "3")) == 1:
+                raise RuntimeError("interrupted after the first child was saved")
+            return _review_response(
+                [{"index": 0, "type": "missing", "detail": "漏译", "suggestion": "补译"}],
+                len(indices),
+            )
+
+        cfg = _cfg()
+        cfg.segment.max_tokens_per_batch = 100_000
+        chunks = Orchestrator(cfg, client=FakeClient(handler=handler))._review._chunks
+        segments = [Segment(index=i, source=f"源文{i}", target=f"译文{i}") for i in range(4)]
+        with tempfile.TemporaryDirectory() as directory:
+            debug = ReviewRunStore(directory)
+            with pytest.raises(RuntimeError, match="interrupted after the first child"):
+                chunks.review_chapter(segments, [], chapter_index=7, debug=debug)
+            issues = chunks.review_chapter(segments, [], chapter_index=7, debug=debug)
+            self.assertEqual([issue["index"] for issue in issues], [0, 2])
+            with open(debug.path("events.jsonl"), encoding="utf-8") as file:
+                events = [json.loads(line) for line in file]
+            self.assertIn(
+                "truncated_response",
+                [event["reason"] for event in events if event["event"] == "review_chunk_split"],
+            )
+            self.assertEqual(
+                chunks.review_chapter(segments, [], chapter_index=7, debug=debug), issues
+            )
+        self.assertEqual(
+            calls,
+            [("0", "1", "2", "3"), ("0", "1"), ("2", "3"), ("2", "3")],
+        )
+
+    def test_truncated_singleton_respects_retry_limit(self):
+        def handler(messages, tier, json_mode):
+            raise TruncatedResponseError("provider output ended")
+
+        cfg = _cfg()
+        cfg.pipeline.review_output_retries = 1
+        client = FakeClient(handler=handler)
+        with pytest.raises(ReviewOutputError, match="truncated_response"):
+            Orchestrator(cfg, client=client)._review._chunks.review_chapter(
+                [Segment(index=0, source="源文", target="译文")], []
+            )
+        self.assertEqual(len(client.calls), 2)
+
     def test_singleton_retries_then_recovers(self):
         attempts = 0
 
@@ -347,7 +405,7 @@ class TestReviewer(unittest.TestCase):
         cfg.pipeline.review_output_retries = 2
         client = FakeClient(handler=lambda m, t, j: "")
 
-        with self.assertRaisesRegex(ReviewOutputError, "malformed_json"):
+        with pytest.raises(ReviewOutputError, match="malformed_json"):
             Orchestrator(cfg, client=client)._review._chunks.review_chapter(
                 [Segment(index=0, source="源文", target="译文")],
                 [],
@@ -462,7 +520,7 @@ class TestPolisher(unittest.TestCase):
         p = Polisher(client, _cfg())
         out = p.polish(["甲", "乙"])
         self.assertEqual(out, ["润色甲", "润色乙"])
-        self.assertEqual(client.calls[-1]["tier"], "strong")
+        self.assertEqual(client.calls[-1]["operation"], "polish.body")
 
     def test_polish_mismatch_keeps_original(self):
         client = FakeClient(

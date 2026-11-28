@@ -11,6 +11,9 @@ export type Project = Output<"Project">;
 export type ProjectDetail = Output<"ProjectDetail">;
 export type ChapterSummary = Output<"ChapterSummary">;
 export type ChapterSegments = Output<"ChapterSegments">;
+export type ReaderSegment = Output<"ReaderSegment">;
+export type ChapterWindow = Omit<Output<"ChapterWindow">, "segments"> & { segments: ReaderSegment[] };
+export type ParagraphUpdate = Output<"ParagraphUpdate">;
 export type SegmentRevision = Output<"SegmentRevision">;
 export type PrecisionDrafts = Output<"PrecisionDraftsOut">;
 export type Term = Output<"TermOut">;
@@ -30,6 +33,8 @@ export type Capabilities = Output<"Capabilities">;
 export type GlobalConfig = Output<"GlobalConfigOut">;
 export type GlobalConfigInput = components["schemas"]["GlobalConfigInput"];
 export type ModelPingResult = Output<"ModelPingResult">;
+export type DraftModelPingRequest =
+  paths["/settings/models/ping/draft"]["post"]["requestBody"]["content"]["application/json"];
 export type ModelListResult = Output<"ModelListResult">;
 export type ModelListRequest =
   paths["/settings/models/list"]["post"]["requestBody"]["content"]["application/json"];

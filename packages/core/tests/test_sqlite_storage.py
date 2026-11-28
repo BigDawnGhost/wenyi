@@ -6,13 +6,14 @@ import multiprocessing
 import os
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor, TimeoutError
-from contextlib import nullcontext
+from contextlib import closing, nullcontext
+from datetime import datetime, timezone
 from pathlib import Path
 from threading import Event
 
 import pytest
 from wenyi_core.config import Config
-from wenyi_core.errors import SchemaTooNew
+from wenyi_core.errors import SchemaTooNew, WenyiError
 from wenyi_core.llm.providers.fake import FakeClient
 from wenyi_core.llm.usage import UsageSample, UsageTracker, empty_usage
 from wenyi_core.models.document import Chapter, Document, Segment
@@ -58,6 +59,28 @@ def store(tmp_path):
     storage.close_all()
 
 
+def test_review_lookup_skips_unrelated_event_history(store):
+    raw = "2025-01-02T01:00:00+08:00"
+    store.append_artifact_record(
+        "events.jsonl", {"ts": raw, "event": "review_started", "review_id": "r"}
+    )
+    conn = store._connection()
+    with store.state_lock():
+        conn.executemany(
+            "INSERT INTO artifact_records(key,value) VALUES('events.jsonl',?)",
+            [('{"event":"translation_batch"}',)] * 4000,
+        )
+    # A full scan takes at least one instruction per row. Bound work rather
+    # than wall time, including when looking for a review that doesn't exist.
+    conn.set_progress_handler(lambda: 1, 2000)
+    try:
+        start = datetime(2025, 1, 1, tzinfo=timezone.utc)
+        assert store.review_event_candidates(start, start) == [(raw, "r")]
+        assert store.review_event_candidates(start.replace(year=2026), None) == []
+    finally:
+        conn.set_progress_handler(None, 0)
+
+
 def test_run_exit_invalidates_connections_in_reused_threads(store):
     store.write_artifact("probe.json", {"value": 1})
     with ThreadPoolExecutor(max_workers=1) as pool:
@@ -69,6 +92,20 @@ def test_run_exit_invalidates_connections_in_reused_threads(store):
         pool.submit(store.write_artifact, "probe.json", {"value": 2}).result(timeout=5)
         pool.submit(store.close).result(timeout=5)
     assert store.read_artifact("probe.json") == {"value": 2}
+
+
+def test_short_lived_event_workers_do_not_accumulate_connections(store):
+    with store.lock(), ThreadPoolExecutor(max_workers=1) as resident:
+        # Keep a worker alive across multiple short-lived pools, as the desktop
+        # heartbeat does. Reclaiming an exited worker must not close its connection.
+        connection = resident.submit(store._connection).result(timeout=5)
+        for batch in range(8):
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                pool.submit(store.log_event, "annotation", batch=batch).result(timeout=5)
+            assert len(store._connections) <= 3
+        assert resident.submit(store._connection).result(timeout=5) is connection
+        assert [row["batch"] for row in store.list_events()] == list(range(8))
+    assert not store._connections
 
 
 def test_close_all_waits_for_active_read_snapshot(store):
@@ -619,6 +656,130 @@ def test_compact_chapter_statistics_track_atomic_edits(store, document, monkeypa
     ]
 
 
+def test_compact_statistics_count_all_nonblank_sources(store, document):
+    document.chapters[0].segments = [
+        Segment(index=0, source="Heading", kind="heading", target=""),
+        Segment(index=1, source="Body"),
+        Segment(index=2, source=" \t\u3000", target="ignored"),
+        Segment(index=3, source="", target="ignored"),
+        Segment(index=4, source="\n"),
+    ]
+    store.init_from_document(document)
+    assert store.chapter_statistics()[0]["word_count"] == 2
+    assert store.chapter_statistics()[0]["target_word_count"] == 1
+
+
+@pytest.mark.parametrize("version", [0, 1])
+def test_legacy_statistics_read_without_writing_then_upgrade_atomically(
+    store, document, monkeypatch, version
+):
+    document.chapters[0].segments.append(
+        Segment(index=10, source="Heading", kind="heading", target="")
+    )
+    store.init_from_document(document)
+    original = store.read_artifact("chapters/ch3.json")
+    store.close_all()
+    with sqlite3.connect(store.database_path) as connection:
+        connection.execute(f"PRAGMA user_version={version}")
+        connection.execute("UPDATE chapter_statistics SET word_count=999, target_word_count=999")
+    reader = SqliteStorage(store.run_dir, create=False)
+    try:
+        assert reader.chapter_statistics()[0]["word_count"] == 3
+        assert reader.chapter_statistics()[0]["target_word_count"] == 2
+    finally:
+        reader.close()
+    with sqlite3.connect(store.database_path) as connection:
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == version
+        assert connection.execute("SELECT word_count FROM chapter_statistics").fetchone()[0] == 999
+    writer = SqliteStorage(store.run_dir)
+    try:
+        assert writer.read_artifact("chapters/ch3.json") == original
+        monkeypatch.setattr(
+            writer, "_load_chapter", lambda *args: pytest.fail("decoded an upgraded chapter")
+        )
+        assert writer.chapter_statistics()[0]["word_count"] == 3
+        assert writer.chapter_statistics()[0]["target_word_count"] == 2
+    finally:
+        writer.close()
+
+
+def test_raw_chapter_artifact_write_cannot_leave_a_stale_summary(store, document):
+    store.init_from_document(document)
+    chapter = document.chapters[0].model_copy(deep=True)
+    chapter.segments[0].target = "New"
+    store.write_artifact("chapters/ch3.json", chapter.model_dump())
+    assert store.chapter_statistics()[0]["target_word_count"] == 2
+    with pytest.raises(RuntimeError):
+        with store.state_lock():
+            chapter.segments[0].target = None
+            store.write_artifact("chapters/ch3.json", chapter.model_dump())
+            raise RuntimeError("rollback body and invalidation")
+    assert store.chapter_statistics()[0]["target_word_count"] == 2
+
+
+def test_statistics_upgrade_failure_preserves_old_version_and_rows(store, document, monkeypatch):
+    store.init_from_document(document)
+    store.close_all()
+    with sqlite3.connect(store.database_path) as connection:
+        connection.execute("PRAGMA user_version=1")
+        before = connection.execute("SELECT * FROM chapter_statistics").fetchall()
+
+    def fail(*args):
+        raise RuntimeError("Interrupted summary rebuild")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(SqliteStorage, "_save_chapter_statistics", fail)
+        with pytest.raises(RuntimeError, match="Interrupted"):
+            SqliteStorage(store.run_dir)
+    with sqlite3.connect(store.database_path) as connection:
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 1
+        assert connection.execute("SELECT * FROM chapter_statistics").fetchall() == before
+    recovered = SqliteStorage(store.run_dir)
+    try:
+        assert recovered.chapter_statistics()[0]["word_count"] == 2
+    finally:
+        recovered.close()
+
+
+def test_compact_snapshot_keeps_manifest_counts_and_review_in_one_commit(store, document):
+    document.chapters.append(document.chapters[0].model_copy(update={"index": 1}, deep=True))
+    store.init_from_document(document)
+    store.write_artifact("reviews/latest/result.json", {"status": "running"})
+
+    def publish():
+        try:
+            with store.state_lock():
+                chapter = store.load_chapter(1)
+                chapter.segments[0].target = "New translation"
+                chapter.meta["review_invalidated_at"] = "2026-01-01T00:00:00Z"
+                store.save_chapter_with_status(chapter, "done")
+                manifest = store.load_manifest()
+                manifest["chapters"][1]["title_translated"] = "New title"
+                store.save_manifest(manifest)
+                store.write_artifact("reviews/latest/result.json", {"status": "completed"})
+        finally:
+            store.close()
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with store.read_chapter_statistics_snapshot() as chapters:
+            assert next(chapters)["index"] == 3
+            pool.submit(publish).result(timeout=5)
+            summary = next(chapters)
+            assert summary["index"] == 1
+            assert summary["status"] == "pending"
+            assert summary["target_word_count"] == 1
+            assert summary["title_translated"] is None
+            assert "review_invalidated_at" not in summary["meta"]
+            assert store.read_artifact("reviews/latest/result.json")["status"] == "running"
+        with pytest.raises(StopIteration):
+            next(chapters)
+    summary = store.chapter_statistics()[1]
+    assert summary["status"] == "done"
+    assert summary["target_word_count"] == 2
+    assert summary["title_translated"] == "New title"
+    assert summary["meta"]["review_invalidated_at"] == "2026-01-01T00:00:00Z"
+
+
 def test_segment_revisions_manual_polish_and_rollback(store, document):
     store.init_from_document(document)
     assert store.load_segment_history(3, 7) == []
@@ -790,7 +951,6 @@ def test_autofix_publication_recovers_without_changing_manifest(
             "language": {"source": "en", "target": "zh"},
             "llm": {"preset": "fake"},
             "pipeline": {"review_autofix": True, "review_concurrency": 1},
-            "output": {"punctuation_normalize": False},
             "paths": {"state_dir": str(tmp_path / "unused")},
         }
     )
@@ -881,10 +1041,9 @@ def test_a_database_from_a_newer_build_is_refused_before_it_is_read(tmp_path):
     with sqlite3.connect(run_dir / "state.sqlite3") as connection:
         connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION + 1}")
         connection.commit()
-    with pytest.raises(SchemaTooNew) as refused:
+    with pytest.raises(SchemaTooNew, match="newer version of Wenyi") as refused:
         SqliteStorage(str(run_dir))
     assert refused.value.code == "database_schema_too_new"
-    assert "newer version of Wenyi" in str(refused.value)
     # The refusal must not rewrite the version, or the newer build would find
     # its own database claiming to be older than it is.
     with sqlite3.connect(run_dir / "state.sqlite3") as connection:
@@ -1053,3 +1212,218 @@ def test_chapter_snapshot_releases_reader_after_load_error(store, document):
     assert store._readers == 0
     store.close()
     assert store.exists()
+
+
+def test_open_can_retry_after_a_real_sqlite_exclusive_lock(store):
+    store.write_artifact("probe.json", {"value": 1})
+    store.close_all()
+    database = Path(store.database_path)
+    with closing(sqlite3.connect(database, isolation_level=None)) as locker:
+        # In WAL mode BEGIN EXCLUSIVE still allows readers. Use a rollback
+        # journal to make the integrity check on the second connection wait.
+        assert locker.execute("PRAGMA journal_mode = DELETE").fetchone() == ("delete",)
+        before = database.read_bytes()
+        locker.execute("BEGIN EXCLUSIVE")
+        with pytest.raises(StorageBusyError, match="then retry") as raised:
+            store.read_artifact("probe.json")
+        assert raised.value.code == "database_busy"
+        assert raised.value.retryable
+        assert isinstance(raised.value.__cause__, sqlite3.OperationalError)
+        assert not store._connections
+        locker.rollback()
+    assert database.read_bytes() == before
+    assert store.read_artifact("probe.json") == {"value": 1}
+
+
+def _stub_quick_check(monkeypatch, outcome):
+    """Use real connections except for the integrity check result."""
+
+    class CheckConnection(sqlite3.Connection):
+        def execute(self, sql, parameters=()):
+            if sql == "PRAGMA quick_check":
+                if isinstance(outcome, sqlite3.DatabaseError):
+                    raise outcome
+                return super().execute("SELECT ?", (outcome,))
+            return super().execute(sql, parameters)
+
+    connect = sqlite3.connect
+    monkeypatch.setattr(
+        sqlite3,
+        "connect",
+        lambda *args, **kwargs: connect(*args, **kwargs, factory=CheckConnection),
+    )
+
+
+@pytest.mark.parametrize(
+    ("message", "sqlite_errorcode"),
+    [
+        ("database table is locked: artifacts", None),
+        ("SQLite could not obtain a lock", getattr(sqlite3, "SQLITE_LOCKED_SHAREDCACHE", 262)),
+    ],
+    ids=["legacy-lock-message", "extended-lock-code"],
+)
+def test_quick_check_locked_is_retryable(store, monkeypatch, message, sqlite_errorcode):
+    store.close_all()
+    error = sqlite3.OperationalError(message)
+    if sqlite_errorcode is not None:
+        setattr(error, "sqlite_errorcode", sqlite_errorcode)
+    _stub_quick_check(monkeypatch, error)
+
+    with pytest.raises(StorageBusyError, match="then retry") as raised:
+        store.read_artifact("probe.json")
+    assert raised.value.code == "database_busy"
+    assert raised.value.retryable
+    assert raised.value.__cause__ is error
+
+
+@pytest.mark.parametrize(
+    "sqlite_errorcode",
+    [None, getattr(sqlite3, "SQLITE_IOERR_READ", 266)],
+    ids=["no-sqlite-error-code", "extended-io-error"],
+)
+def test_quick_check_preserves_io_exceptions(store, monkeypatch, sqlite_errorcode):
+    store.write_artifact("probe.json", {"value": 1})
+    store.close_all()
+    database = Path(store.database_path)
+    before = database.read_bytes()
+    io_error = sqlite3.OperationalError("disk I/O error")
+    if sqlite_errorcode is not None:
+        # Python 3.10 does not expose this attribute on real SQLite exceptions.
+        setattr(io_error, "sqlite_errorcode", sqlite_errorcode)
+
+    with monkeypatch.context() as patch:
+        _stub_quick_check(patch, io_error)
+        with pytest.raises(sqlite3.OperationalError, match="disk I/O error") as raised:
+            store.read_artifact("probe.json")
+        assert raised.value is io_error
+        assert not store._connections
+    assert database.read_bytes() == before
+    assert store.read_artifact("probe.json") == {"value": 1}
+
+
+@pytest.mark.parametrize(
+    "report",
+    [
+        "*** in database main ***\nPage 2: unable to get the page. error code=266",
+        "*** in database main ***\nPage 2: failed to get page 3",
+        "*** in database main ***\nFailed to read ptrmap key=4",
+    ],
+    ids=["extended-io-error", "uncoded-page-read-error", "uncoded-pointer-map-read-error"],
+)
+def test_quick_check_page_read_failure_does_not_imply_corruption(store, monkeypatch, report):
+    store.close_all()
+    _stub_quick_check(monkeypatch, report)
+
+    with pytest.raises(WenyiError, match="Could not check") as raised:
+        store.read_artifact("probe.json")
+    assert raised.value.code == "database_integrity_check_failed"
+    assert "backup" not in str(raised.value)
+
+
+def test_open_rejects_a_corrupted_database_with_recovery_guidance(tmp_path):
+    run_dir = tmp_path / "corrupt"
+    storage = SqliteStorage(str(run_dir))
+    storage.write_artifact("chapters/ch0.json", {"text": "word " * 4096})
+    storage.close_all()
+    database = run_dir / "state.sqlite3"
+    garbage = b"this file is not a sqlite database" * 128
+    database.write_bytes(garbage)
+    broken = SqliteStorage(str(run_dir), create=False)
+    with pytest.raises(WenyiError) as raised:
+        broken._connection()
+    assert raised.value.code == "database_corrupt"
+    message = str(raised.value)
+    assert "corrupted" in message
+    assert str(database) in message
+    assert "preserve a copy of the entire project directory" in message
+    assert "including any SQLite sidecar files" in message
+    assert "Restore from a known-good project backup" in message
+    assert "delete" not in message
+    with pytest.raises(WenyiError, match="corrupted"):
+        SqliteStorage(str(run_dir))._connection()
+    assert database.read_bytes() == garbage
+
+
+def test_open_rejects_a_database_corrupted_beyond_its_header(tmp_path):
+    run_dir = tmp_path / "damaged"
+    storage = SqliteStorage(str(run_dir))
+    storage.write_artifact("chapters/ch0.json", {"text": "word " * 8192})
+    storage.close_all()
+    database = run_dir / "state.sqlite3"
+    with closing(sqlite3.connect(database)) as connection:
+        page_size = connection.execute("PRAGMA page_size").fetchone()[0]
+        root_page = connection.execute(
+            "SELECT rootpage FROM sqlite_master WHERE name = 'artifacts'"
+        ).fetchone()[0]
+    with database.open("r+b") as handle:
+        handle.seek((root_page - 1) * page_size)
+        handle.write(b"\x00")  # An invalid B-tree page type, with the database header intact.
+    with closing(sqlite3.connect(database)) as connection:
+        assert connection.execute("PRAGMA quick_check").fetchone()[0] != "ok"
+    broken = SqliteStorage(str(run_dir), create=False)
+    with pytest.raises(WenyiError, match="corrupted") as raised:
+        broken._connection()
+    assert raised.value.code == "database_corrupt"
+
+
+def _batch_chapters(count: int) -> list[Chapter]:
+    return [
+        Chapter(
+            index=index,
+            title=f"Chapter {index}",
+            href=f"chapter-{index}.xhtml",
+            segments=[
+                Segment(index=0, source=f"Source {index}", anchor="a"),
+                Segment(index=1, source=f"Second {index}", target=f"Target {index}"),
+            ],
+        )
+        for index in range(count)
+    ]
+
+
+def test_save_chapters_upserts_every_chunk_and_retry_is_idempotent(store, monkeypatch):
+    monkeypatch.setattr(SqliteStorage, "_CHAPTER_BATCH_SIZE", 2)
+    chapters = _batch_chapters(5)
+
+    store.save_chapters(chapters)
+
+    for chapter in chapters:
+        stored = store.read_artifact(f"chapters/ch{chapter.index}.json")
+        assert stored is not None
+        assert stored["title"] == chapter.title
+    conn = store._connection()
+    statistics = conn.execute(
+        "SELECT chapter_index, word_count FROM chapter_statistics ORDER BY chapter_index"
+    ).fetchall()
+    assert [tuple(row) for row in statistics] == [(index, 2) for index in range(5)]
+    revisions = conn.execute("SELECT COUNT(*) FROM segment_revisions").fetchone()[0]
+    assert revisions == 5
+
+    store.save_chapters(chapters)
+    assert conn.execute("SELECT COUNT(*) FROM segment_revisions").fetchone()[0] == revisions
+
+
+def test_stage_document_batches_chapter_writes(store, tmp_path, monkeypatch):
+    monkeypatch.setattr(SqliteStorage, "_CHAPTER_BATCH_SIZE", 2)
+    source = tmp_path / "batch-source.txt"
+    source.write_text("batch source", encoding="utf-8")
+    doc = Document(
+        title="Batch",
+        fmt="text",
+        source_lang="en",
+        target_lang="zh",
+        source_path=str(source),
+        meta={},
+        chapters=_batch_chapters(5),
+    )
+    digest = source_sha256(doc.source_path)
+
+    store.begin_initialization(digest)
+    manifest = store.stage_document(doc, source_hash=digest)
+    store.save_manifest(manifest)
+    store.finish_initialization()
+
+    for chapter in doc.chapters:
+        stored = store.read_artifact(f"chapters/ch{chapter.index}.json")
+        assert stored is not None
+        assert stored["title"] == chapter.title

@@ -4,9 +4,8 @@ batches serially. For each batch: translate, persist targets, align/persist anno
 update context, append the batch event, extract/checkpoint glossary terms, update history,
 then proceed.
 At chapter end, perform fallback glossary extraction and publish model text plus done
-through save_chapter_with_status. Normalize punctuation only in export copies. If targets
-exist without a glossary checkpoint, extract missing terms without retranslating or
-overwriting targets.
+through save_chapter_with_status. If targets exist without a glossary checkpoint, extract
+missing terms without retranslating or overwriting targets.
 """
 
 from __future__ import annotations
@@ -16,32 +15,25 @@ from collections.abc import Iterator
 from typing import TYPE_CHECKING, Any
 
 from ...agents.glossary_extractor import TranslatedSegmentEvidence
+from ...agents.glossary_note import GlossaryNoteAgent
 from ...config import PipelineConfig
 from ...events import ProgressFn
 from ...glossary.store import GlossaryStore
+from ...markup.contexts import annotation_contexts_for_segments
 from ...models.document import Chapter, Segment
 from ...storage.protocol import Storage
 from ...storage.run_store import STATUS_DONE
 from ..annotate.docx_styles import DocxStyleService
 from .babeldoc_context import BabeldocContext
 from .context import render_recent_translations
+from .glossary_notes import GlossaryNotes
 from .precision import PrecisionBatchExecutor, PrecisionError
-from .terminology import TerminologyService
 from .title_translation import TitleTranslationService
 from .translation_batch import BatchPlan, BatchResult, TranslationBatchExecutor, resume_batches
 
 if TYPE_CHECKING:
     from ..annotate.annotations import AnnotationService
     from ..run.runtime import PipelineRuntime
-
-
-def _is_mineru_pdf(manifest: dict[str, Any]) -> bool:
-    """True for MinerU PDF state (fmt=pdf without BabelDOC markers)."""
-    if manifest.get("fmt") != "pdf":
-        return False
-    raw_meta = manifest.get("meta")
-    meta: dict[str, Any] = raw_meta if isinstance(raw_meta, dict) else {}
-    return not bool(meta.get("babeldoc")) and meta.get("pdf_export") != "babeldoc"
 
 
 class TranslationService:
@@ -67,12 +59,11 @@ class TranslationService:
         The caller restores languages, validates only_chapter and prepares the synopsis.
         This method performs body and title translation with restored context.
         """
-        self._runtime.require_terminology_context_access()
+        self._runtime.require_glossary_note_access()
         PipelineConfig.model_validate(self._runtime.config.pipeline.model_dump())
         manifest = store.load_manifest()
         glossary = store
         style = self._runtime.analyzer.style_brief(store.load_analysis() or {})
-        allow_empty_translations = _is_mineru_pdf(manifest)
 
         if only_chapter is not None:
             targets = [only_chapter]
@@ -84,22 +75,11 @@ class TranslationService:
         total, done = self.progress_counts(store, progress_chapters)
         translation_history, source_corpus = self.load_translation_inputs(store)
         annotation_context_registry = store.load_annotation_contexts()
-        policy = self._runtime.config.language_policy("translation")
-        terminology = (
-            TerminologyService.for_store(
-                store,
-                self._runtime.terminology_agent,
-                checkpoint_usage=lambda: self._runtime.usage.flush(store, scope="terminology"),
-            )
-            if policy.enabled("terminology.context")
-            else None
-        )
         store.log_event(
             "translate_run_started",
             only_chapter=only_chapter,
             chapters=targets,
             total_segments=total,
-            allow_empty_translations=allow_empty_translations,
         )
         try:
             for ci in targets:
@@ -115,8 +95,6 @@ class TranslationService:
                     progress=progress,
                     done=done,
                     total=total,
-                    allow_empty_translations=allow_empty_translations,
-                    terminology=terminology,
                 )
                 self._runtime.usage.flush(store, scope="chapter")
             # Translate chapter/TOC titles after the body; keep the original book title and use glossary names.
@@ -126,7 +104,7 @@ class TranslationService:
         finally:
             self._runtime.usage.flush(store, scope="translate")
         if progress and total:
-            progress(total, total, "Translation complete")
+            progress(total, total, "progress.stage.translationDone")
         store.log_event("translate_run_finished", total_segments=total)
         return store
 
@@ -231,7 +209,6 @@ class TranslationService:
         done: int = 0,
         total: int = 0,
         allow_empty_translations: bool = False,
-        terminology: TerminologyService | None = None,
     ) -> int:
         """Translate, polish, extract and persist one chapter; return the updated
         completed-paragraph count.
@@ -239,7 +216,6 @@ class TranslationService:
         with store.state_lock():
             chapter = store.load_chapter(ci)
             self._precision.recover_publications(store, chapter)
-        analysis = store.load_analysis()
         text_segs = chapter.text_segments
         if not text_segs:
             store.set_chapter_status(ci, STATUS_DONE)
@@ -247,12 +223,22 @@ class TranslationService:
             return done
         chapter_digest = chapter.meta.get("source_digest", "")
         context_policy = BabeldocContext.for_chapter(chapter)
-        annotation_contexts = self._annotations.annotation_contexts_for_segments(
+        annotation_contexts = annotation_contexts_for_segments(
             text_segs,
             annotation_context_registry,
         )
 
         batches = self._chapter_batches(chapter)
+        notes = (
+            GlossaryNotes(
+                GlossaryNoteAgent(self._runtime.client, self._runtime.config),
+                store,
+                translation_history,
+            )
+            if self._runtime.config.pipeline.glossary_note_workers
+            else None
+        )
+        covered_notes: set[str] = set()
         label = self.chapter_progress_label(chapter.title, ci)
         # Preparation often ends with a parsing label, but resume may first restore glossary terms.
         # Refresh at chapter start so the whole model call is not incorrectly labeled as source parsing.
@@ -275,8 +261,8 @@ class TranslationService:
             glossary_key = store.batch_glossary_key(batch_start, len(b))
             if all(s.target is not None for s in b):
                 # Reuse a batch translated at this position/context, rebuild rolling context and skip it.
-                # Blank "" is a completed MinerU allowance; only None means not yet translated.
-                self._align_batch_context(store, chapter, batch_start, len(b))
+                # Only None means not yet translated.
+                self._align_batch_context(store, chapter, text_segs, batch_start, len(b))
                 if glossary_key in glossary_checkpoints or (
                     context_policy is not None
                     and self._glossary_checkpoint_covers(glossary_checkpoints, batch_start, len(b))
@@ -298,9 +284,12 @@ class TranslationService:
                         b,
                         translation_history,
                         source_corpus,
-                        terminology=terminology,
+                        admission=notes,
                     )
                     glossary_checkpoints.add(glossary_key)
+                    term_snapshot_stale = True
+                if notes is not None:
+                    covered_notes.update(notes.maintain(ci, batch_start, b))
                     term_snapshot_stale = True
                 store.log_event(
                     "batch_skipped",
@@ -317,30 +306,13 @@ class TranslationService:
                 seg_base += len(b)
                 if progress:
                     progress(done, total, label)
+                # Persist skipped-batch usage (e.g. recovered glossary extraction) before continuing.
+                self._runtime.usage.flush(store, scope="batch")
                 continue
 
-            if terminology is not None:
-                terminology.prepare_batch(
-                    ci,
-                    b,
-                    extractor=self._runtime.extractor,
-                    history=translation_history.values(),
-                    before=(ci, batch_start),
-                )
-                term_snapshot_stale = True
             if term_snapshot_stale:
                 term_snapshot = glossary.all_terms()
                 term_snapshot_stale = False
-            batch_style = (
-                self._runtime.analyzer.style_brief(
-                    analysis,
-                    terms=term_snapshot
-                    if self._runtime.config.pipeline.terminology_context
-                    else None,
-                )
-                if analysis is not None
-                else style
-            )
 
             next_index = batch_start + len(b)
             body_context = context_policy is None or context_policy.body[batch_start]
@@ -360,7 +332,7 @@ class TranslationService:
                 b,
                 term_snapshot,
                 ctx_text,
-                batch_style,
+                style,
                 book_synopsis if body_context else "",
                 chapter_digest if body_context else "",
                 annotation_contexts[batch_start : batch_start + len(b)],
@@ -383,6 +355,7 @@ class TranslationService:
                     ),
                 )
                 chapter = self.save_precision_batch(store, plan, result)
+                # Precision publication reloads the chapter; alignment must use its segments.
                 text_segs = chapter.text_segments
                 b = text_segs[batch_start : batch_start + len(b)]
                 self._precision.mark_published(store, result)
@@ -393,7 +366,7 @@ class TranslationService:
                     segment.target_before_polish = before_polish
                 # Persist translations incrementally so interruption resumes after this batch.
                 store.save_chapter(chapter)
-            self._align_batch_context(store, chapter, batch_start, len(b))
+            self._align_batch_context(store, chapter, text_segs, batch_start, len(b))
             store.log_event(
                 "batch_translated",
                 chapter=ci,
@@ -423,12 +396,16 @@ class TranslationService:
                 b,
                 translation_history,
                 source_corpus,
-                terminology=terminology,
+                admission=notes,
             )
+            if notes is not None:
+                covered_notes.update(notes.maintain(ci, batch_start, b))
             self.update_translation_history(translation_history, ci, batch_start, b)
             glossary_checkpoints.add(glossary_key)
             # The glossary may have changed; refresh before the next real translation, not after the final batch.
             term_snapshot_stale = True
+            # Persist each batch's usage immediately so a crash between batches keeps completed work billed.
+            self._runtime.usage.flush(store, scope="batch")
 
         # Keep chapter-wide extraction as a fallback for address, speech and fixed expressions needing context.
         # Final review reads the stable glossary after the entire book finishes translating.
@@ -442,8 +419,10 @@ class TranslationService:
             history=translation_history.values(),
             before=(ci, len(text_segs)),
             source_corpus=source_corpus,
-            **({"admit": terminology.admit} if terminology is not None else {}),
+            **({"admit": notes.admit} if notes is not None else {}),
         )
+        if notes is not None:
+            notes.maintain(ci, 0, text_segs, exclude=covered_notes)
         store.log_event(
             "chapter_glossary_extracted",
             chapter=ci,
@@ -463,6 +442,7 @@ class TranslationService:
         self,
         store: Storage,
         chapter: Chapter,
+        segments: list[Segment],
         start: int,
         count: int,
     ) -> None:
@@ -471,8 +451,12 @@ class TranslationService:
         Alignment handles touched logical paragraphs in source order, waiting for their
         final continuation. It can also update targets from earlier batches.
         """
-        self._annotations.align_annotations_after_batch(chapter.index, chapter, start, count, store)
-        self._docx_styles.align_styles_after_batch(chapter.index, chapter, start, count, store)
+        self._annotations.align_annotations_after_batch(
+            chapter.index, chapter, start, count, store, segments=segments
+        )
+        self._docx_styles.align_styles_after_batch(
+            chapter.index, chapter, start, count, store, segments=segments
+        )
 
     @staticmethod
     def save_precision_batch(store: Storage, plan: BatchPlan, result: BatchResult) -> Chapter:
@@ -517,7 +501,7 @@ class TranslationService:
         visible numbering.
         """
         title = (title or "").strip()
-        return title or f"Chapter {index + 1}"
+        return title or f"progress.stage.chapter:{index + 1}"
 
     def extract_batch_glossary(
         self,
@@ -529,7 +513,7 @@ class TranslationService:
         translation_history: dict[tuple[int, int], TranslatedSegmentEvidence],
         source_corpus: str,
         *,
-        terminology: TerminologyService | None = None,
+        admission: GlossaryNotes | None = None,
     ) -> dict[str, int]:
         """Extract terms immediately after translating or resuming a batch for use by later
         chapter batches.
@@ -544,7 +528,7 @@ class TranslationService:
             history=translation_history.values(),
             before=(chapter, start_index),
             source_corpus=source_corpus,
-            **({"admit": terminology.admit} if terminology is not None else {}),
+            **({"admit": admission.admit} if admission is not None else {}),
         )
         store.log_event(
             "batch_glossary_extracted",

@@ -16,13 +16,15 @@ import threading
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Iterable, Literal
 
-from ..errors import ArtifactCorrupt, SchemaTooNew
+from ..errors import ArtifactCorrupt, SchemaTooNew, WenyiError
 from ..glossary.store import GlossaryStore, GlossaryTerm
 from ..models.document import Chapter, Document
+from .artifact_keys import validate_artifact_key
+from .chapter_reading import ChapterDigestRow, ChapterNotFound
 from .io_path import require_sqlite_path
 from .locks import (
     ASSEMBLE_LOCK,
@@ -42,13 +44,57 @@ from .run_store import ExportSnapshotStore, RunStore, source_sha256
 #: leaves the newer tables untouched while writing rows the newer build reads as
 #: complete. Refusing is the only outcome that keeps both versions honest.
 #:
-#: A database carrying 0 predates this guard. It is stamped with the current
-#: number and otherwise left alone, which is what makes the upgrade free;
-#: refusing 0 instead would declare every existing project unsupported.
-SCHEMA_VERSION = 1
+#: Older schemas are upgraded on writable opens; recovery opens leave them alone.
+#: Version 2 repairs compact counts; version 3 adds lazy paragraph projections.
+SCHEMA_VERSION = 3
+
+# An optional index, not a format change. Index only review-bearing events; a
+# calendar-day prefix is timezone agnostic once the lookup includes adjacent days.
+_REVIEW_EVENTS = """key='events.jsonl' AND json_extract(value, '$.review_id') IS NOT NULL
+    AND json_extract(value, '$.event') IN ('review_started', 'review_autofix_finished')"""
+_EVENT_DAY = "substr(json_extract(value, '$.ts'), 1, 10)"
+
+# Match the partial expression index exactly; unupgraded databases can run the
+# same query without it. The event ledger remains the source of legacy IDs.
+_MANUAL_EDIT_EVENTS = (
+    "key='events.jsonl' AND json_extract(value, '$.event')='manual_translation_edited'"
+)
+_EVENT_CHAPTER = "json_extract(value, '$.chapter')"
+_EVENT_SEGMENT = "json_extract(value, '$.index')"
 
 # Re-exported: the class moved to locks.py, but callers still import it from here.
 __all__ = ["SCHEMA_VERSION", "SqliteStorage", "StorageBusyError"]
+
+
+# SQLite primary result codes. Python 3.10 does not export these constants or
+# attach result codes to exceptions, but SQLite can still emit them in reports.
+_SQLITE_BUSY, _SQLITE_LOCKED = 5, 6
+_SQLITE_CORRUPT, _SQLITE_NOTADB = 11, 26
+_CORRUPTION_CODES = (_SQLITE_CORRUPT, _SQLITE_NOTADB)
+_LEGACY_SQLITE_ERRORS = {
+    "database is locked": _SQLITE_BUSY,
+    "database table is locked": _SQLITE_LOCKED,
+    "database schema is locked": _SQLITE_LOCKED,
+    "database disk image is malformed": _SQLITE_CORRUPT,
+    "file is not a database": _SQLITE_NOTADB,
+}
+
+
+def _sqlite_primary_error(error: sqlite3.DatabaseError) -> int | None:
+    code = getattr(error, "sqlite_errorcode", None)
+    if code is not None:
+        return code & 0xFF  # Extended result codes keep the primary code in the low byte.
+    message = str(error)
+    if message.startswith(("database table is locked:", "database schema is locked:")):
+        return _SQLITE_LOCKED
+    return _LEGACY_SQLITE_ERRORS.get(message)
+
+
+class _DatabaseBusy(StorageBusyError):
+    """SQLite could not check the database while another connection held a lock."""
+
+    code = "database_busy"
+    retryable = True
 
 
 class SqliteStorage:
@@ -59,18 +105,19 @@ class SqliteStorage:
     borrowed glossary operations. Closing all connections drains active snapshots.
     """
 
-    def __init__(self, run_dir: str, *, create: bool = True):
+    def __init__(self, run_dir: str, *, create: bool = True, upgrade: bool | None = None):
         self.run_dir = os.path.abspath(run_dir)
         self.database_path = os.path.join(self.run_dir, "state.sqlite3")
         self.source_dir = os.path.join(self.run_dir, "source")
         self.reviews_dir = os.path.join(self.run_dir, "reviews")
         self._create = create
+        self._upgrade = create if upgrade is None else upgrade
         # The mutex serializes writers across threads; reads use per-thread
         # connections and a WAL snapshot instead of queueing behind it.
         self._mutex = threading.RLock()
         self._lock_local = threading.local()
         self._conn_local = threading.local()
-        self._connections: set[sqlite3.Connection] = set()
+        self._connections: dict[sqlite3.Connection, threading.Thread] = {}
         self._connections_guard = threading.Condition()
         self._readers = 0
         self._closing = False
@@ -94,6 +141,14 @@ class SqliteStorage:
             os.makedirs(self.run_dir, exist_ok=True)
         elif not os.path.isfile(self.database_path):
             raise FileNotFoundError(f"Local state database not found: {self.database_path}")
+        # Short-lived model workers write events through this store. Reclaim
+        # their connections before opening another one so a long run cannot
+        # exhaust file descriptors. Live threads keep their cached connections.
+        with self._connections_guard:
+            for connection, owner in tuple(self._connections.items()):
+                if not owner.is_alive():
+                    connection.close()
+                    del self._connections[connection]
         # SQLite exposes the new file before its schema transaction commits.
         # Serialize first opens across instances/processes, including discovery;
         # ordinary reads/writes keep using WAL without holding this OS lock.
@@ -102,7 +157,7 @@ class SqliteStorage:
         # Readers must not take the writer mutex: close_all holds it while
         # draining snapshots, and a first read may still be opening its connection.
         with self._connections_guard:
-            self._connections.add(conn)
+            self._connections[conn] = threading.current_thread()
         self._conn_local.conn = conn
         self._conn_local.depth = 0
         return conn
@@ -115,6 +170,8 @@ class SqliteStorage:
 
     def _open_connection(self) -> sqlite3.Connection:
         """Called under the short schema initialization lock."""
+        from .sqlite_reader_index import install
+
         # SQLite rejects the extended-length prefix, so a long database path
         # cannot be rescued the way an ordinary file path can. Checking first
         # replaces "unable to open database file" with a message naming the limit.
@@ -125,12 +182,14 @@ class SqliteStorage:
         conn.row_factory = sqlite3.Row
         try:
             conn.execute("PRAGMA busy_timeout = 5000")
+            self._check_database_integrity(conn)
             conn.execute("PRAGMA foreign_keys = ON")
             if conn.execute("PRAGMA journal_mode").fetchone()[0] != "wal":
                 conn.execute("PRAGMA journal_mode = WAL")
-            # Every connection passes here, including the readers that drain on
-            # close, so the guard is stated once rather than at each open site.
-            self._check_schema_version(conn)
+            # synchronous is connection-local. Set it before writing so SQLite syncs
+            # the WAL at transaction commit, including commits containing checkpoints.
+            conn.execute("PRAGMA synchronous = FULL")
+            version = self._check_schema_version(conn)
             if not conn.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='artifacts'"
             ).fetchone():
@@ -171,24 +230,89 @@ class SqliteStorage:
                     "ON segment_revisions(chapter_index, segment_index, id)"
                 )
                 GlossaryStore.initialize_schema(conn)
+                install(conn)
+                conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
                 conn.commit()
+            elif self._upgrade and version < SCHEMA_VERSION:
+                # Only derived summaries change. Publish their new counting rule
+                # and the version together, or leave the old database untouched.
+                conn.execute("BEGIN IMMEDIATE")
+                if version < 2:
+                    conn.execute("DELETE FROM chapter_statistics")
+                    for row in conn.execute(
+                        "SELECT key, value FROM artifacts "
+                        "WHERE key >= 'chapters/' AND key < 'chapters0'"
+                    ):
+                        if re.fullmatch(r"chapters/ch\d+\.json", row["key"]):
+                            chapter = Chapter.model_validate(json.loads(row["value"]))
+                            if row["key"] != f"chapters/ch{chapter.index}.json":
+                                raise ValueError("Chapter index does not match its artifact key")
+                            self._save_chapter_statistics(conn, chapter)
+                install(conn)
+                conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+                conn.commit()
+            if self._upgrade:
+                conn.execute(
+                    f"CREATE INDEX IF NOT EXISTS review_events_by_day "
+                    f"ON artifact_records(key, {_EVENT_DAY}) WHERE {_REVIEW_EVENTS}"
+                )
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS manual_translation_events_segment "
+                    f"ON artifact_records({_EVENT_CHAPTER}, {_EVENT_SEGMENT}) "
+                    f"WHERE {_MANUAL_EDIT_EVENTS}"
+                )
         except BaseException:
             conn.close()
             raise
         return conn
 
-    def _check_schema_version(self, conn: sqlite3.Connection) -> None:
-        """Refuse a database a newer build created, and stamp an older one.
+    def _check_database_integrity(self, conn: sqlite3.Connection) -> None:
+        """Check each new connection without mistaking an unreadable database for damage."""
+        try:
+            row = conn.execute("PRAGMA quick_check").fetchone()
+        except sqlite3.DatabaseError as error:
+            code = _sqlite_primary_error(error)
+            if code in (_SQLITE_BUSY, _SQLITE_LOCKED):
+                raise _DatabaseBusy(
+                    f"Local state database is busy: {self.database_path}. "
+                    "Wait for the other operation to finish, then retry."
+                ) from error
+            if code not in _CORRUPTION_CODES:
+                raise  # Preserve I/O, permission, and other failures to complete the check.
+            raise self._database_corrupt(str(error)) from error
 
-        The stamp is written here rather than beside schema creation because the
-        number has to be set for a database whose tables already exist as well:
-        the upgrade path is a file this build did not create, and leaving it at 0
-        would make every later open repeat the same upgrade.
+        report = row[0] if row is not None else "SQLite returned no integrity-check result"
+        if report == "ok":
+            return
+        # SQLite's B-tree check can also include page read failures in a result
+        # row. An unreadable page is not proof of damage without a corruption code.
+        page_errors = re.findall(r"unable to get the page\. error code=(\d+)$", report, re.M)
+        if (
+            row is None
+            or re.search(r"(?:failed to get page \d+|Failed to read ptrmap key=\d+)$", report, re.M)
+            or any((int(code) & 0xFF) not in _CORRUPTION_CODES for code in page_errors)
+        ):
+            raise WenyiError(
+                f"Could not check the local state database ({report}): {self.database_path}. "
+                "Check that the project drive is available and retry.",
+                code="database_integrity_check_failed",
+            )
+        raise self._database_corrupt(report)
 
-        Reading and writing are decided by how this store was constructed. A
-        read-only store is how a caller inspects or recovers a project without
-        writing to it, so the refusal still applies there while the stamp is
-        skipped: the writable path the caller eventually takes records it.
+    def _database_corrupt(self, report: str) -> WenyiError:
+        return WenyiError(
+            f"Local state database is corrupted ({report}): {self.database_path}. "
+            "Close Wenyi and preserve a copy of the entire project directory, "
+            "including any SQLite sidecar files. Restore from a known-good project backup "
+            "if available.",
+            code="database_corrupt",
+        )
+
+    def _check_schema_version(self, conn: sqlite3.Connection) -> int:
+        """Refuse newer schemas before reading data or attempting an upgrade.
+
+        Writable opens repair older compact counts and stamp the schema after
+        table creation. Recovery/read-only opens neither migrate nor stamp it.
         """
         version = conn.execute("PRAGMA user_version").fetchone()[0]
         if not isinstance(version, int) or isinstance(version, bool) or version < 0:
@@ -201,8 +325,7 @@ class SqliteStorage:
                 "incompletely.",
                 code="database_schema_too_new",
             )
-        if version == 0 and self._create:
-            conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        return version
 
     def close(self) -> None:
         """Release this thread's connection; other threads release their own.
@@ -218,7 +341,7 @@ class SqliteStorage:
             self._conn_local.depth = 0
             if conn is not None:
                 with self._connections_guard:
-                    self._connections.discard(conn)
+                    self._connections.pop(conn, None)
                 conn.close()
 
     def _check_close(self) -> None:
@@ -233,7 +356,7 @@ class SqliteStorage:
                 self._closing = True
                 try:
                     self._connections_guard.wait_for(lambda: self._readers == 0)
-                    connections, self._connections = self._connections, set()
+                    connections, self._connections = self._connections, {}
                     # Replacing the TLS object invalidates caches in surviving worker
                     # threads too, not only in the thread releasing the run lock.
                     self._conn_local = threading.local()
@@ -358,17 +481,7 @@ class SqliteStorage:
         digest = hashlib.sha256(str(export_id).encode("ascii")).hexdigest()
         return self._file_lock(f".export-{digest}.lock", blocking=blocking)
 
-    @staticmethod
-    def _key(key: str, *, prefix: bool = False) -> str:
-        """Accept portable relative keys only, never filesystem-dependent aliases."""
-        if not isinstance(key, str) or "\\" in key or "\0" in key or ":" in key:
-            raise ValueError("Artifact key must be a portable relative path")
-        value = key.removesuffix("/") if prefix else key
-        if not value and prefix and not key:
-            return key
-        if not value or any(part in ("", ".", "..") for part in value.split("/")):
-            raise ValueError("Artifact key must remain within the run")
-        return key
+    _key = staticmethod(validate_artifact_key)
 
     def read_artifact(self, key: str) -> Any | None:
         key = self._key(key)
@@ -398,6 +511,15 @@ class SqliteStorage:
                 "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                 (key, encoded),
             )
+            if conn.execute("PRAGMA user_version").fetchone()[0] >= 3:
+                from .sqlite_reader_index import refresh
+
+                refresh(conn, key, value)
+            # Generic artifact writes must not leave a summary for an old body.
+            # save_chapter replaces it in this same transaction; raw writes use
+            # the read-only fallback until the next normal chapter save.
+            if key.startswith("chapters/"):
+                conn.execute("DELETE FROM chapter_statistics WHERE artifact_key=?", (key,))
 
     def delete_artifact(self, key: str) -> None:
         key = self._key(key)
@@ -417,6 +539,10 @@ class SqliteStorage:
             return [row[0] for row in rows]
 
     def append_artifact_record(self, key: str, record: dict) -> None:
+        """Append atomically, joining the surrounding state transaction if present.
+
+        WAL sync is handled by SQLite at the outer commit, not per record.
+        """
         key = self._key(key)
         with self.state_lock():
             conn = self._connection()
@@ -484,8 +610,7 @@ class SqliteStorage:
                 self.save_annotation_contexts(annotations)
             else:
                 self.delete_artifact("annotation_contexts.json")
-            for chapter in doc.chapters:
-                self.save_chapter(chapter)
+            self.save_chapters(doc.chapters)
         return {
             "title": doc.title,
             "fmt": doc.fmt,
@@ -575,69 +700,192 @@ class SqliteStorage:
                     break
             self.save_manifest(manifest)
 
+    _CHAPTER_BATCH_SIZE = 500
+
     def save_chapter(
         self, chapter: Chapter, *, revision_kind: Literal["manual"] | None = None
     ) -> None:
         if revision_kind not in (None, "manual"):
             raise ValueError("Invalid chapter revision kind")
-        key = f"chapters/ch{chapter.index}.json"
-        text = [
-            segment for segment in chapter.segments if segment.source and segment.kind == "text"
-        ]
+        self.save_chapters([chapter], revision_kind=revision_kind)
+
+    def save_chapters(
+        self,
+        chapters: Iterable[Chapter],
+        *,
+        revision_kind: Literal["manual"] | None = None,
+    ) -> None:
+        """Upsert many chapters in one transaction with chunked statements.
+
+        Staging hundreds of chapters one by one commits one transaction per
+        chapter; batching keeps a single transaction and about one statement
+        round trip per _CHAPTER_BATCH_SIZE chunk. Chapter upserts and
+        segment rewrites are idempotent, and revision records only log actual
+        segment changes, so retrying or resuming a batch never double-counts
+        history.
+        """
+        if revision_kind not in (None, "manual"):
+            raise ValueError("Invalid chapter revision kind")
+        chapter_list = list(chapters)
+        if not chapter_list:
+            return
         with self.state_lock():
-            previous = self.read_artifact(key)
-            self.write_artifact(key, chapter.model_dump())
-            self._record_chapter_changes(chapter, previous, kind=revision_kind)
-            self._connection().execute(
-                "INSERT INTO chapter_statistics "
-                "(chapter_index, artifact_key, title, meta, word_count, target_word_count) "
-                "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(chapter_index) DO UPDATE SET "
-                "title=excluded.title, meta=excluded.meta, word_count=excluded.word_count, "
-                "target_word_count=excluded.target_word_count",
-                (
-                    chapter.index,
-                    key,
-                    chapter.title,
-                    json.dumps(chapter.meta, ensure_ascii=False),
-                    len(text),
-                    sum(segment.target is not None for segment in text),
-                ),
+            conn = self._connection()
+            index_version = conn.execute("PRAGMA user_version").fetchone()[0]
+            for start in range(0, len(chapter_list), self._CHAPTER_BATCH_SIZE):
+                chunk = chapter_list[start : start + self._CHAPTER_BATCH_SIZE]
+                entries = [
+                    (self._key(f"chapters/ch{chapter.index}.json"), chapter, chapter.model_dump())
+                    for chapter in chunk
+                ]
+                previous = self._read_artifact_bodies(conn, [entry[0] for entry in entries])
+                conn.executemany(
+                    "DELETE FROM artifact_records WHERE key=?",
+                    [(entry[0],) for entry in entries],
+                )
+                conn.executemany(
+                    "INSERT INTO artifacts(key,value) VALUES (?,?) "
+                    "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                    [(key, json.dumps(payload, ensure_ascii=False)) for key, _, payload in entries],
+                )
+                if index_version >= 3:
+                    from .sqlite_reader_index import refresh
+
+                    for key, _, payload in entries:
+                        refresh(conn, key, payload)
+                conn.executemany(
+                    "DELETE FROM chapter_statistics WHERE artifact_key=?",
+                    [(entry[0],) for entry in entries],
+                )
+                for key, chapter, payload in entries:
+                    self._record_chapter_changes(chapter, previous.get(key), kind=revision_kind)
+                    previous[key] = payload
+                conn.executemany(
+                    "INSERT INTO chapter_statistics "
+                    "(chapter_index, artifact_key, title, meta, word_count, target_word_count) "
+                    "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(chapter_index) DO UPDATE SET "
+                    "artifact_key=excluded.artifact_key, title=excluded.title, meta=excluded.meta, "
+                    "word_count=excluded.word_count, target_word_count=excluded.target_word_count",
+                    [self._chapter_statistics_row(chapter) for _, chapter, _ in entries],
+                )
+
+    def _read_artifact_bodies(self, conn: sqlite3.Connection, keys: list[str]) -> dict[str, dict]:
+        """Read the committed bodies stored under the given keys in one query."""
+        if not keys or not self._database_present():
+            return {}
+        placeholders = ",".join("?" * len(keys))
+        rows = conn.execute(
+            f"SELECT key, value FROM artifacts WHERE key IN ({placeholders})", keys
+        ).fetchall()
+        bodies: dict[str, dict] = {}
+        for key, value in rows:
+            try:
+                bodies[key] = json.loads(value)
+            except json.JSONDecodeError as error:
+                raise ArtifactCorrupt(f"Artifact {key} is corrupt at byte {error.pos}") from error
+        return bodies
+
+    @staticmethod
+    def _chapter_statistics_row(chapter: Chapter) -> tuple:
+        segments = chapter.text_segments
+        return (
+            chapter.index,
+            f"chapters/ch{chapter.index}.json",
+            chapter.title,
+            json.dumps(chapter.meta, ensure_ascii=False),
+            len(segments),
+            sum(segment.target is not None for segment in segments),
+        )
+
+    @staticmethod
+    def _save_chapter_statistics(conn: sqlite3.Connection, chapter: Chapter) -> None:
+        conn.execute(
+            "INSERT INTO chapter_statistics "
+            "(chapter_index, artifact_key, title, meta, word_count, target_word_count) "
+            "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(chapter_index) DO UPDATE SET "
+            "artifact_key=excluded.artifact_key, title=excluded.title, meta=excluded.meta, "
+            "word_count=excluded.word_count, target_word_count=excluded.target_word_count",
+            SqliteStorage._chapter_statistics_row(chapter),
+        )
+
+    @contextmanager
+    def _chapter_statistics_snapshot(self) -> Iterator[tuple[list[dict], dict[int, sqlite3.Row]]]:
+        """Read the inventory and its compact rows in the same WAL snapshot."""
+        if not self._database_present():
+            yield [], {}
+            return
+        with self._read_lock():
+            manifest = self.read_artifact("manifest.json") or {}
+            conn = self._connection()
+            # Old writers used different counts. Never trust those rows, or
+            # change the database during read-only recovery inspection.
+            rows = (
+                {
+                    row["chapter_index"]: row
+                    for row in conn.execute("SELECT * FROM chapter_statistics")
+                }
+                if conn.execute("PRAGMA user_version").fetchone()[0] >= 2
+                else {}
             )
+            yield manifest.get("chapters", []), rows
+
+    def read_chapter_digests(self) -> list[ChapterDigestRow]:
+        """Read saved titles and digests in manifest order without counting paragraphs."""
+        digests = []
+        with self._chapter_statistics_snapshot() as (entries, rows):
+            for entry in entries:
+                ci = entry["index"]
+                row = rows.get(ci)
+                if row is not None:
+                    digests.append((ci, row["title"], json.loads(row["meta"]).get("source_digest")))
+                    continue
+                # Legacy state and generic artifact writes can lack a compact row.
+                try:
+                    chapter = self._load_chapter(ci, entry)
+                except FileNotFoundError:
+                    raise ChapterNotFound(ci) from None
+                digests.append((chapter.index, chapter.title, chapter.meta.get("source_digest")))
+        return digests
 
     def chapter_statistics(self) -> list[dict]:
-        """Read compact chapter summaries without loading any segment bodies.
+        """Read summaries in manifest order, including headings and empty targets."""
+        with self.read_chapter_statistics_snapshot() as chapters:
+            return list(chapters)
 
-        Counts match the API's segment counts, including intentionally empty targets.
-        Manifest status and translated titles remain authoritative; review presentation
-        is intentionally left to the caller.
-        """
-        if not self.exists():
-            return []
-        with self._read_lock():
-            inventory = {
-                entry["index"]: entry for entry in self.load_manifest().get("chapters", [])
-            }
-            result = []
-            for row in self._connection().execute(
-                "SELECT * FROM chapter_statistics ORDER BY chapter_index"
-            ):
-                entry = inventory.get(row["chapter_index"])
-                if entry is None:
-                    continue
-                meta = json.loads(row["meta"])
-                result.append(
-                    {
-                        "index": row["chapter_index"],
-                        "title": row["title"],
+    @contextmanager
+    def read_chapter_statistics_snapshot(self) -> Iterator[Iterator[dict]]:
+        """Keep manifest, compact counts and the caller's review reads in one snapshot."""
+        with self._chapter_statistics_snapshot() as (entries, rows):
+
+            def summaries():
+                for entry in entries:
+                    ci = entry["index"]
+                    row = rows.get(ci)
+                    if row is None:
+                        chapter = self._load_chapter(ci, entry)
+                        segments = chapter.text_segments
+                        title, meta = chapter.title, chapter.meta
+                        count = len(segments)
+                        translated = sum(segment.target is not None for segment in segments)
+                    else:
+                        title, meta = row["title"], json.loads(row["meta"])
+                        count, translated = row["word_count"], row["target_word_count"]
+                    yield {
+                        "index": ci,
+                        "title": title,
                         "title_translated": self._translated_title(entry, meta),
-                        "status": entry.get("status", STATUS_PENDING),
-                        "review_status": entry.get("review_status", STATUS_PENDING),
-                        "word_count": row["word_count"],
-                        "target_word_count": row["target_word_count"],
+                        "status": entry.get("status") or STATUS_PENDING,
+                        "review_status": entry.get("review_status") or STATUS_PENDING,
+                        "word_count": count,
+                        "target_word_count": translated,
                         "meta": meta,
                     }
-                )
-            return result
+
+            chapters = summaries()
+            try:
+                yield chapters
+            finally:
+                chapters.close()
 
     def _record_chapter_changes(
         self, chapter: Chapter, previous: dict | None, *, kind: Literal["manual"] | None
@@ -723,15 +971,13 @@ class SqliteStorage:
             ]
             # Event-only manual edits remain visible without duplicating recorded revisions.
             for row in self._connection().execute(
-                "SELECT sequence,value FROM artifact_records WHERE key='events.jsonl' "
-                "ORDER BY sequence"
+                f"SELECT sequence,value FROM artifact_records WHERE {_MANUAL_EDIT_EVENTS} "
+                f"AND {_EVENT_CHAPTER}=? AND {_EVENT_SEGMENT}=? ORDER BY sequence",
+                (ci, si),
             ):
                 event = json.loads(row["value"])
                 if (
-                    event.get("event") == "manual_translation_edited"
-                    and event.get("chapter") == ci
-                    and event.get("index") == si
-                    and not event.get("history_recorded")
+                    not event.get("history_recorded")
                     and "before" in event
                     and "after" in event
                     and event["before"] != event["after"]
@@ -800,6 +1046,65 @@ class SqliteStorage:
                 (entry for entry in manifest.get("chapters", []) if entry["index"] == ci), {}
             )
             return self._load_chapter(ci, entry)
+
+    def _prepare_reader(self, ci: int, parsed: dict | None = None) -> bool:
+        from .sqlite_reader_index import prepare
+
+        with self._read_lock():
+            conn = self._connection()
+            if conn.execute("PRAGMA user_version").fetchone()[0] < 3:
+                return False
+            key = "parsed_document.json" if parsed is not None else f"chapters/ch{ci}.json"
+            if conn.execute(
+                "SELECT 1 FROM reader_chapters WHERE artifact_key=? AND chapter_index=?", (key, ci)
+            ).fetchone():
+                return True
+        # Do not escalate a recovery snapshot into a writer. Normal Desktop reads
+        # explicitly permit upgrades and lazy projection construction.
+        if not self._upgrade:
+            return False
+        with self.state_lock():
+            prepare(self._connection(), ci, parsed)
+        return True
+
+    def read_chapter_window(
+        self,
+        ci: int,
+        *,
+        offset: int,
+        limit: int,
+        around: int | None = None,
+        parsed: dict | None = None,
+    ) -> dict:
+        from .sqlite_reader_index import IndexedChapterReader
+        from .sqlite_reading import SqliteChapterReader
+
+        indexed = self._prepare_reader(ci, parsed)
+        with self._read_lock():
+            reader = IndexedChapterReader if indexed else SqliteChapterReader
+            result = reader(self._connection(), ci, parsed).window(offset, limit, around)
+            if parsed is None:
+                manifest = self.read_artifact("manifest.json") or {}
+                entry = next(
+                    (entry for entry in manifest.get("chapters", []) if entry["index"] == ci),
+                    {},
+                )
+                result["title_translated"] = self._translated_title(
+                    entry, {"title_translated": result["title_translated"]}
+                )
+            return result
+
+    def read_chapter_targets(self, ci: int, indices: list[int]) -> list[dict]:
+        from .sqlite_reader_index import IndexedChapterReader
+        from .sqlite_reading import SqliteChapterReader
+
+        indexed = self._prepare_reader(ci)
+        with self._read_lock():
+            reader = IndexedChapterReader if indexed else SqliteChapterReader
+            try:
+                return reader(self._connection(), ci, None).targets(indices)
+            except KeyError:
+                return []
 
     @contextmanager
     def read_chapters_snapshot(self) -> Iterator[Iterator[tuple[dict, Chapter]]]:
@@ -958,6 +1263,29 @@ class SqliteStorage:
             record.update(_id=sequence, _ts=record.get("ts"))
             result.append(record)
         return result
+
+    def review_event_candidates(
+        self, start: datetime, stop: datetime | None
+    ) -> list[tuple[str, str]]:
+        """Return review identities newest-first, without loading full event payloads.
+
+        Dates stored with offsets may differ by a day from UTC. Select that small
+        superset by index; the caller resolves exact times and old truncated timestamps.
+        """
+        if not self._database_present():
+            return []
+        bounds = f"{_EVENT_DAY} >= ?"
+        params = [(start.date() - timedelta(days=1)).isoformat()]
+        if stop is not None:
+            bounds += f" AND {_EVENT_DAY} <= ?"
+            params.append((stop.date() + timedelta(days=1)).isoformat())
+        with self._read_lock():
+            rows = self._connection().execute(
+                "SELECT json_extract(value, '$.ts'), json_extract(value, '$.review_id') "
+                f"FROM artifact_records WHERE {_REVIEW_EVENTS} AND {bounds} ORDER BY sequence DESC",
+                params,
+            )
+            return [(ts, rid) for ts, rid in rows if isinstance(ts, str) and isinstance(rid, str)]
 
     def _glossary(self) -> GlossaryStore:
         return GlossaryStore.from_connection(self._connection())

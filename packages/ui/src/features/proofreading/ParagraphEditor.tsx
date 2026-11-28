@@ -3,12 +3,14 @@ import { createPortal } from "react-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { toast } from "../../lib/toast";
+import { cn } from "../../lib/utils";
 import { useI18n } from "../../i18n";
 import { api } from "../../api/client";
 import type { ChapterSegments } from "../../api/types";
 import { Button } from "../../components/ui/button";
 import { Textarea } from "../../components/ui/form";
-import { ErrorNotice, ReadOnlyNotice } from "../../components/ui/data";
+import { ErrorNotice } from "../../components/ui/data";
+import { bookTextFont } from "./bookText";
 import { RevisionHistory } from "./RevisionHistory";
 import { PrecisionDrafts } from "./PrecisionDrafts";
 
@@ -24,8 +26,10 @@ export function ParagraphEditor({
   initialView,
   readOnly,
   busy,
+  sourceLanguage,
   targetLanguage,
   onClose,
+  onRefresh,
 }: {
   pid: string;
   chapterIndex: number;
@@ -33,8 +37,10 @@ export function ParagraphEditor({
   initialView: "edit" | "history" | "precision";
   readOnly: boolean;
   busy: boolean;
+  sourceLanguage: string;
   targetLanguage?: string;
   onClose: () => void;
+  onRefresh: () => Promise<void>;
 }) {
   const { t } = useI18n();
   const qc = useQueryClient();
@@ -54,7 +60,7 @@ export function ParagraphEditor({
   const refresh = () =>
     Promise.all([
       qc.invalidateQueries({ queryKey: ["project", pid] }),
-      qc.invalidateQueries({ queryKey: ["review", pid, chapterIndex] }),
+      onRefresh(),
       qc.invalidateQueries({ queryKey: ["chapters", pid] }),
       qc.invalidateQueries({
         queryKey: ["segmentHistory", pid, chapterIndex, segment.index],
@@ -129,7 +135,7 @@ export function ParagraphEditor({
     <dialog
       ref={dialog}
       aria-labelledby="paragraph-editor-title"
-      className="fixed inset-0 m-auto w-[calc(100%-32px)] max-w-6xl max-h-[90dvh] overflow-hidden rounded-xl border bg-background p-0 text-foreground shadow-xl backdrop:bg-black/30 backdrop:backdrop-blur-[2px] open:flex open:flex-col"
+      className="pop-content fixed inset-0 m-auto w-dialog max-w-6xl max-h-dialog overflow-hidden rounded-2xl bg-card p-0 text-foreground shadow-e4 backdrop:bg-black/30 backdrop:backdrop-blur-xs open:flex open:flex-col"
       onCancel={(event) => {
         event.preventDefault();
         close();
@@ -146,7 +152,7 @@ export function ParagraphEditor({
           close();
       }}
     >
-      <header className="shrink-0 space-y-2 border-b p-5 pr-14">
+      <header className="shrink-0 space-y-2 border-b border-subtle p-5 pr-14">
         <h2
           ref={heading}
           id="paragraph-editor-title"
@@ -159,7 +165,7 @@ export function ParagraphEditor({
           type="button"
           aria-label={t("common.close")}
           disabled={save.isPending}
-          className="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          className="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-hover hover:text-foreground"
           onClick={close}
         >
           <X className="h-4 w-4" />
@@ -168,7 +174,7 @@ export function ParagraphEditor({
       <div
         role="tablist"
         aria-label={t("proofreading.paragraphEditor")}
-        className="flex shrink-0 gap-5 border-b px-5"
+        className="flex shrink-0 gap-5 border-b border-subtle px-5"
       >
         {(["edit", "history", "precision"] as const).map((tab, index, tabs) => (
           <button
@@ -179,7 +185,7 @@ export function ParagraphEditor({
             aria-controls="paragraph-panel"
             aria-selected={view === tab}
             tabIndex={view === tab ? 0 : -1}
-            className={`border-b-2 py-3 text-sm ${view === tab ? "border-foreground font-medium" : "border-transparent text-muted-foreground"}`}
+            className={cn("border-b-2 py-3 text-sm", view === tab ? "border-foreground font-medium" : "border-transparent text-muted-foreground")}
             onClick={() => setView(tab)}
             onKeyDown={(event) => {
               if (
@@ -219,11 +225,10 @@ export function ParagraphEditor({
         <ErrorNotice
           error={save.error || (view === "history" ? history.error : undefined)}
         />
-        {readOnly && <ReadOnlyNotice className="mb-4" />}
         {stale && (
           <div
             role="status"
-            className="mb-4 space-y-2 rounded-lg border bg-muted/50 p-3 text-sm"
+            className="mb-4 space-y-2 rounded-lg border bg-surface p-3 text-sm"
           >
             <p>{t("proofreading.changedWhileEditing")}</p>
             <Button
@@ -241,11 +246,11 @@ export function ParagraphEditor({
           </div>
         )}
         <div
-          className={`grid gap-6 ${view !== "precision" ? "grid-cols-[minmax(0,2fr)_minmax(0,3fr)]" : ""}`}
+          className={cn("grid gap-6", view !== "precision" && "grid-cols-[minmax(0,2fr)_minmax(0,3fr)]")}
         >
           <section className="min-w-0 space-y-3">
             <h3 className="text-sm font-medium">{t("common.source")}</h3>
-            <p className="whitespace-pre-wrap text-sm leading-relaxed [overflow-wrap:anywhere]">
+            <p lang={sourceLanguage} className={cn("select-text whitespace-pre-wrap text-sm leading-relaxed [overflow-wrap:anywhere]", bookTextFont(segment.source))}>
               {segment.source}
             </p>
           </section>
@@ -261,9 +266,10 @@ export function ParagraphEditor({
                 <Textarea
                   ref={textarea}
                   id="paragraph-draft"
+                  lang={targetLanguage}
                   value={draft}
                   disabled={disabled}
-                  className="min-h-44 resize-none overflow-hidden text-sm leading-relaxed"
+                  className={cn("min-h-44 resize-none overflow-hidden text-sm leading-relaxed", bookTextFont(draft))}
                   onChange={(event) => setDraft(event.target.value)}
                 />
               </>
@@ -275,6 +281,7 @@ export function ParagraphEditor({
                 source={segment.source}
                 beforePolish={segment.target_before_polish}
                 target={segment.target}
+                language={targetLanguage}
                 busy={busy}
               />
             ) : history.isPending ? (
@@ -299,7 +306,7 @@ export function ParagraphEditor({
           </section>
         </div>
       </div>
-      <footer className="flex shrink-0 flex-wrap items-center justify-end gap-3 border-t bg-background p-4">
+      <footer className="flex shrink-0 flex-wrap items-center justify-end gap-3 border-t border-subtle bg-card p-4">
         {draft !== (baseline ?? "") && (
           <p className="mr-auto text-xs text-muted-foreground">
             {t("proofreading.unsavedChanges")}
@@ -310,10 +317,11 @@ export function ParagraphEditor({
         </Button>
         {view === "edit" && (
           <Button
-            disabled={disabled || stale || draft === (baseline ?? "")}
-            onClick={() => save.mutate()}
+            disabled={disabled || stale || draft === (baseline ?? "") || save.isPending}
+            aria-busy={save.isPending || undefined}
+            onClick={() => { if (!save.isPending) save.mutate(); }}
           >
-            {save.isPending ? t("common.saving") : t("review.saveTranslation")}
+            {t("review.saveTranslation")}
           </Button>
         )}
       </footer>
