@@ -20,6 +20,7 @@ from ..run.runtime_usage import UsageCoordinator
 
 _LOGGER = logging.getLogger(__name__)
 _DIGEST_VERSION = 2
+_DIGEST_OPERATION = "synopsis.chapter"
 _SYNOPSIS_VERSION = 3
 _SYNOPSIS_OPERATION = "synopsis.book"
 
@@ -47,6 +48,12 @@ def _digest_complete(chapter: Chapter) -> bool:
         and chapter.meta.get("source_digest_complete") is True
         and chapter.meta.get("source_digest_version") == _DIGEST_VERSION
     )
+
+
+def _read_cached_digest(store: Storage, key: str) -> str | None:
+    saved = store.read_artifact(key)
+    digest = saved.get("digest") if isinstance(saved, dict) else None
+    return digest if isinstance(digest, str) and digest.strip() else None
 
 
 class BookUnderstandingService:
@@ -166,55 +173,46 @@ class BookUnderstandingService:
             for ci, ch in loaded.items()
             if ch.text_segments
         }
+        policy = self._config.language_policy("analysis").task_fingerprint("chapter_digest")
         fingerprint = content_hash(
-            [
-                self._config.language_policy("analysis").task_fingerprint("chapter_digest"),
-                self._config.llm.model_dump(mode="json"),
-            ]
+            [policy, inference_snapshot(self._config.llm, (_DIGEST_OPERATION,))]
         )
         source_hashes = {
             ci: hashlib.sha256(source.encode("utf-8")).hexdigest() for ci, source in sources.items()
         }
-        cache_keys = {}
-        for ci in sources:
-            cache_keys[ci] = (
-                "preparation/digests/"
-                + content_hash(
-                    [
-                        _DIGEST_VERSION,
-                        source_hashes[ci],
-                        fingerprint,
-                        self._config.llm.model_dump(mode="json"),
-                    ]
-                )
-                + ".json"
+
+        def save_digest(ci: int, digest: str) -> None:
+            chapter = loaded[ci]
+            chapter.meta.update(
+                source_digest=digest,
+                source_digest_complete=True,
+                source_digest_policy=fingerprint,
+                source_digest_version=_DIGEST_VERSION,
+                source_digest_sha256=source_hashes[ci],
             )
-            saved = store.read_artifact(cache_keys[ci])
+            store.save_chapter(chapter)
+
+        cache_keys = {}
+        todo = []
+        for ci, source in sources.items():
+            chapter = loaded[ci]
+            source_hash = source_hashes[ci]
             if (
-                (
-                    not _digest_complete(loaded[ci])
-                    or loaded[ci].meta.get("source_digest_policy") != fingerprint
-                    or loaded[ci].meta.get("source_digest_sha256") != source_hashes[ci]
-                )
-                and isinstance(saved, dict)
-                and isinstance(saved.get("digest"), str)
-                and saved["digest"]
+                _digest_complete(chapter)
+                and chapter.meta.get("source_digest_sha256") == source_hash
+                and chapter.meta.get("source_digest_policy") == fingerprint
             ):
-                loaded[ci].meta.update(
-                    source_digest=saved["digest"],
-                    source_digest_complete=True,
-                    source_digest_policy=fingerprint,
-                    source_digest_version=_DIGEST_VERSION,
-                    source_digest_sha256=source_hashes[ci],
-                )
-                store.save_chapter(loaded[ci])
-        todo = [
-            (ci, source)
-            for ci, source in sources.items()
-            if not _digest_complete(loaded[ci])
-            or loaded[ci].meta.get("source_digest_policy") != fingerprint
-            or loaded[ci].meta.get("source_digest_sha256") != source_hashes[ci]
-        ]
+                continue
+
+            key_hash = content_hash([_DIGEST_VERSION, source_hash, fingerprint])
+            key = f"preparation/digests/{key_hash}.json"
+            digest = _read_cached_digest(store, key)
+            if digest is None:
+                cache_keys[ci] = key
+                todo.append((ci, source))
+            else:
+                save_digest(ci, digest)
+
         failed: list[int] = []
         error: Exception | None = None
         if todo:
@@ -238,13 +236,8 @@ class BookUnderstandingService:
                         error = error or exc
                         digest = ""
                     if digest:
-                        loaded[ci].meta["source_digest"] = digest
-                        loaded[ci].meta["source_digest_complete"] = True
-                        loaded[ci].meta["source_digest_policy"] = fingerprint
-                        loaded[ci].meta["source_digest_version"] = _DIGEST_VERSION
-                        loaded[ci].meta["source_digest_sha256"] = source_hashes[ci]
                         store.write_artifact(cache_keys[ci], {"digest": digest})
-                        store.save_chapter(loaded[ci])
+                        save_digest(ci, digest)
                         store.log_event(
                             "book_understanding_chapter_digest_saved", chapter=ci, digest=digest
                         )

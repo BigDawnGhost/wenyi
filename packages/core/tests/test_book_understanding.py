@@ -9,6 +9,7 @@ import pytest
 from wenyi_core.agents.analyzer import Analyzer
 from wenyi_core.agents.synopsis import Synopsizer
 from wenyi_core.config import Config
+from wenyi_core.i18n.policy.models import content_hash
 from wenyi_core.ingest.tokens import count_tokens
 from wenyi_core.llm.limits import RequestCancelled, RequestStopped
 from wenyi_core.llm.providers.fake import FakeClient
@@ -455,6 +456,40 @@ def test_full_coverage_cache_requires_version_and_source_hash(tmp_path, change, 
         runtime.synopsizer.digest_chapter.assert_called_once_with(chapter.segments[0].source)
 
 
+def test_resume_rebuilds_old_digest_checkpoints_and_artifacts_once(tmp_path):
+    service, store, runtime = _service(tmp_path)
+    policy = runtime.config.language_policy("analysis").task_fingerprint("chapter_digest")
+    routing = runtime.config.llm.model_dump(mode="json")
+    legacy_policy = content_hash([policy, routing])
+
+    opening = store.load_chapter(0)
+    opening.meta.update(
+        source_digest="Saved opening.",
+        source_digest_complete=True,
+        source_digest_policy=legacy_policy,
+        source_digest_sha256=hashlib.sha256(b"Opening.").hexdigest(),
+        source_digest_version=2,
+    )
+    store.save_chapter(opening)
+    ending_hash = hashlib.sha256(b"Ending.").hexdigest()
+    legacy_key = content_hash([2, ending_hash, legacy_policy, routing])
+    store.write_artifact(f"preparation/digests/{legacy_key}.json", {"digest": "Saved ending."})
+
+    assert service.ensure_understanding(store) == "Whole-book synopsis."
+    assert runtime.synopsizer.digest_chapter.call_count == 2
+    runtime.synopsizer.digest_chapter.assert_has_calls(
+        [call("Opening."), call("Ending.")], any_order=True
+    )
+    runtime.synopsizer.book_synopsis.assert_called_once_with(
+        ["Chapter digest.", "Chapter digest."], "Restrained.", glossary=[]
+    )
+
+    runtime.synopsizer.reset_mock()
+    assert service.ensure_understanding(store) == "Whole-book synopsis."
+    runtime.synopsizer.digest_chapter.assert_not_called()
+    runtime.synopsizer.book_synopsis.assert_not_called()
+
+
 def test_short_chapter_does_not_need_an_extra_merge():
     agent = Synopsizer(FakeClient(), Config())
     agent._ask_text = Mock(return_value="Digest.")
@@ -644,53 +679,4 @@ def test_removing_only_matching_alias_invalidates_synopsis_cache(tmp_path):
     runtime.synopsizer.reset_mock()
     runtime.synopsizer.book_synopsis.return_value = "Revised synopsis."
     assert service.ensure_understanding(store) == "Revised synopsis."
-    runtime.synopsizer.book_synopsis.assert_called_once()
-
-
-def test_unrelated_route_change_reuses_synopsis_but_synopsis_thinking_change_invalidates(tmp_path):
-    ref = "deepseek/deepseek-flash"
-    service, store, runtime = _service(tmp_path)
-    runtime.config.llm = Config.from_dict(
-        {
-            "llm": {
-                "preset": "deepseek",
-                "routes": {
-                    "synopsis.book": {"model": ref, "thinking": "off"},
-                    "translation.body": {"model": ref, "thinking": "off"},
-                },
-            }
-        }
-    ).llm
-    assert service.ensure_understanding(store) == "Whole-book synopsis."
-
-    # Changing another operation's model or thinking effort reuses the synopsis.
-    runtime.config.llm = Config.from_dict(
-        {
-            "llm": {
-                "preset": "deepseek",
-                "routes": {
-                    "synopsis.book": {"model": ref, "thinking": "off"},
-                    "translation.body": {"model": ref, "thinking": "max"},
-                },
-            }
-        }
-    ).llm
-    runtime.synopsizer.reset_mock()
-    assert service.ensure_understanding(store) == "Whole-book synopsis."
-    runtime.synopsizer.book_synopsis.assert_not_called()
-
-    # Changing synopsis.book's own thinking effort invalidates the synopsis cache.
-    runtime.config.llm = Config.from_dict(
-        {
-            "llm": {
-                "preset": "deepseek",
-                "routes": {
-                    "synopsis.book": {"model": ref, "thinking": "max"},
-                    "translation.body": {"model": ref, "thinking": "max"},
-                },
-            }
-        }
-    ).llm
-    runtime.synopsizer.book_synopsis.return_value = "Deeper synopsis."
-    assert service.ensure_understanding(store) == "Deeper synopsis."
     runtime.synopsizer.book_synopsis.assert_called_once()

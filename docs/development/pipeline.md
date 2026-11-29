@@ -241,7 +241,8 @@ fails; never reinterpret a diagnostic as successful work.
 | Cached work | Inputs that matter |
 | --- | --- |
 | Parsed source | Source content and parsing configuration |
-| Chapter digest/style | Consumed source or summaries, task policy, and model configuration |
+| Chapter digest | Chapter source, digest policy and version, and the `synopsis.chapter` inference identity |
+| Style analysis | Consumed source and summaries, task policy, and model configuration |
 | Book synopsis | Chapter digests, synopsis policy, style guidance, languages, the `synopsis.book` inference identity, and its digest-matched glossary mapping snapshot |
 | Translation precision | Source and stable segment plan, context, glossary, translation policy and effective inference identity |
 | Annotation/style placement | Complete logical target digest and source item identities |

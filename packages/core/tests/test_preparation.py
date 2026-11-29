@@ -204,6 +204,43 @@ def test_synopsis_interrupt_resumes_without_repeating_prescan_or_style(tmp_path)
     assert cached_client.calls == []
 
 
+@pytest.mark.parametrize("operation", ["translation.body", "synopsis.book", "synopsis.chapter"])
+def test_resume_invalidates_only_affected_synopsis_operations(tmp_path, operation):
+    source, config, store = _preparation_inputs(tmp_path)
+    model = "deepseek/deepseek-flash"
+
+    def llm_with_thinking(thinking):
+        return Config.from_dict(
+            {
+                "llm": {
+                    "preset": "deepseek",
+                    "routes": {operation: {"model": model, "thinking": thinking}},
+                }
+            }
+        ).llm
+
+    config.llm = llm_with_thinking("off")
+    Orchestrator(
+        config, client=FakeClient(handler=routing_handler), storage=store
+    ).prepare_for_translation(str(source))
+
+    def resumed_handler(messages, tier, json_mode):
+        if "chapter digest writer" in messages[0]["content"]:
+            return "Revised chapter digest."
+        return routing_handler(messages, tier, json_mode)
+
+    config.llm = llm_with_thinking("max")
+    client = FakeClient(handler=resumed_handler)
+    Orchestrator(config, client=client, storage=store).prepare_for_translation(str(source))
+
+    expected = []
+    if operation == "synopsis.chapter":
+        expected += ["synopsis.chapter"] * len(store.load_manifest()["chapters"])
+    if operation in {"synopsis.book", "synopsis.chapter"}:
+        expected.append("synopsis.book")
+    assert [call["operation"] for call in client.calls] == expected
+
+
 def test_style_failure_after_prescan_keeps_initialization_uncommitted(tmp_path):
     source, config, store = _preparation_inputs(tmp_path)
 
