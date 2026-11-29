@@ -19,6 +19,25 @@ own thread pools. Agents do not depend on pipeline orchestration or concrete sta
 stores. Shared markup and style policy do not depend on LLMs or a particular writer.
 BabelDOC remains an external HTTP service, not an AGPL dependency of Core.
 
+[`wenyi_core.sdk`](../guide/python-sdk.md) is the home of the public Python entry
+points, not another storage backend. Standalone model tasks call agents; document
+adapters exchange source-bound passages or stage an edition without initializing
+a project. Only `sdk.books` binds the official book stages to an owned file
+adapter or caller-supplied `Storage`. It shares `BookStages` with `Orchestrator`,
+not its automatic Review publication policy. Revisioned prompt workflows
+have explicitly stamped, isolated local ledgers; see [checkpointed books](../guide/sdk/books.md).
+
+The public [reference recipe](../../examples/sdk/reference_workflow.py) composes
+domain-sized operations the same way as an external package: no private service
+access or CLI invocation. Implement shared parsing, model contracts, evidence
+checks and rendering once, below the SDK; leave stage order, editorial decisions
+and example-only prompts to callers. Migration of a durable official stage must
+also preserve checkpoints, source IDs, usage and locks; an in-memory example is
+not a replacement for those contracts. Run `test_sdk_examples.py` when changing
+the public boundary or reference recipes. SDK-specific code, tests, examples and
+topic pages live under `wenyi_core/sdk/`, `packages/core/tests/sdk/`, `examples/sdk/`
+and `guide/sdk/` respectively. Native domain modules must never import `wenyi_core.sdk`.
+
 ## Responsibility map
 
 Core paths below are relative to `packages/core/wenyi_core/`; app and package paths

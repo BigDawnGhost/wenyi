@@ -62,6 +62,11 @@ class ReviewService:
             "language_policy": self._runtime.config.language_policy("review").fingerprint,
             "review_glossary_policy": "full",
             "review_glossary_reading_source": "ja",
+            **(
+                {"use_glossary_notes": True}
+                if self._runtime.config.pipeline.use_glossary_notes
+                else {}
+            ),
             "review_output_retries": self._runtime.config.pipeline.review_output_retries,
             "review_agent_loop": self._runtime.config.pipeline.review_agent_loop,
             "inference": inference_snapshot(
@@ -123,7 +128,12 @@ class ReviewService:
         return usage if isinstance(usage, dict) else {}
 
     def _open_session(
-        self, store: Storage, all_terms: list[GlossaryTerm], progress: ProgressFn | None
+        self,
+        store: Storage,
+        all_terms: list[GlossaryTerm],
+        progress: ProgressFn | None,
+        *,
+        expected_review_id: str | None = None,
     ) -> ReviewInputs | ReviewOutcome:
         """Validate formal state and restore or initialize the appropriate Review directory."""
         manifest = store.load_manifest()
@@ -185,6 +195,10 @@ class ReviewService:
         if (
             latest_completed is not None
             and latest_completed.get("status") == "completed"
+            and (
+                expected_review_id is None
+                or latest_completed.get("review_id") == expected_review_id
+            )
             and latest_completed.get("reviewed_content_digest") == reviewed_content_digest
             and self._review_skip_eligible(store, latest_completed, all_terms, config_snapshot)
         ):
@@ -195,6 +209,10 @@ class ReviewService:
                 ),
                 result=latest_completed,
                 usage=self._review_usage_from_dir(store, latest_completed.get("review_id", "")),
+            )
+        if expected_review_id is not None:
+            raise ValueError(
+                "The approved review is not current; inspect the book again before publishing"
             )
 
         # Resume incomplete review only when content, review configuration and glossary fingerprints match.
@@ -234,6 +252,20 @@ class ReviewService:
         )
 
         return ReviewInputs(loaded, analysis, debug, annotation_context_registry)
+
+    def reviewed_for_publication(
+        self, store: Storage, all_terms: list[GlossaryTerm], review_id: str
+    ) -> ReviewOutcome:
+        """Load only the specified, still-applicable completed review; never start a new one.
+
+        Hold the book run lock from this applicability check through publication.
+        """
+        if not isinstance(review_id, str) or not review_id.strip():
+            raise ValueError("A completed review ID is required for publication")
+        opened = self._open_session(store, all_terms, None, expected_review_id=review_id)
+        if not isinstance(opened, ReviewOutcome):
+            raise RuntimeError("Expected a saved review outcome")
+        return opened
 
     def run_session(
         self,

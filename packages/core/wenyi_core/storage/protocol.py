@@ -24,6 +24,13 @@ STATUS_DONE = "done"
 
 
 @runtime_checkable
+class WorkflowOwnedStore(Protocol):
+    """An adapter that can distinguish a host-owned ledger from an ordinary book."""
+
+    def require_default_workflow(self) -> None: ...
+
+
+@runtime_checkable
 class ArtifactStorage(Protocol):
     def read_artifact(self, key: str) -> Any | None: ...
     def write_artifact(self, key: str, value: Any) -> None: ...

@@ -124,7 +124,7 @@ def test_about_page_is_written_in_the_only_epub_archive(tmp_path, monkeypatch, f
     plan = resolve_policy(
         PolicyContext("en", "zh", phase="export", format="epub", bilingual=True, about_page=enabled)
     )
-    # This tag normally selects the English template. An explicit locale must still win.
+    # A custom package tag also labels the about page, but doesn't select its template.
     plan = replace(plan, export=replace(plan.export, language_tag="ja", about_locale="zh"))
     assemble(
         store,
@@ -163,7 +163,7 @@ def test_about_page_is_written_in_the_only_epub_archive(tmp_path, monkeypatch, f
         assert len(names) == len(set(names))
         assert archive.testzip() is None
         package = ET.fromstring(archive.read("EPUB/content.opf"))
-        assert package.findtext("opf:metadata/dc:language", namespaces=NS) == "zh-Hans"
+        assert package.findtext("opf:metadata/dc:language", namespaces=NS) == "ja"
         expected_spine = ["nav", "chapter-0"]
         filename = "trans-novel-about.xhtml"
         item_id = "trans-novel-about"

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import asdict, replace
+from dataclasses import asdict, dataclass, replace
 from string import Template
 from typing import Any
 
@@ -12,6 +12,7 @@ from ..genres import compose, require_genre
 from ..languages import honorific_rule, profile, require_language
 from ..resources import read_json, read_text
 from .models import (
+    CONFIGURED_GUIDANCE_TASKS,
     ExportOptions,
     OperationBinding,
     OperationSpec,
@@ -23,6 +24,7 @@ from .models import (
     used_rule_keys,
 )
 from .registry import OPERATIONS, validate_bindings, validate_options
+from .tasks import TASKS
 
 # Every consumed template is frozen with the invocation; unused languages are never hashed.
 TASK_GROUPS = {
@@ -81,25 +83,49 @@ def sort_operations(
     return tuple(result)
 
 
-def _rules(context: PolicyContext) -> dict[str, str]:
+@dataclass(frozen=True)
+class _Guidance:
+    source: str
+    target: str
+    pair: str
+    output_language: str
+    evidence: str
+
+    def target_fragments(self) -> tuple[str, ...]:
+        return self.target, self.output_language
+
+    def direction_fragments(self) -> tuple[str, ...]:
+        return self.source, *self.target_fragments(), self.evidence, self.pair
+
+
+def _prompt_guidance(
+    context: PolicyContext,
+    source: Mapping[str, Any],
+    target: Mapping[str, Any],
+    pair_guidance: str | None = None,
+) -> _Guidance:
     common = {
         key: compose(value, genre=context.genre)
         for key, value in read_json("shared/guidance.json").items()
     }
-    target = profile(context.target, genre=context.genre)
-    source = profile(context.source, genre=context.genre) if context.source != "auto" else {}
-    source_guidance = source.get("source_guidance", common["source"])
-    target_guidance = "\n".join(
-        (target["target_guidance"], read_text("shared/target_language.txt").strip())
+    return _Guidance(
+        source=source.get("source_guidance", common["source"]),
+        target=target["target_guidance"],
+        pair=honorific_rule(context.source, context.target)
+        if pair_guidance is None
+        else pair_guidance,
+        output_language=read_text("shared/target_language.txt").strip(),
+        evidence=common["evidence"],
     )
-    default_guidance = "\n".join(
-        (
-            source_guidance,
-            target_guidance,
-            common["evidence"],
-            honorific_rule(context.source, context.target),
-        )
-    )
+
+
+def _rules(
+    context: PolicyContext,
+    source: Mapping[str, Any],
+    target: Mapping[str, Any],
+    guidance: _Guidance,
+) -> dict[str, str]:
+    default_guidance = "\n".join(guidance.direction_fragments())
     return {
         "src_label": source.get("label", "the source language"),
         "source_language": source.get("label", "the source language"),
@@ -107,8 +133,8 @@ def _rules(context: PolicyContext) -> dict[str, str]:
         "target_language": target["english_name"],
         "lang_guidance": default_guidance,
         "configured_lang_guidance": default_guidance,
-        "target_guidance": target_guidance,
-        "term_guidance": source.get("term_guidance", "") + common["evidence"],
+        "target_guidance": "\n".join(guidance.target_fragments()),
+        "term_guidance": source.get("term_guidance", "") + guidance.evidence,
         "reading_field": source.get("reading_field", ""),
         "punct_rule": target["punctuation_rule"],
         "title_rule": target["title_rule"],
@@ -130,8 +156,6 @@ def _templates(context: PolicyContext) -> tuple[tuple[str, str], ...]:
         return ()
     groups = context.task_groups or TASK_GROUPS[context.phase]
     # Explicit filenames keep registry selection independent of filesystem enumeration.
-    from .tasks import TASKS
-
     return tuple(
         (
             task,
@@ -147,6 +171,14 @@ def resolve_policy(
     overrides: dict[str, OperationBinding] | None = None,
 ) -> PolicyPlan:
     """Validate source definitions and resolve choices without model calls or persistent I/O."""
+    context = _validate_context(context)
+    source, target = _language_profiles(context)
+    return _compile_policy(
+        context, source, target, pair=f"{context.source}__{context.target}", overrides=overrides
+    )
+
+
+def _validate_context(context: PolicyContext) -> PolicyContext:
     context = replace(
         context,
         source=require_language(context.source, allow_auto=True),
@@ -160,8 +192,6 @@ def resolve_policy(
         raise ValueError("Unsupported language policy phase or workflow")
     if context.order not in {"target_first", "source_first"}:
         raise ValueError("Unsupported bilingual output order")
-    overrides = overrides or {}
-    validate_bindings(overrides)
     if context.phase == "export" and context.format not in (
         "epub",
         "docx",
@@ -173,16 +203,36 @@ def resolve_policy(
         raise ValueError(f"Unsupported language policy export format: {context.format}")
     if context.backend not in {"native", "babeldoc"}:
         raise ValueError(f"Unsupported language policy backend: {context.backend}")
+    return context
+
+
+def _language_profiles(context: PolicyContext) -> tuple[dict[str, Any], dict[str, Any]]:
+    source = profile(context.source, genre=context.genre) if context.source != "auto" else {}
+    return source, profile(context.target, genre=context.genre)
+
+
+def _compile_policy(
+    context: PolicyContext,
+    source: Mapping[str, Any],
+    target: Mapping[str, Any],
+    *,
+    pair: str | None,
+    guidance: _Guidance | None = None,
+    overrides: dict[str, OperationBinding] | None = None,
+) -> PolicyPlan:
+    """Compile a validated direction from explicit profile data and an optional registered pair."""
+    overrides = overrides or {}
+    validate_bindings(overrides)
     bindings: dict[str, tuple[OperationBinding, tuple[str, ...]]] = {
         "prompt.language_rules": (OperationBinding(), ("common",)),
         "export.language_metadata": (OperationBinding(), ("common",)),
     }
     metadata: dict[str, str] = {"language_tag": context.target, "about_locale": "en"}
     conflicts: set[str] = set()
-    for role, code in (("source", context.source), ("target", context.target)):
-        if code == "auto":
-            continue
-        language = profile(code, genre=context.genre)
+    for role, code, language in (
+        ("source", context.source, source),
+        ("target", context.target, target),
+    ):
         policy = language.get("policy", {})
         role_bindings = {
             key: OperationBinding.model_validate(value)
@@ -203,7 +253,6 @@ def resolve_policy(
             bindings[key] = (binding, origins)
         if role == "target":
             metadata.update(policy.get("export", {}))
-    pair = f"{context.source}__{context.target}"
     pair_registry = read_json("pairs/registry.json")
     pair_policy = PairPolicy.model_validate(
         read_json(f"pairs/{pair_registry[pair]}").get("policy", {}) if pair in pair_registry else {}
@@ -295,19 +344,34 @@ def resolve_policy(
         font,
     )
     templates = _templates(context)
-    rules = {} if context.phase == "export" else _rules(context)
+    rules = (
+        {}
+        if context.phase == "export"
+        else _rules(context, source, target, guidance or _prompt_guidance(context, source, target))
+    )
     used = used_rule_keys(templates)
     effective_rules = {key: value for key, value in rules.items() if key in used}
-    if any(
-        task
-        in {
-            "translator_system",
-            "review_fixer_system",
-            "precision_generation_system",
-        }
-        for task, _ in templates
-    ):
+    if any(task in CONFIGURED_GUIDANCE_TASKS for task, _ in templates):
         effective_rules["configured_lang_guidance"] = rules["configured_lang_guidance"]
+    resources = _resources(context, templates, export)
+    selections = tuple(selections)
+    identity = _policy_identity(context, selections, effective_rules, resources, export)
+    semantic_identity = {key: value for key, value in identity.items() if key != "source_identity"}
+    return PolicyPlan(
+        context,
+        selections,
+        tuple(sorted(rules.items())),
+        templates,
+        resources,
+        export,
+        content_hash(identity),
+        content_hash(semantic_identity),
+    )
+
+
+def _resources(
+    context: PolicyContext, templates: tuple[tuple[str, str], ...], export: ExportOptions
+) -> tuple[tuple[str, str], ...]:
     resources = tuple((f"tasks/{task}.txt", content_hash(text)) for task, text in templates)
     if context.phase == "export" and context.format == "epub" and context.about_page:
         resources += (
@@ -316,6 +380,16 @@ def resolve_policy(
                 content_hash(read_text(f"export/about.{export.about_locale}.xhtml")),
             ),
         )
+    return resources
+
+
+def _policy_identity(
+    context: PolicyContext,
+    selections: tuple[ResolvedOperation, ...],
+    effective_rules: Mapping[str, str],
+    resources: tuple[tuple[str, str], ...],
+    export: ExportOptions,
+) -> dict[str, Any]:
     identity: dict[str, Any] = {
         "schema_version": 1,
         "source": context.source,
@@ -344,14 +418,4 @@ def resolve_policy(
             "preserve_source_style": context.preserve_source_style,
             "about_page": context.about_page,
         }
-    semantic_identity = {key: value for key, value in identity.items() if key != "source_identity"}
-    return PolicyPlan(
-        context,
-        tuple(selections),
-        tuple(sorted(rules.items())),
-        templates,
-        resources,
-        export,
-        content_hash(identity),
-        content_hash(semantic_identity),
-    )
+    return identity

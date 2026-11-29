@@ -12,6 +12,7 @@ from ...agents.review_loop import ReviewAgentLoop
 from ...config import Config
 from ...glossary.store import GlossaryStore, GlossaryTerm
 from ...llm.base import LLMClient
+from ...llm.prompt_stages import RequestPreparationError
 from ...llm.retrying import is_resumable_provider_interrupt
 from ...review.evidence import BookEvidenceIndex
 from ...review.models import ReviewOutcome, review_candidate_id, text_hash
@@ -252,6 +253,8 @@ class AutofixVerification:
                 trace=record,
                 **({"object_contexts": object_contexts} if any(object_contexts) else {}),
             )
+        except RequestPreparationError:
+            raise
         except Exception as error:  # noqa: BLE001 - Preserve unchanged issues when final verification fails.
             if is_resumable_provider_interrupt(error):
                 raise

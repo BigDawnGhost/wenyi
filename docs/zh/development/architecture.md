@@ -17,6 +17,19 @@ Core 不导入 CLI 或 HTTP 框架。Orchestrator 装配服务、路由步骤并
 共享标记和样式策略不依赖 LLM 或特定 Writer。
 BabelDOC 保持外部 HTTP 服务，不成为 Core 的 AGPL 依赖。
 
+[`wenyi_core.sdk`](../guide/python-sdk.md) 是公开 Python 入口的归属层，不是新的存储后端。
+独立模型任务直接调用 Agent；文档适配器交换绑定源身份的段落或暂存导出文件，无须初始化项目。
+只有 `sdk.books` 将官方整书步骤绑定到本地文件适配器或调用者注入的 `Storage`。
+它与 `Orchestrator` 共用 `BookStages`，不继承自动发布 Review 修订的策略。
+带修订号的自定义提示词使用有身份标记的独立本地账本，见[可续跑的整书流程](../guide/sdk/books.md)。
+
+[自举样例](../../../examples/sdk/reference_workflow.py)必须和第三方一样使用公开的领域步骤，
+不能访问私有服务或调用 CLI。解析、模型输出校验、证据检查和写入器在底层共享一份实现；
+步骤顺序、编辑决定和样例专用提示词留给调用者。迁移官方持久化步骤还必须保持检查点、
+原文身份、用量和锁语义，不能用内存样例替代。更改公开接口或样例时运行 `test_sdk_examples.py`。
+SDK 专用实现、测试、示例和专题页分别集中在 `wenyi_core/sdk/`、`packages/core/tests/sdk/`、
+`examples/sdk/` 和 `guide/sdk/`。原生领域模块不得导入 `wenyi_core.sdk`。
+
 ## 职责地图
 
 Core 路径相对于 `packages/core/wenyi_core/`；应用与包路径相对于仓库根目录。

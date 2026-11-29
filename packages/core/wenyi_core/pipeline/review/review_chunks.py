@@ -246,6 +246,8 @@ class ReviewChunkService:
                         tgts,
                         terms,
                         trace=trace if debug is not None else None,
+                        recheck=review_round is not None and review_round > 1,
+                        retry=attempt - 1,
                         **({"object_contexts": object_contexts} if any(object_contexts) else {}),
                     )
                 except Exception as error:

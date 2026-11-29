@@ -6,6 +6,7 @@ affect quality, time, cost, and recovery. For commands, use the [CLI guide](cli.
 for settings, use the [configuration reference](../reference/configuration.md).
 Input preservation and export limitations belong to the
 [format reference](../reference/formats.md).
+To call individual text steps from Python, see the [Python SDK](python-sdk.md).
 
 <a id="overview"></a>
 

@@ -6,7 +6,6 @@ import re
 from functools import lru_cache
 from string import Template
 
-from . import languages
 from .genres import DEFAULT_GENRE, Genre, compose
 from .policy.models import PolicyContext, PolicyPlan
 from .policy.resolver import resolve_policy
@@ -26,19 +25,11 @@ def render(
     name: str, *, src: str = "en", tgt: str = "en", plan: PolicyPlan | None = None, **kwargs
 ) -> str:
     """Render a task prompt; only an explicit locale selects ja/zh-specific guidance."""
-    src = languages.require_language(src, allow_auto=True)
     if plan is None:
         plan = resolve_policy(PolicyContext(src, tgt))
-    if plan.context.source != src or plan.context.target != languages.require_language(tgt):
+    elif not plan.matches_direction(src, tgt):
         raise ValueError("Prompt language policy does not match the requested direction")
-    values = dict(plan.prompt_values)
-    if name in {
-        "translator_system",
-        "review_fixer_system",
-        "precision_generation_system",
-    }:
-        values["lang_guidance"] = values.pop("configured_lang_guidance")
-    for key, value in values.items():
+    for key, value in plan.rules_for(name).items():
         kwargs.setdefault(key, value)
     kwargs.setdefault("source_context", "")
     frozen_templates = dict(plan.templates)

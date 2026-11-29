@@ -84,6 +84,10 @@ wenyi translate book.epub
 
 For Windows commands, other providers, upgrades, and resume/export options, see the [CLI guide](docs/guide/cli.md).
 
+### Python SDK
+
+To use Wenyi's text steps in your own scripts without the CLI, see the [Python SDK guide](docs/guide/python-sdk.md).
+
 ### Web
 
 For a self-hosted browser workspace, see [Web deployment](docs/guide/web.md).

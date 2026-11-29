@@ -46,13 +46,10 @@ class ReviewAutofixService:
         result = debug.load_json("autofix/index.json")
         return result if isinstance(result, dict) else None
 
-    def resume_pending(
-        self,
-        store: Storage,
-        *,
-        progress: ProgressFn | None = None,
-    ) -> ReviewOutcome | None:
-        """Finish interrupted indexed publication before repeating review or agent calls."""
+    def _pending_publication(
+        self, store: Storage
+    ) -> tuple[ReviewRunStore, dict[str, Any], dict[str, Any]] | None:
+        """Inspect the same index for admission and recovery, without writing anything."""
         for name in ReviewRunStore.list_review_ids(store):
             if not name.startswith("review-"):
                 continue
@@ -68,17 +65,34 @@ class ReviewAutofixService:
                 return None
             status = index.get("status")
             result_autofix = result.get("autofix")
-            if status == "applying":
-                debug = ReviewRunStore.open_existing(run_dir, storage=store)
-                debug.log_event("review_autofix_resumed", review_id=name)
-                return self._apply_index(store, debug, index, result, progress=progress)
-            if status in {"completed", "partial"} and not isinstance(result_autofix, dict):
-                debug = ReviewRunStore.open_existing(run_dir, storage=store)
-                return self._publisher.finish(store, debug, index, result)
+            if status == "applying" or (
+                status in {"completed", "partial"} and not isinstance(result_autofix, dict)
+            ):
+                return debug, index, result
             # Newest directories come first; once the newest is complete, never publish earlier indices.
             if status in {"completed", "partial"}:
                 return None
         return None
+
+    def has_pending_publication(self, store: Storage) -> bool:
+        """Whether an already-authorized publication needs recovery; does not apply it."""
+        return self._pending_publication(store) is not None
+
+    def resume_pending(
+        self,
+        store: Storage,
+        *,
+        progress: ProgressFn | None = None,
+    ) -> ReviewOutcome | None:
+        """Finish interrupted indexed publication before repeating review or agent calls."""
+        pending = self._pending_publication(store)
+        if pending is None:
+            return None
+        debug, index, result = pending
+        if index.get("status") == "applying":
+            debug.log_event("review_autofix_resumed", review_id=debug.review_id)
+            return self._apply_index(store, debug, index, result, progress=progress)
+        return self._publisher.finish(store, debug, index, result)
 
     def run(
         self,

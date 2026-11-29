@@ -22,9 +22,7 @@ from wenyi_core.assemble.html_resources import (
 )
 from wenyi_core.assemble.writer_common import (
     _ch_title,
-    _epub_lang,
     _heading_level,
-    _manifest_target_lang,
     _merged_paragraphs,
     _resolve_export_title,
     _sanitize_filename,
@@ -33,7 +31,7 @@ from wenyi_core.atomicio import publish_target
 from wenyi_core.ingest.fb2_reader import read_fb2_binaries, read_fb2_image_alts
 from wenyi_core.models.document import KIND_HEADING
 
-from .export_view import AssembleStore, ExportViewStore
+from .export_view import ExportViewStore
 
 
 def _assemble_epub(
@@ -56,13 +54,17 @@ def _assemble_epub(
         # Opening the target for writing would truncate the archive still being read.
         raise ValueError("--out must not point at the source file; choose a different output path")
     m = store.load_manifest()
-    target_lang_code = _manifest_target_lang(m)
+    plan = store.language_policy
     raw_source_lang = m.get("source_lang", "")
-    source_lang = raw_source_lang if isinstance(raw_source_lang, str) else ""
+    source_lang = plan.export_source_tag or (
+        raw_source_lang if isinstance(raw_source_lang, str) else ""
+    )
     raw_meta = m.get("meta")
     meta = raw_meta if isinstance(raw_meta, dict) else {}
     source_title = m.get("title", "") if isinstance(m.get("title"), str) else ""
-    export_title, original_title = _resolve_export_title(m, target_lang_code, bilingual=bilingual)
+    export_title, original_title = _resolve_export_title(
+        m, plan.context.target, bilingual=bilingual
+    )
     description = meta.get("epub_description_translated")
     raw_subjects = meta.get("epub_subjects_translated")
     subjects = (
@@ -85,7 +87,7 @@ def _assemble_epub(
         bilingual=bilingual,
         order=order,
         preserve_source_style=preserve_source_style,
-        target_lang=_epub_lang(target_lang_code),
+        target_lang=plan.export.language_tag,
         export_title=export_title,
         original_title=original_title or None,
         description=description if isinstance(description, str) else None,
@@ -106,7 +108,7 @@ def _fb2_image_div(href: str, alt: str) -> str:
 
 
 def _build_epub_from_chapters(
-    store: AssembleStore,
+    store: ExportViewStore,
     source_path: str,
     out_path: str,
     *,
@@ -118,9 +120,9 @@ def _build_epub_from_chapters(
 ) -> str:
     """Build a standard EPUB3 from chapters when no original EPUB template exists."""
     m = store.load_manifest()
-    target_lang_code = _manifest_target_lang(m)
-    title, _ = _resolve_export_title(m, target_lang_code, bilingual=bilingual)
-    lang = _epub_lang(target_lang_code)
+    plan = store.language_policy
+    title, _ = _resolve_export_title(m, plan.context.target, bilingual=bilingual)
+    lang = plan.export.language_tag
 
     chapters: list[EpubChapter] = []
     resources: list[EpubResource] = []
@@ -255,7 +257,7 @@ def _rendered_toc_level(rendered: str) -> int | None:
 
 
 def _build_epub_from_html_templates(
-    store: AssembleStore,
+    store: ExportViewStore,
     source_path: str,
     out_path: str,
     *,
@@ -267,9 +269,9 @@ def _build_epub_from_html_templates(
 ) -> str:
     """Build EPUB from rendered HTML templates and package their media resources."""
     manifest = store.load_manifest()
-    target_lang_code = _manifest_target_lang(manifest)
-    title, _ = _resolve_export_title(manifest, target_lang_code, bilingual=bilingual)
-    lang = _epub_lang(target_lang_code)
+    plan = store.language_policy
+    title, _ = _resolve_export_title(manifest, plan.context.target, bilingual=bilingual)
+    lang = plan.export.language_tag
     raw_meta = manifest.get("meta")
     meta = raw_meta if isinstance(raw_meta, dict) else {}
     head_html = meta.get("head_html", "")

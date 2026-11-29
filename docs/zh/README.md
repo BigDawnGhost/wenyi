@@ -84,6 +84,10 @@ wenyi translate book.epub
 
 Windows 命令、其他提供商、升级及续跑／导出选项见 [CLI 使用指南](guide/cli.md)。
 
+### Python SDK
+
+要在自己的脚本中使用文本步骤而不依赖 CLI，见 [Python SDK 指南](guide/python-sdk.md)。
+
 ### Web
 
 需要自部署浏览器工作台时，参见 [Web 部署](guide/web.md)。

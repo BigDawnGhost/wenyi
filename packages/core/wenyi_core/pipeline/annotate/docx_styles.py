@@ -10,6 +10,7 @@ from ...document_styles.docx import (
     needs_alignment,
     proportional_range_placements,
 )
+from ...llm.prompt_stages import RequestPreparationError
 from ...models.document import Chapter, Segment
 from ...storage.protocol import Storage
 from .annotations import AnnotationService
@@ -115,6 +116,8 @@ class DocxStyleService:
             # Keep successful model positions with source styles and proportionally map only failed spans.
             merged, any_fallback = merge_align_results(source, target, items, raw_placements)
             used_fallback = any_fallback
+        except RequestPreparationError:
+            raise
         except Exception as error:  # noqa: BLE001 - Styling failures must not block translation.
             merged = proportional_range_placements(source, target, items)
             used_fallback = True

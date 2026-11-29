@@ -37,6 +37,17 @@ function navigation(locale: 'en' | 'zh') {
             { text: zh ? '翻译流程' : 'Translation pipeline', link: `${guide}pipeline` },
           ],
         },
+        {
+          text: 'Python SDK',
+          items: [
+            { text: zh ? 'Python SDK 入门' : 'Python SDK overview', link: `${guide}python-sdk` },
+            { text: zh ? '逐批流程与术语控制' : 'Streaming batches & glossary', link: `${guide}sdk/stream` },
+            { text: zh ? '文档、回填与导出' : 'Documents & editions', link: `${guide}sdk/documents` },
+            { text: zh ? '模型任务、语言包与提示词' : 'Model tasks, languages & prompts', link: `${guide}sdk/models` },
+            { text: zh ? '证据审校与采纳' : 'Evidence review & adoption', link: `${guide}sdk/review` },
+            { text: zh ? '可续跑的整书流程' : 'Checkpointed books', link: `${guide}sdk/books` },
+          ],
+        },
       ],
       [development]: [
         {

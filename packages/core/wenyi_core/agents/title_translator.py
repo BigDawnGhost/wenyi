@@ -31,10 +31,12 @@ class TitleTranslator(Agent):
             n=len(titles),
             numbered_titles=prompts.numbered(titles),
         )
-        data = self.client.complete_json(
+        messages = self.client.prepare_messages(
             [{"role": "system", "content": system}, {"role": "user", "content": user}],
             operation="translation.title",
+            json_mode=True,
         )
+        data = self.client.complete_json(messages, operation="translation.title")
         out = data.get("titles") if isinstance(data, dict) else data
         if not isinstance(out, list) or len(out) != len(titles):
             raise TitleOutputError(len(titles), len(out) if isinstance(out, list) else None)

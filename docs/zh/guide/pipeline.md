@@ -3,7 +3,7 @@
 文译先理解全书，再按章翻译并保存已完成工作，最后审校和导出。本页说明影响质量、
 时间、费用及恢复的流程选择。命令见 [CLI 指南](cli.md)，选项见
 [配置参考](../reference/configuration.md)，输入保留能力和导出限制见
-[格式参考](../reference/formats.md)。
+[格式参考](../reference/formats.md)。如需在 Python 中单独调用文本步骤，见 [Python SDK](python-sdk.md)。
 
 <a id="overview"></a>
 

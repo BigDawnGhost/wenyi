@@ -20,7 +20,7 @@ from ..glossary.store import (
     GlossaryTerm,
     source_matches_text,
 )
-from ..i18n.policy.models import content_hash
+from ..i18n.policy.models import PolicyPlan, content_hash
 from ..llm.base import LLMClient
 from ..llm.json_parser import JsonParseError, parse_json_result
 from ..models.glossary import SOURCE_ONLY_TYPES
@@ -57,8 +57,10 @@ class TranslatedSegmentEvidence:
 
 
 class GlossaryExtractor(Agent):
-    def __init__(self, client: LLMClient, config: Config):
-        super().__init__(client, config)
+    def __init__(
+        self, client: LLMClient, config: Config, *, language_policy: PolicyPlan | None = None
+    ):
+        super().__init__(client, config, language_policy=language_policy)
         self._recurrence_corpus: str | None = None
         self._recurrence_matcher: GlossaryOccurrenceMatcher | None = None
         self._recurrence_cache: dict[tuple[str, str, tuple[str, ...]], bool] = {}
@@ -191,6 +193,8 @@ class GlossaryExtractor(Agent):
         historical_targets = {
             candidate["source"]: candidate["first_occurrence"]["target"] for candidate in candidates
         }
+        operation = "glossary.align_history"
+        defaults = [{"role": "system", "content": system}, {"role": "user", "content": user}]
         key = None
         if store is not None:
             identity = {
@@ -200,6 +204,11 @@ class GlossaryExtractor(Agent):
                 "routing": self.config.llm.model_dump(mode="json"),
                 "prompts": [system, user],
             }
+            if operation in self.client.prompt_operations:
+                revision = self.client.prompt_cache_key(operation)
+                if revision is None:
+                    raise ValueError("Cached glossary alignment requires a prompt revision")
+                identity["prompt_revision"] = revision
             key = f"glossary/history/requests/{content_hash(identity)}.json"
             saved = store.read_artifact(key)
             if saved is not None:
@@ -219,11 +228,8 @@ class GlossaryExtractor(Agent):
                 ):
                     raise ValueError("Invalid glossary history alignment cache")
                 return dict(cached_mappings)
-        text = self.client.complete(
-            [{"role": "system", "content": system}, {"role": "user", "content": user}],
-            operation="glossary.align_history",
-            json_mode=True,
-        )
+        messages = self.client.prepare_messages(defaults, operation=operation, json_mode=True)
+        text = self.client.complete(messages, operation="glossary.align_history", json_mode=True)
         try:
             parsed = parse_json_result(text)
         except JsonParseError:

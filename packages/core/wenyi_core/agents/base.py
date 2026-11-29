@@ -10,10 +10,11 @@ from typing import Any, ClassVar
 
 from ..config import Config
 from ..errors import WenyiError
-from ..i18n.policy.models import Phase
+from ..i18n.policy.models import Phase, PolicyPlan
 from ..i18n.prompts import render
 from ..llm.base import LLMClient
 from ..llm.json_parser import JsonParseError, parse_json_loose
+from ..llm.prompt_stages import RequestVariant
 from ..llm.retrying import EmptyResponseError, ProviderRequestError, TruncatedResponseError
 
 _RAISE = object()  # Sentinel: propagate exceptions when the caller supplies no default.
@@ -75,7 +76,9 @@ def _validated_collection(
 class Agent:
     policy_phase: ClassVar[Phase] = "translation"
 
-    def __init__(self, client: LLMClient, config: Config):
+    def __init__(
+        self, client: LLMClient, config: Config, *, language_policy: PolicyPlan | None = None
+    ):
         """Store the shared client and config and cache the current source and target
         languages.
         """
@@ -83,7 +86,15 @@ class Agent:
         self.config = config
         self.src = config.source_lang
         self.tgt = config.target_lang
-        self.language_policy = config.language_policy(self.policy_phase)
+        if language_policy is not None:
+            context = language_policy.context
+            if (language_policy.source_profile, language_policy.target_profile, context.phase) != (
+                self.src,
+                self.tgt,
+                self.policy_phase,
+            ):
+                raise ValueError("Language policy does not match the agent's direction and phase")
+        self.language_policy = language_policy or config.language_policy(self.policy_phase)
 
     def render(self, name: str, **kwargs: Any) -> str:
         """Use this agent's immutable resource view, including inside worker threads."""
@@ -117,6 +128,7 @@ class Agent:
         default: Any = _RAISE,
         max_tokens: int | None = None,
         item_type: type | None = None,
+        variant: RequestVariant | None = None,
     ) -> Any:
         """Send a system/user pair using the shared JSON request helper."""
         return self._ask_json_messages(
@@ -129,6 +141,7 @@ class Agent:
             default=default,
             max_tokens=max_tokens,
             item_type=item_type,
+            variant=variant,
         )
 
     def _ask_json_messages(
@@ -140,6 +153,7 @@ class Agent:
         default: Any = _RAISE,
         max_tokens: int | None = None,
         item_type: type | None = None,
+        variant: RequestVariant | None = None,
     ) -> Any:
         """Request JSON for a prepared conversation and return the parsed value.
 
@@ -149,6 +163,9 @@ class Agent:
         Recoverable request or parse errors return ``default`` only if supplied;
         all other errors propagate.
         """
+        messages = self.client.prepare_messages(
+            messages, operation=operation, json_mode=True, max_tokens=max_tokens, variant=variant
+        )
         try:
             data, _raw = self._complete_json_turn(
                 messages,
@@ -180,15 +197,19 @@ class Agent:
         operation: str,
         default: str = "",
         max_tokens: int | None = None,
+        variant: RequestVariant | None = None,
     ) -> str:
         """Complete plain text and strip whitespace; return default on recoverable failure."""
+        messages = self.client.prepare_messages(
+            [{"role": "system", "content": system}, {"role": "user", "content": user}],
+            operation=operation,
+            max_tokens=max_tokens,
+            variant=variant,
+        )
         try:
             return (
                 self.client.complete(
-                    [
-                        {"role": "system", "content": system},
-                        {"role": "user", "content": user},
-                    ],
+                    messages,
                     operation=operation,
                     max_tokens=max_tokens,
                 )

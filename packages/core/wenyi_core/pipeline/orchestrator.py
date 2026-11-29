@@ -12,7 +12,9 @@ agents/ingest/glossary/assemble/RunStore. Lower layers must never import this mo
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
 from typing import Any
 
 from ..config import Config
@@ -28,41 +30,35 @@ from .run.runtime import LLMClient, PipelineRuntime
 from .translate.translation import TranslationService
 
 
-class Orchestrator:
-    """Assemble runtime/services and control only step routing and lock scopes."""
+@dataclass(frozen=True)
+class ReviewSession:
+    """Services bound to initialized book state under the run lock."""
 
-    # Optional stages and the complete workflow.
-    ALL_STEPS = ("translate", "review", "assemble")
+    store: Storage
+    review: ReviewService
+    autofix: ReviewAutofixService
+
+
+class BookStages:
+    """Compose the common services without choosing a host's review/publication policy."""
 
     def __init__(
         self,
-        config: Config,
-        client: LLMClient | None = None,
-        storage: Storage | None = None,
+        runtime: PipelineRuntime,
         *,
-        allow_glossary_notes: bool = False,
         mineru_token_resolver: Callable[[], str | None] | None = None,
         workflow_run_id: str | None = None,
     ):
-        """Assemble shared runtime and domain services without domain I/O."""
-        self.config = config
-        self._runtime = PipelineRuntime(
-            config,
-            client=client,
-            storage=storage,
-            allow_glossary_notes=allow_glossary_notes,
-        )
-        self.client = self._runtime.client
-        self._preparation = PreparationService(
-            self._runtime, mineru_token_resolver=mineru_token_resolver
-        )
-        self._annotations = AnnotationService(self._runtime)
-        self._translation = TranslationService(self._runtime, self._annotations)
-        self._review = ReviewService(self._runtime, workflow_run_id=workflow_run_id)
-        self._review_autofix = ReviewAutofixService(self._runtime, self._annotations)
-        self._assembly = AssemblyService(self._runtime)
+        self._runtime = runtime
+        self.config = runtime.config
+        self.client = runtime.client
+        self._preparation = PreparationService(runtime, mineru_token_resolver=mineru_token_resolver)
+        self._annotations = AnnotationService(runtime)
+        self._translation = TranslationService(runtime, self._annotations)
+        self._review = ReviewService(runtime, workflow_run_id=workflow_run_id)
+        self._review_autofix = ReviewAutofixService(runtime, self._annotations)
+        self._assembly = AssemblyService(runtime)
 
-    # Public entry points.
     def prepare(self, input_path: str, *, progress: ProgressFn | None = None) -> Storage:
         """Parse input and locate state; initialize first runs under the book lock."""
         with self._runtime.track_workflow("prepare"):
@@ -143,48 +139,16 @@ class Orchestrator:
             # Prescan can stop before translation's own usage checkpoint is reached.
             self._runtime.usage.flush(store, scope="translate")
 
-    def run_review(
-        self,
-        input_path: str,
-        *,
-        progress: ProgressFn | None = None,
-    ) -> dict[str, Any]:
-        """Run complete review and publish autofix results when configured."""
+    @contextmanager
+    def _review_scope(
+        self, input_path: str, progress: ProgressFn | None
+    ) -> Iterator[ReviewSession]:
+        """Bind timing, language, and storage for a standalone review operation."""
         with self._runtime.track_workflow("review"):
             store = self._preparation.locate_existing(input_path, progress=progress)
             with store.lock():
                 self._preparation.activate(store)
-                terms = self._review.session_terms(store)
-                outcome = self._run_review_locked(
-                    store,
-                    terms,
-                    progress=progress,
-                )
-            return {
-                "store": store,
-                "review_issues": outcome.issues,
-                "review_changes": outcome.changes,
-                "review_result": outcome.result,
-                "review_dir": outcome.run_dir,
-            }
-
-    def _run_review_locked(
-        self,
-        store: Storage,
-        terms: Any,
-        *,
-        progress: ProgressFn | None,
-    ) -> Any:
-        """Run read-only review under the book lock, then enter the separate optional autofix
-        publisher.
-        """
-        resumed = self._review_autofix.resume_pending(store, progress=progress)
-        if resumed is not None:
-            return resumed
-        outcome = self._review.run_session(store, terms, progress=progress)
-        if not self.config.pipeline.review_autofix:
-            return outcome
-        return self._review_autofix.run(store, outcome, terms, progress=progress)
+                yield ReviewSession(store, self._review, self._review_autofix)
 
     def run_assemble(
         self,
@@ -224,6 +188,69 @@ class Orchestrator:
                 "review_result": None,
                 "review_dir": None,
             }
+
+
+class Orchestrator(BookStages):
+    """Assemble runtime/services and control only step routing and lock scopes."""
+
+    # Optional stages and the complete workflow.
+    ALL_STEPS = ("translate", "review", "assemble")
+
+    def __init__(
+        self,
+        config: Config,
+        client: LLMClient | None = None,
+        storage: Storage | None = None,
+        *,
+        allow_glossary_notes: bool = False,
+        mineru_token_resolver: Callable[[], str | None] | None = None,
+        workflow_run_id: str | None = None,
+    ):
+        """Assemble shared runtime and domain services without domain I/O."""
+        super().__init__(
+            PipelineRuntime(
+                config, client=client, storage=storage, allow_glossary_notes=allow_glossary_notes
+            ),
+            mineru_token_resolver=mineru_token_resolver,
+            workflow_run_id=workflow_run_id,
+        )
+
+    def run_review(
+        self,
+        input_path: str,
+        *,
+        progress: ProgressFn | None = None,
+    ) -> dict[str, Any]:
+        """Run complete review and publish autofix results when configured."""
+        with self._review_scope(input_path, progress) as session:
+            store = session.store
+            terms = session.review.session_terms(store)
+            outcome = self._run_review_locked(store, terms, progress=progress)
+            return {
+                "store": store,
+                "review_issues": outcome.issues,
+                "review_changes": outcome.changes,
+                "review_result": outcome.result,
+                "review_dir": outcome.run_dir,
+            }
+
+    def _run_review_locked(
+        self,
+        store: Storage,
+        terms: Any,
+        *,
+        progress: ProgressFn | None,
+    ) -> Any:
+        """Run read-only review under the book lock, then enter the separate optional autofix
+        publisher.
+        """
+        resumed = self._review_autofix.resume_pending(store, progress=progress)
+        if resumed is not None:
+            return resumed
+        outcome = self._review.run_session(store, terms, progress=progress)
+        if not self.config.pipeline.review_autofix:
+            return outcome
+        return self._review_autofix.run(store, outcome, terms, progress=progress)
 
     def run_steps(
         self,

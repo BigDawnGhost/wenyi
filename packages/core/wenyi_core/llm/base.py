@@ -12,6 +12,7 @@ from contextvars import ContextVar
 from typing import Any
 
 from .json_parser import parse_json_loose
+from .prompt_stages import RequestTurnKind, RequestVariant
 from .usage import UsageTracker
 
 Messages = list[dict[str, str]]
@@ -22,20 +23,33 @@ _LOGGER = logging.getLogger(__name__)
 class LLMClient(ABC):
     """Interface implemented by every provider."""
 
-    def __init__(self) -> None:
-        """Initialize independent usage accounting and an optional event sink for the provider."""
-        self.usage = UsageTracker()
+    def __init__(self, *, usage: UsageTracker | None = None) -> None:
+        """Initialize accounting and event observation; a facade can share an existing ledger."""
+        self.usage = UsageTracker() if usage is None else usage
         self._event_sink: EventSink | None = None
         self._event_sink_lock = threading.Lock()
         self._event_listeners: dict[object, EventSink] = {}
         self._event_observer: ContextVar[EventSink | None] = ContextVar(
             "llm_event_observer", default=None
         )
+        self._event_relays: ContextVar[tuple[EventSink, ...]] = ContextVar(
+            "llm_event_relays", default=()
+        )
 
     def set_event_sink(self, sink: EventSink | None) -> None:
         """Bind the run event sink so the pipeline can append retry events to the book log."""
         with self._event_sink_lock:
             self._event_sink = sink
+
+    @contextmanager
+    def preserve_event_sink(self) -> Iterator[None]:
+        """Restore the caller's diagnostic sink after a dedicated book session exits."""
+        with self._event_sink_lock:
+            previous = self._event_sink
+        try:
+            yield
+        finally:
+            self.set_event_sink(previous)
 
     @contextmanager
     def capture_events(self, observer: EventSink) -> Iterator[None]:
@@ -58,6 +72,15 @@ class LLMClient(ABC):
             with self._event_sink_lock:
                 del self._event_listeners[identity]
 
+    @contextmanager
+    def _relay_events(self, observer: EventSink) -> Iterator[None]:
+        """Forward events for one call without rebinding sinks or replacing local captures."""
+        token = self._event_relays.set((*self._event_relays.get(), observer))
+        try:
+            yield
+        finally:
+            self._event_relays.reset(token)
+
     def _emit_event(self, event: str, **data: Any) -> None:
         """Emit provider events safely across threads; logging failures must not hide model
         exceptions.
@@ -70,16 +93,14 @@ class LLMClient(ABC):
                 except Exception:  # noqa: BLE001 - Logging must not change model-call semantics.
                     self._log_event_sink_error(event)
             listeners = tuple(self._event_listeners.values())
-        for listener in listeners:
-            try:
-                listener(event, **data)
-            except Exception:  # noqa: BLE001 - Observability must not change model results.
-                self._log_event_sink_error(event)
+        observers = (*listeners, *self._event_relays.get())
         observer = self._event_observer.get()
         if observer is not None:
+            observers = (*observers, observer)
+        for callback in observers:
             try:
-                observer(event, **data)
-            except Exception:  # noqa: BLE001 - Capture must not change model-call semantics.
+                callback(event, **data)
+            except Exception:  # noqa: BLE001 - Observability must not change model results.
                 self._log_event_sink_error(event)
 
     def _log_event_sink_error(self, event: str) -> None:
@@ -92,6 +113,34 @@ class LLMClient(ABC):
     def request_snapshot(self, operation: str) -> dict[str, Any] | None:
         """Return authoritative replay metadata when supported, never an inferred route."""
         return None
+
+    @property
+    def model_state_key(self) -> str | None:
+        """Opaque external model identity for persistent state, or None for routed models."""
+        return None
+
+    @property
+    def prompt_operations(self) -> frozenset[str]:
+        """Operations for which this client can change the default messages."""
+        return frozenset()
+
+    def prompt_cache_key(self, operation: str) -> str | None:
+        """Stable prompt profile identity, or None for built-ins and unversioned profiles."""
+        return None
+
+    def prepare_messages(
+        self,
+        messages: Messages,
+        *,
+        operation: str,
+        json_mode: bool = False,
+        max_tokens: int | None = None,
+        variant: RequestVariant | None = None,
+        turn: int = 0,
+        turn_kind: RequestTurnKind = "initial",
+    ) -> Messages:
+        """Prepare the exact messages that a producer will record, send and carry forward."""
+        return messages
 
     def validate_credentials(self, operations: Iterable[str] | None = None) -> None:
         """Validate provider credentials; local and test providers are exempt by default."""
@@ -106,7 +155,7 @@ class LLMClient(ABC):
         """Stop waiting and future requests when supported by the client."""
 
     @contextmanager
-    def interrupt_scope(self):
+    def interrupt_scope(self) -> Iterator[None]:
         """Cancel queued model work before a thread pool joins after Ctrl+C."""
         if threading.current_thread() is not threading.main_thread():
             yield

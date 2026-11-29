@@ -30,6 +30,7 @@ from ..alignment import (
     target_digest,
     unresolved_alignment,
 )
+from ..llm.prompt_stages import RequestPreparationError
 from .base import Agent
 
 _MARKER_RE = re.compile(r"⟪([^⟪⟫]+)⟫")
@@ -313,7 +314,8 @@ class AnnotationAligner(Agent):
     def _align_item(self, unit: AnnotationUnit, item: dict[str, Any]) -> AnnotationAlignment:
         single = replace(unit, items=(item,))
         try:
-            if _item_mode(item) == "range":
+            is_range = _item_mode(item) == "range"
+            if is_range:
                 start = _source_offset(item, "source_start", len(unit.source))
                 end = _source_offset(item, "source_end", len(unit.source))
                 if (
@@ -345,9 +347,12 @@ class AnnotationAligner(Agent):
                 prompt,
                 "INPUT JSON:\n" + json.dumps(payload, ensure_ascii=False),
                 operation="annotation.align",
+                variant="range" if is_range else None,
             )
             placement = validate(single, response)
             return AnnotationAlignment(unit.unit_id, target_digest(unit.target), (placement,))
+        except RequestPreparationError:
+            raise
         except Exception as error:  # noqa: BLE001 - failed metadata must not discard completed text
             result = unresolved_alignment(single)
             if "validation_errors" in item:

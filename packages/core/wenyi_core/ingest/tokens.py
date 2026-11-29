@@ -8,8 +8,9 @@ to any one provider's private tokenizer.
 from __future__ import annotations
 
 from bisect import bisect_left, bisect_right
+from collections.abc import Iterable
 from functools import lru_cache
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol, TypeVar
 
 if TYPE_CHECKING:
     import tiktoken
@@ -30,6 +31,65 @@ def count_tokens(text: str) -> int:
     if not text:
         return 0
     return len(_encoding().encode(text))
+
+
+class _SourceUnit(Protocol):
+    @property
+    def source(self) -> str: ...
+
+
+_Unit = TypeVar("_Unit", bound=_SourceUnit)
+
+
+def group_by_source_tokens(segments: Iterable[_Unit], max_tokens: int) -> list[list[_Unit]]:
+    """Pack adjacent whole sources; an oversized segment stays alone."""
+    batches: list[list[_Unit]] = []
+    cur: list[_Unit] = []
+    cur_tokens = 0
+    for segment in segments:
+        size = count_tokens(segment.source)
+        if cur and cur_tokens + size > max_tokens:
+            batches.append(cur)
+            cur, cur_tokens = [], 0
+        cur.append(segment)
+        cur_tokens += size
+    if cur:
+        batches.append(cur)
+    return batches
+
+
+def render_recent_translations(targets: Iterable[str | None], max_tokens: int) -> str:
+    """Read targets newest first; return a contiguous suffix in source order.
+
+    Count newline separators. Keep a Unicode-safe tail when the newest nonempty
+    target alone exceeds the budget. A saved blank is skipped, None ends history.
+    """
+    if max_tokens <= 0:
+        return ""
+    rendered = ""
+    for target in targets:
+        if target is None:
+            break
+        if not target.strip():
+            continue
+        candidate = f"{target}\n{rendered}" if rendered else target
+        tokens = count_tokens(candidate)
+        if tokens <= max_tokens:
+            rendered = candidate
+            if tokens == max_tokens:
+                break
+            continue
+        if not rendered:
+            low, high = 0, len(target)
+            while low < high:
+                middle = (low + high + 1) // 2
+                if count_tokens(target[-middle:]) <= max_tokens:
+                    low = middle
+                else:
+                    high = middle - 1
+            rendered = target[-low:] if low else ""
+        break
+    return rendered
 
 
 def split_balanced_tokens(text: str, max_tokens: int) -> list[str]:

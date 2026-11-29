@@ -11,6 +11,7 @@ state rather than sharing a live project database.
 | Desktop | [Install and set up](desktop.md) | Local projects, native file selection and an integrated proofreading workspace |
 | Web | [Deploy a browser workspace](web.md) | A self-hosted service backed by PostgreSQL and Redis |
 | CLI | [Install and translate](cli.md) | Terminal workflows and automation without a server |
+| Python SDK | [Compose text steps](python-sdk.md) | In-memory translation, polishing and custom functions in your own scripts |
 
 Desktop installers include the translation engine and Python runtime. You do not
 need the source-development environment to use a release.

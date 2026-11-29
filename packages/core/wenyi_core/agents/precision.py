@@ -7,8 +7,10 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from ..alignment.objects import marked_sources
+from ..config import Config
 from ..errors import WenyiError
-from ..llm.base import Messages
+from ..i18n.policy.models import PolicyPlan
+from ..llm.base import LLMClient, Messages
 from ..llm.json_parser import JsonParseError, parse_json_loose
 from ..llm.retrying import TruncatedResponseError
 from ..models.glossary import GlossaryTerm
@@ -42,8 +44,15 @@ class PrecisionInputs:
 class PrecisionAgent(Agent):
     """Keep a stable source prefix; synthesis receives drafts as data, not prior chat turns."""
 
-    def __init__(self, client, config, *, recorder: PrecisionCallRecorder | None = None):
-        super().__init__(client, config)
+    def __init__(
+        self,
+        client: LLMClient,
+        config: Config,
+        *,
+        language_policy: PolicyPlan | None = None,
+        recorder: PrecisionCallRecorder | None = None,
+    ):
+        super().__init__(client, config, language_policy=language_policy)
         self._recorder = recorder
         self.last_call_ref: str | None = None
 
@@ -100,7 +109,15 @@ class PrecisionAgent(Agent):
         feedback: list[dict[str, str]] = []
         last_raw: dict[str, str] = {}
         while True:
-            attempt = messages + feedback
+            turn = self.config.pipeline.align_retry_limit - retries_remaining
+            attempt = self.client.prepare_messages(
+                messages + feedback,
+                operation=operation,
+                json_mode=True,
+                variant="precision",
+                turn=turn,
+                turn_kind="repair" if turn else "initial",
+            )
 
             def invoke(attempt: Messages = attempt) -> str:
                 # Match standard translation: leave output limits to the model/provider configuration.
@@ -130,6 +147,8 @@ class PrecisionAgent(Agent):
                         f"{operation}: invalid or truncated precision response"
                     ) from error
                 retries_remaining -= 1
+                messages = attempt
+                feedback = []
                 if isinstance(error, TruncatedResponseError) or "raw" not in last_raw:
                     # Feedback cannot raise an output cap; without a received reply it is empty.
                     continue

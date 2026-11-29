@@ -20,24 +20,22 @@ from .html_resources import (
     _embed_html_resources,
 )
 from .html_source import _render_html_source
+from .policy import export_options
 from .writer_common import (
     _bilingual_source,
-    _epub_lang,
-    _manifest_target_lang,
     _merged_paragraphs,
 )
 
 
 def _html_presentation(
     html: str,
-    target_lang: str,
+    language: str,
     *,
     bilingual: bool,
     preserve_source_style: bool,
     prefer_native: bool = False,
 ) -> str:
     """Update output language/encoding without replacing the source head or shell."""
-    language = _epub_lang(target_lang)
     add_style = bilingual and not preserve_source_style
     if prefer_native:
         rendered = _epub_native.html_present(
@@ -162,7 +160,7 @@ def _assemble_html(
 </html>"""
     full_html = _html_presentation(
         full_html,
-        _manifest_target_lang(m),
+        export_options(store, "html").language_tag,
         bilingual=bilingual,
         preserve_source_style=preserve_source_style,
         prefer_native=prefer_native,

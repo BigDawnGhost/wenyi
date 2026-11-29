@@ -12,6 +12,7 @@ from pydantic import ValidationError
 from ..glossary.notes import PAGE, REF_PATTERN, Fact, NoteJournal
 from ..glossary.store import source_matches_text
 from ..llm.json_parser import JsonParseError, parse_json_result
+from ..llm.prompt_stages import RequestTurnKind
 from ..models.glossary import GlossaryTerm
 from .base import Agent, Messages
 from .glossary_extractor import TranslatedSegmentEvidence
@@ -119,12 +120,21 @@ class GlossaryNoteAgent(Agent):
         ]
         reads_used = 0
         repair_available = True
+        turn = 0
+        turn_kind: RequestTurnKind = "initial"
+        operation = "glossary.note"
         while True:
-            raw = self.client.complete(messages, operation="glossary.note", json_mode=True)
+            messages = self.client.prepare_messages(
+                messages, operation=operation, json_mode=True, turn=turn, turn_kind=turn_kind
+            )
+            raw = self.client.complete(messages, operation=operation, json_mode=True)
+            turn += 1
             data = _object(raw) or {}
             updates = data.get("updates")
             if set(data) == {"updates"} and isinstance(updates, list) and len(updates) <= 2:
-                return self._facts(messages, raw, updates, evidence, journal, repair_available)
+                return self._facts(
+                    messages, raw, updates, evidence, journal, repair_available, turn
+                )
             reads = data.get("reads")
             reason = "invalid_note_response"
             if (
@@ -157,10 +167,12 @@ class GlossaryNoteAgent(Agent):
                     ]
                 )
                 reads_used += 1
+                turn_kind = "tool"
                 continue
             if not repair_available:
                 return NoteResult(rejections={"response": reason})
             repair_available = False
+            turn_kind = "repair"
             messages.extend(
                 [
                     {"role": "assistant", "content": raw},
@@ -179,6 +191,7 @@ class GlossaryNoteAgent(Agent):
         evidence: NoteEvidence,
         journal: NoteJournal,
         repair_available: bool,
+        turn: int,
     ) -> NoteResult:
         """Only repair ungrounded triggers; never ask the model to rewrite a valid sibling."""
         result = NoteResult()
@@ -216,15 +229,19 @@ class GlossaryNoteAgent(Agent):
             "use null to withdraw the entire unsupported fact. Never broaden a condition. No tool calls."
         )
         # Do not catch transport, quota, or cancellation errors as editorial rejections.
-        reply = self.client.complete(
+        operation = "glossary.note"
+        messages = self.client.prepare_messages(
             [
                 *messages,
                 {"role": "assistant", "content": raw},
                 {"role": "user", "content": feedback},
             ],
-            operation="glossary.note",
+            operation=operation,
             json_mode=True,
+            turn=turn,
+            turn_kind="repair",
         )
+        reply = self.client.complete(messages, operation=operation, json_mode=True)
         data = _object(reply) or {}
         values = data.get("replacements")
         if (

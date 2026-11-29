@@ -13,17 +13,35 @@ from typing import Any, Iterator, Optional
 
 from ..glossary.store import GlossaryStore, GlossaryTerm
 from ..models.document import Chapter, Document
+from .io_path import to_io_path
 from .jsonl import iter_jsonl_records
 from .protocol import STATUS_PENDING  # noqa: F401
 from .run_store import STATUS_DONE, RunStore  # noqa: F401 (re-export)
+
+# On-disk ownership marker. The file adapter can reject foreign workflow state
+# without interpreting the owner's prompt/model settings or importing its code.
+FILE_WORKFLOW_PROFILE = "sdk/prompt-profile.json"
+
+
+def _require_unclaimed(run_dir: str) -> None:
+    if os.path.lexists(to_io_path(os.path.join(run_dir, FILE_WORKFLOW_PROFILE))):
+        raise ValueError("This book directory belongs to an isolated workflow")
 
 
 class FileStorage:
     """Expose run state and glossary operations through a single file backend."""
 
-    def __init__(self, run_dir: str, *, create: bool = True):
+    def __init__(
+        self, run_dir: str, *, create: bool = True, require_default_workflow: bool = False
+    ):
+        if require_default_workflow:
+            # Check before creating directories or recovering metadata.
+            _require_unclaimed(run_dir)
         self._run = RunStore(run_dir, create=create)
         self._glossary: Optional[GlossaryStore] = None
+
+    def require_default_workflow(self) -> None:
+        _require_unclaimed(self.run_dir)
 
     def read_artifact(self, key: str) -> Any | None:
         return self._run.read_artifact(key)

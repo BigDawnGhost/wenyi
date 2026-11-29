@@ -25,7 +25,7 @@ dependencies = [
 
 [project.urls]
 Repository = "https://github.com/BigDawnGhost/wenyi"
-Documentation = "https://github.com/BigDawnGhost/wenyi/blob/main/docs/development/architecture.md"
+Documentation = "https://github.com/BigDawnGhost/wenyi/blob/main/docs/guide/python-sdk.md"
 
 [tool.uv]
 # Keep this in sync with CLI's cache keys: its metadata pins the shared SCM version.

@@ -12,6 +12,11 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from ..genres import DEFAULT_GENRE, Genre
+from ..languages import require_language
+
+CONFIGURED_GUIDANCE_TASKS = frozenset(
+    {"translator_system", "review_fixer_system", "precision_generation_system"}
+)
 
 
 def used_rule_keys(templates: Iterable[tuple[str, str]]) -> set[str]:
@@ -148,11 +153,36 @@ class PolicyPlan:
     semantic_fingerprint: str
 
     @property
+    def source_profile(self) -> str:
+        return self.context.source
+
+    @property
+    def target_profile(self) -> str:
+        return self.context.target
+
+    @property
+    def export_source_tag(self) -> str | None:
+        """Optional source metadata tag; otherwise a writer can keep the manifest's tag."""
+        return None
+
+    def matches_direction(self, source: str, target: str) -> bool:
+        return self.source_profile == require_language(
+            source, allow_auto=True
+        ) and self.target_profile == require_language(target)
+
+    @property
     def operations(self) -> tuple[ResolvedOperation, ...]:
         return tuple(op for op in self.selections if op.enabled)
 
     def enabled(self, operation: str) -> bool:
         return any(op.id == operation and op.enabled for op in self.selections)
+
+    def rules_for(self, task: str) -> dict[str, str]:
+        """Return a detached view of the rule slots as consumed by this task."""
+        values = dict(self.prompt_values)
+        if task in CONFIGURED_GUIDANCE_TASKS:
+            values["lang_guidance"] = values.pop("configured_lang_guidance")
+        return values
 
     def selection(self, operation: str) -> ResolvedOperation:
         return next(op for op in self.selections if op.id == operation)
@@ -175,6 +205,15 @@ class PolicyPlan:
             "may_require_model_calls": self.context.phase != "export",
         }
 
+    def _task_rule_values(
+        self, prefix: str, templates: tuple[tuple[str, str], ...]
+    ) -> dict[str, str]:
+        used = used_rule_keys(templates)
+        values = {key: value for key, value in self.prompt_values if key in used}
+        if prefix in {"translator", "review_fixer", "precision"} and "lang_guidance" in used:
+            values["lang_guidance"] = dict(self.prompt_values)["configured_lang_guidance"]
+        return values
+
     def task_fingerprint(self, prefix: str) -> str:
         """Bind a derived artifact to an exact template or a task family's templates."""
         templates = tuple(
@@ -182,10 +221,6 @@ class PolicyPlan:
             for name, text in self.templates
             if name == prefix or name.startswith(prefix + "_")
         )
-        used = used_rule_keys(templates)
-        values = {key: value for key, value in self.prompt_values if key in used}
-        if prefix in {"translator", "review_fixer", "precision"} and "lang_guidance" in used:
-            values["lang_guidance"] = dict(self.prompt_values)["configured_lang_guidance"]
         return content_hash(
             {
                 "source": self.context.source,
@@ -193,7 +228,7 @@ class PolicyPlan:
                 "source_identity": self.context.source_identity,
                 "path": self.context.path,
                 "templates": templates,
-                "rules": values,
+                "rules": self._task_rule_values(prefix, templates),
                 "operations": [
                     (op.id, op.implementation_version, op.contract_version, op.options)
                     for op in self.operations

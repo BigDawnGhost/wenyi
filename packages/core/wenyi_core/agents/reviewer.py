@@ -94,6 +94,8 @@ class Reviewer(Agent):
         *,
         trace: Callable[[str, dict[str, Any]], None] | None = None,
         object_contexts: list[list[dict[str, str]]] | None = None,
+        recheck: bool = False,
+        retry: int = 0,
     ) -> ReviewResult:
         """Return issues with recovery metadata; leave service exceptions to the caller."""
         if not sources:
@@ -115,16 +117,21 @@ class Reviewer(Agent):
         if checks:
             user += "\n\n" + checks
         user += prompts.readonly_object_context(object_contexts)
-        messages = [
-            {"role": "system", "content": system},
-            {"role": "user", "content": user},
-        ]
+        operation = "review.scan"
+        messages = self.client.prepare_messages(
+            [{"role": "system", "content": system}, {"role": "user", "content": user}],
+            operation=operation,
+            json_mode=True,
+            variant="recheck" if recheck else None,
+            turn=retry,
+            turn_kind="repair" if retry else "initial",
+        )
         if trace:
             trace("request", {"messages": [dict(message) for message in messages]})
         try:
             text = self.client.complete(
                 messages,
-                operation="review.scan",
+                operation=operation,
                 json_mode=True,
             )
         except Exception as error:

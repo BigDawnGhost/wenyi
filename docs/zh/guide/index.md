@@ -10,6 +10,7 @@
 | Desktop | [安装与设置](desktop.md) | 本地项目、原生文件选择与集成校阅工作台 |
 | Web | [部署浏览器工作台](web.md) | 使用 PostgreSQL 和 Redis 的自托管服务 |
 | CLI | [安装与翻译](cli.md) | 无需服务端的终端操作与自动化 |
+| Python SDK | [组合文本步骤](python-sdk.md) | 在自己的脚本中直接对接初译、润色和自定义函数 |
 
 Desktop 安装包自带翻译引擎和 Python 运行环境。使用发行版不需要搭建源码开发环境。
 

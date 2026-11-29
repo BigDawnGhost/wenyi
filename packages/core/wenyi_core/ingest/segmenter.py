@@ -19,7 +19,7 @@ from .html_reader import read_html
 from .models import KIND_TEXT, Chapter, Document, Segment
 from .pdf_reader import read_pdf
 from .text_reader import read_text
-from .tokens import count_tokens
+from .tokens import count_tokens, group_by_source_tokens
 
 # Common sentence-ending punctuation used for splitting long paragraphs.
 _SENT_SPLIT = re.compile(r"(?<=[。．.!！？!?…\n])")
@@ -201,16 +201,4 @@ def load_document(
 
 def batch_segments(segments: list[Segment], max_tokens: int) -> list[list[Segment]]:
     """Group segments into batches by shared token budget (tiktoken cl100k_base)."""
-    batches: list[list[Segment]] = []
-    cur: list[Segment] = []
-    cur_tokens = 0
-    for s in segments:
-        slen = count_tokens(s.source)
-        if cur and cur_tokens + slen > max_tokens:
-            batches.append(cur)
-            cur, cur_tokens = [], 0
-        cur.append(s)
-        cur_tokens += slen
-    if cur:
-        batches.append(cur)
-    return batches
+    return group_by_source_tokens(segments, max_tokens)

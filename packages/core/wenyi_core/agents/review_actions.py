@@ -10,6 +10,7 @@ from ..config import Config
 from ..errors import WenyiError
 from ..llm.base import LLMClient
 from ..llm.json_parser import parse_json_result
+from ..llm.prompt_stages import RequestPreparationError
 from ..llm.retrying import is_resumable_provider_interrupt
 from ..review.contracts import EvidenceTools, ReviewTrace
 from ..review.models import clean_text
@@ -53,6 +54,9 @@ class ConversationState:
             cached_raw = cached.get("raw_response")
             if not isinstance(cached_results, list) or not isinstance(cached_raw, str):
                 continue
+            cached_messages = cached.get("messages")
+            if isinstance(cached_messages, list):
+                self.messages = [dict(message) for message in cached_messages]
             self.messages.append({"role": "assistant", "content": cached_raw})
             evidence_message = "[Evidence tool results (JSON)]\n" + json.dumps(
                 cached_results, ensure_ascii=False, indent=2
@@ -165,9 +169,17 @@ class ReviewActionLoop:
         from ..llm.routing import inference_snapshot
 
         trace["inference"] = inference_snapshot(self.config.llm, (stage,))
+        prompt_key = self.client.prompt_cache_key(stage)
+        custom_prompt = stage in self.client.prompt_operations
+        if custom_prompt:
+            trace["prompt_revision"] = prompt_key
         # Resume: load an existing trace before writing, or the trace would overwrite itself.
-        existing = self.trace.load(agent_id)
-        if existing is not None and existing.get("inference") != trace["inference"]:
+        existing = self.trace.load(agent_id) if not custom_prompt or prompt_key else None
+        if existing is not None and (
+            existing.get("inference") != trace["inference"]
+            or ("prompt_revision" in existing) != custom_prompt
+            or existing.get("prompt_revision") != prompt_key
+        ):
             self.trace.log_event(
                 "review_agent_cache_invalidated",
                 agent_id=agent_id,
@@ -205,11 +217,8 @@ class ReviewActionLoop:
         start_turn = 1
         if resume_turns:
             # Replay completed evidence rounds to restore message history and deduplication state.
-            # Message order, evidence JSON and round instructions must match the original run byte for byte
-            # so an in-flight call can resume seamlessly.
-            first_messages = resume_turns[0].get("messages")
-            if isinstance(first_messages, list):
-                conversation.messages = [dict(message) for message in first_messages]
+            # If the first call never got a response, run preparation again against the
+            # original messages, not against the previously prepared first request.
             self.trace.log_event(
                 "review_agent_resumed",
                 agent_id=agent_id,
@@ -226,6 +235,24 @@ class ReviewActionLoop:
             for turn_number in range(start_turn, max(start_turn, max_rounds + 1) + 1):
                 sent_messages = [dict(message) for message in conversation.messages]
                 cached_turn = cached_by_turn.get(turn_number)
+                cached_reply = cached_turn is not None and isinstance(
+                    cached_turn.get("raw_response"), str
+                )
+                if (
+                    cached_turn is not None
+                    and cached_reply
+                    and isinstance(cached_turn.get("messages"), list)
+                ):
+                    sent_messages = [dict(message) for message in cached_turn["messages"]]
+                elif not cached_reply:
+                    sent_messages = self.client.prepare_messages(
+                        sent_messages,
+                        operation=stage,
+                        json_mode=True,
+                        turn=turn_number - 1,
+                        turn_kind="tool" if turn_number > 1 else "initial",
+                    )
+                conversation.messages = [dict(message) for message in sent_messages]
                 if cached_turn is not None:
                     turn = cached_turn
                     turn["messages"] = sent_messages
@@ -237,7 +264,7 @@ class ReviewActionLoop:
                     }
                     trace["turns"].append(turn)
                 self.trace.save(agent_id, trace)
-                if cached_turn is not None and isinstance(cached_turn.get("raw_response"), str):
+                if cached_reply and cached_turn is not None:
                     raw = cached_turn["raw_response"]
                     turn["status"] = "responded"
                     turn["raw_response"] = raw
@@ -365,6 +392,8 @@ class ReviewActionLoop:
                 if conversation.evidence_rounds >= max_rounds:
                     evidence_message += "\nEvidence rounds are exhausted. The next response must use action=final; do not request more evidence."
                 conversation.messages.append({"role": "user", "content": evidence_message})
+        except RequestPreparationError:
+            raise
         except Exception as error:  # noqa: BLE001 - Non-resumable failures retain the initial candidates.
             if is_resumable_provider_interrupt(error):
                 raise

@@ -25,7 +25,7 @@ from ...llm.base import LLMClient
 from ...llm.factory import build_client
 from ...llm.routing import resolve_routes
 from ...llm.usage import validate_usage
-from ...storage.protocol import Storage
+from ...storage.protocol import Storage, WorkflowOwnedStore
 from ...storage.run_store import source_sha256
 from ...timing import RunTimer
 from .runtime_usage import UsageCoordinator
@@ -59,7 +59,11 @@ class PipelineRuntime:
             tuple(OPERATIONS),
         )
         self.llm_config = config.llm.model_copy(deep=True)
-        self.client = client or build_client(config)
+        self.client = client if client is not None else build_client(config)
+        if self.client.model_state_key is not None or self.client.prompt_operations:
+            self._validate_isolated_store(storage)
+        elif isinstance(storage, WorkflowOwnedStore):
+            storage.require_default_workflow()
         self._timer: RunTimer | None = None
         self.usage = UsageCoordinator(self.client)
         self.analyzer = Analyzer(self.client, config)
@@ -70,6 +74,10 @@ class PipelineRuntime:
         self.polisher = Polisher(self.client, config)
         self.extractor = GlossaryExtractor(self.client, config)
         self.annotation_aligner = AnnotationAligner(self.client, config)
+
+    def _validate_isolated_store(self, store: Storage | None) -> None:
+        """Only a host that can validate a dedicated store may run a custom client."""
+        raise ValueError("Custom model or prompt revisions require isolated book state")
 
     def require_glossary_note_access(self) -> None:
         """Check generation permission, independently of consuming saved glossary notes."""
@@ -82,7 +90,7 @@ class PipelineRuntime:
             return self.storage
         from ...storage.file import FileStorage
 
-        return FileStorage(run_dir, create=create)
+        return FileStorage(run_dir, create=create, require_default_workflow=True)
 
     @contextmanager
     def track_workflow(self, operation: str) -> Iterator[None]:
@@ -111,13 +119,16 @@ class PipelineRuntime:
         """Append provider retry events to the current book log as they occur."""
         validate_usage(store.load_usage())
         self.client.set_event_sink(store.log_event)
-        store.log_event(
-            "llm_routing_plan",
-            routes={
+        store.log_event("llm_routing_plan", **self._routing_plan())
+
+    def _routing_plan(self) -> dict[str, Any]:
+        """Describe the effective routing for the book event log."""
+        return {
+            "routes": {
                 operation: route.describe()
                 for operation, route in resolve_routes(self.llm_config).items()
-            },
-        )
+            }
+        }
 
     # Source identity.
     def ensure_store_source(self, store: Storage, input_path: str) -> str:

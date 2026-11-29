@@ -11,12 +11,12 @@ import os
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
+from ...agents.language_detector import detect_language
 from ...assemble.writer_common import validate_pdf_source_format
 from ...events import ProgressFn
-from ...i18n.languages import normalize_language
 from ...i18n.policy.models import Phase, content_hash
-from ...i18n.prompts import render
 from ...llm.errors import ProviderFailure, describe_provider_failure
+from ...llm.prompt_stages import RequestPreparationError
 from ...models.document import Document
 from ...storage.protocol import Storage
 from ...storage.run_store import source_sha256
@@ -316,20 +316,10 @@ class PreparationService:
     def detect_language_ai(self, doc) -> str:
         """Return a supported language code, or surface model request failures distinctly."""
         # Use unlabeled source samples so sampling labels cannot contaminate language detection.
-        sample = self.sample_text(doc, labeled=False)[:1500]
-        if not sample.strip():
-            return ""
-        system = render("language_detector_system")
         try:
-            data = self._runtime.client.complete_json(
-                [
-                    {"role": "system", "content": system},
-                    {"role": "user", "content": sample},
-                ],
-                operation="language.detect",
-            )
-            code = (data.get("language") if isinstance(data, dict) else "") or ""
-            return normalize_language(str(code))
+            return detect_language(self._runtime.client, self.sample_text(doc, labeled=False))
+        except RequestPreparationError:
+            raise
         except Exception as error:
             raise LanguageDetectionError(describe_provider_failure(error)) from error
 

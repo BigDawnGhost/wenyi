@@ -266,10 +266,11 @@ class ReviewFixer(Agent):
             current_target=current_target,
         )
         user += prompts.readonly_object_context(object_contexts)
-        messages = [
-            {"role": "system", "content": system},
-            {"role": "user", "content": user},
-        ]
+        messages = self.client.prepare_messages(
+            [{"role": "system", "content": system}, {"role": "user", "content": user}],
+            operation=self.operation,
+            json_mode=True,
+        )
         if trace:
             trace("request", {"messages": [dict(message) for message in messages]})
         try:

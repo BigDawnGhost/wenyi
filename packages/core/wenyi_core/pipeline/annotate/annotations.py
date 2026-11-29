@@ -14,6 +14,7 @@ from ...alignment import AlignmentUnit, TextAligner, target_digest, unresolved_a
 from ...alignment.object_repair import repair_object_markers
 from ...alignment.objects import clean_object_markers, resolve_objects
 from ...events import ProgressFn, emit_progress
+from ...llm.prompt_stages import RequestPreparationError
 from ...markup.contexts import annotation_metadata, reference_source
 from ...markup.objects import (
     OBJECT_RELATION,
@@ -233,6 +234,8 @@ class AnnotationService:
                 result = (
                     repair_object_markers(unit, aligner) if objects else aligner.align_unit(unit)
                 )
+            except RequestPreparationError:
+                raise
             except Exception as error:  # noqa: BLE001 - Preserve completed text and pending objects.
                 store.log_event(
                     "annotation_alignment_failed",

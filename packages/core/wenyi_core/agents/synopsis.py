@@ -33,17 +33,20 @@ class Synopsizer(Agent):
             digests.append(digest)
         return self._reduce(digests, self._merge_digests)
 
-    def _digest(self, source: str) -> str:
+    def _digest(self, source: str, *, merge: bool = False) -> str:
         system = self.render("chapter_digest_system", src=self.src, tgt=self.tgt)
         user = self.render("chapter_digest_user", src=self.src, tgt=self.tgt, source=source)
         # Use the route's configured or provider-default output limit.
-        return self._ask_text(system, user, operation="synopsis.chapter").strip()
+        return self._ask_text(
+            system, user, operation="synopsis.chapter", variant="merge" if merge else None
+        ).strip()
 
     def _merge_digests(self, digests: list[str]) -> str:
         return self._digest(
             "[Ordered draft digests of consecutive parts of ONE chapter; merge all parts, "
             "preserving original-spelling identities and chronology. Do not invent translations.]\n"
-            + "\n".join(digests)
+            + "\n".join(digests),
+            merge=True,
         )
 
     def book_synopsis(
