@@ -50,7 +50,7 @@ export function GlossaryActions({
           aria-busy={exportGlossary.isPending || undefined}
           onClick={() => { if (!exportGlossary.isPending) onToggleMenu(); }}
         >
-          <Download className="h-4 w-4" />
+          <Upload className="h-4 w-4" />
           {tr("common.export")} <ChevronDown className="h-3 w-3" />
         </Button>
         {menuOpen && (
@@ -77,7 +77,7 @@ export function GlossaryActions({
         )}
       </div>
       <Button variant="outline" disabled={busy} onClick={onImport}>
-        <Upload className="h-4 w-4" />
+        <Download className="h-4 w-4" />
         {tr("glossary.import")}
       </Button>
       <Button disabled={busy} onClick={onAdd}>
