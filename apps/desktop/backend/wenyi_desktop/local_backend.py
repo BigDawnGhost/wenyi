@@ -16,14 +16,15 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path, PureWindowsPath
 from threading import Lock
-from typing import TYPE_CHECKING, Any, BinaryIO, Iterator
+from typing import TYPE_CHECKING, Any, BinaryIO, Iterator, Literal
 
 from fastapi import HTTPException
 from wenyi_backend.config_rebuild import load_bootstrap_defaults
+from wenyi_backend.context import ExportAdmission
 from wenyi_backend.errors import PROJECT_BUSY, PROJECT_NOT_FOUND, ApiError
 from wenyi_core.config import Config
 from wenyi_core.errors import SchemaTooNew
-from wenyi_core.storage.io_path import plain_path
+from wenyi_core.storage.io_path import plain_path, to_io_path
 
 from . import catalog, library_location, paths
 
@@ -91,21 +92,24 @@ class LocalBackend:
         *,
         library_root: str | Path | None = None,
         install_root: str | Path | None = None,
+        initialize: bool = True,
     ) -> None:
         resolved = Path(workspace).expanduser().resolve()
         self.workspace = Path(_plain_windows_path(str(resolved)))
-        self.workspace.mkdir(parents=True, exist_ok=True)
         # An explicitly injected library is optional. The ordinary default is
         # <data-root>/projects, independent of the executable's location.
         self.library_root = _library_root(library_root)
         self.install_root = Path(install_root) if install_root else None
         self.config_path = config_path
         self.database = paths.catalog(self.workspace)
-        catalog.initialize(self.database)
         # Releasing memory must not depend on an available project directory.
         self._export_leases_lock = Lock()
         self._export_leases: dict[int, int] = {}
         self._removing_projects: set[str] = set()
+        if not initialize:
+            catalog.require_current(self.database)
+            return
+        catalog.initialize(self.database)
         with self.transaction() as connection:
             connection.executescript("""
                 CREATE TABLE IF NOT EXISTS projects (
@@ -589,20 +593,13 @@ class LocalBackend:
     def set_project_status(self, pid: str, status: str, *, error: str | None = None) -> None:
         self.update_project(pid, status=status, error=error)
 
-    def request_pause(self, pid: str, run_id: str) -> bool:
+    def request_pause(self, pid: str, run_id: str) -> Literal["paused", "pausing"] | None:
         """Serialize the pause decision with completion and new task admission."""
         from wenyi_backend.ports.projects import RUNNING_PROJECT_STATUSES
 
         with self.transaction() as connection:
             project = self._get("projects", pid, connection)
-            job = next(
-                (
-                    row
-                    for row in self._list("jobs", pid=pid, connection=connection)
-                    if row["kind"] != "export"
-                ),
-                None,
-            )
+            job = self.latest_workflow_job(pid, connection=connection)
             if (
                 project is None
                 or project["status"] not in RUNNING_PROJECT_STATUSES
@@ -610,9 +607,13 @@ class LocalBackend:
                 or job["run_id"] != run_id
                 or job["status"] not in {"queued", "running"}
             ):
-                return False
+                return None
+            if job["status"] == "queued":
+                self.set_job_status(job["id"], "paused", connection=connection)
+                self.update_project(pid, status="paused", error=None, connection=connection)
+                return "paused"
             self.update_project(pid, status="pausing", error=None, connection=connection)
-            return True
+            return "pausing"
 
     def set_project_strategy(
         self, pid: str, strategy: dict, *, connection: sqlite3.Connection | None = None
@@ -910,7 +911,7 @@ class LocalBackend:
                 (pid, run_id, arq_job_id, json.dumps(document)),
             )
             identity = cursor.lastrowid
-            assert identity is not None
+            assert identity is not None, f"job insert returned no rowid (project {pid})"
             document["id"] = identity
             self._put("jobs", identity, document, conn)
         return identity
@@ -972,8 +973,8 @@ class LocalBackend:
             return True
 
     def admit_export(
-        self, pid: str, fmt: str, options: dict, run_id: str, config_snapshot: dict
-    ) -> tuple[int, int]:
+        self, pid: str, fmt: str, options: dict, run_id: str, snapshot: dict, *, source: dict
+    ) -> ExportAdmission:
         with self.transaction() as connection:
             self._reject_removing(pid)
             if self._get("projects", pid, connection) is None:
@@ -984,11 +985,11 @@ class LocalBackend:
                 "export",
                 run_id,
                 run_id=run_id,
-                params={"export_id": export_id},
-                config_snapshot=config_snapshot,
+                params={"export_id": export_id, "export_source": source},
+                config_snapshot=snapshot,
                 connection=connection,
             )
-            return export_id, job_id
+            return ExportAdmission(export_id, job_id, run_id, created=True)
 
     def fail_export_admission(self, job_id: int, error: str) -> bool:
         with self.transaction() as connection:
@@ -1034,9 +1035,10 @@ class LocalBackend:
         *,
         result: dict | None = None,
         expected_status: str | set[str] | None = None,
+        connection: sqlite3.Connection | None = None,
     ) -> bool:
         """Conditionally transition a job; return False for a stale runner."""
-        with self.transaction() as conn:
+        with self.transaction(connection) as conn:
             job = self._get("jobs", job_id, conn)
             if job is None:
                 return False
@@ -1049,8 +1051,34 @@ class LocalBackend:
             self._put("jobs", job_id, job, conn)
         return True
 
-    def latest_workflow_job(self, pid: str) -> dict | None:
-        with self.transaction(write=False) as conn:
+    def finish_workflow(
+        self,
+        pid: str,
+        job_id: int,
+        status: str,
+        *,
+        expected_status: str,
+        project_status: str,
+        error: str | None,
+    ) -> bool:
+        with self.transaction() as conn:
+            job = self._get("jobs", job_id, conn)
+            if not job or job["project_id"] != pid or job["kind"] == "export":
+                return False
+            if not self.set_job_status(
+                job_id, status, error, expected_status=expected_status, connection=conn
+            ):
+                return False
+            latest = self.latest_workflow_job(pid, connection=conn)
+            if not latest or latest["id"] != job_id:
+                return False
+            self.update_project(pid, status=project_status, error=error, connection=conn)
+            return True
+
+    def latest_workflow_job(
+        self, pid: str, *, connection: sqlite3.Connection | None = None
+    ) -> dict | None:
+        with self.transaction(connection, write=False) as conn:
             row = conn.execute(
                 """SELECT document FROM jobs WHERE project_id=?
                    AND json_extract(document, '$.kind') <> 'export' ORDER BY id DESC LIMIT 1""",
@@ -1169,7 +1197,7 @@ class LocalBackend:
                 "INSERT INTO exports(project_id,document) VALUES(?,?)", (pid, json.dumps(document))
             )
             identity = cursor.lastrowid
-            assert identity is not None
+            assert identity is not None, f"export insert returned no rowid (project {pid})"
             document["id"] = identity
             self._put("exports", identity, document, conn)
         return identity
@@ -1218,6 +1246,7 @@ class LocalBackend:
         try:
             directory = directory.resolve()
         except OSError:
+            # Keep the recorded spelling; containment checks fail closed later.
             pass
         return str(directory.parent), directory.name
 
@@ -1230,20 +1259,34 @@ class LocalBackend:
         storage = SqliteStorage(str(self.project_dir(pid)), create=False)
         return storage.export_history_lock()
 
-    def publish_export(self, pid: str, export_id: int, output: str) -> None:
-        from wenyi_backend.export_paths import EXPORT_LIMIT, export_path
+    def publish_export(
+        self, pid: str, export_id: int, output: str, *, job_id: int | None = None
+    ) -> None:
+        from wenyi_backend.export_paths import EXPORT_LIMIT, export_path, log
 
         root, name = self._export_location(pid)
         with self._export_history_lock(pid):
             file = export_path(root, name, str(Path(output).absolute()))
-            if file is None or not file.is_file():
+            if file is None or not Path(to_io_path(file)).is_file():
                 raise ValueError("Export output must be a file in the project's export directory")
-            size = file.stat().st_size
+            size = Path(to_io_path(file)).stat().st_size
             # Publish and retire atomically, before any destructive filesystem operation.
             with self.transaction() as conn:
                 export = self._get("exports", export_id, conn)
                 if export is None or export["project_id"] != pid or export["status"] == "deleting":
                     raise ValueError("Export record does not belong to this project's live history")
+                if job_id is not None:
+                    job = self._get("jobs", job_id, conn)
+                    if (
+                        job is None
+                        or job["project_id"] != pid
+                        or job["kind"] != "export"
+                        or job["status"] != "running"
+                        or job["params"].get("export_id") != export_id
+                    ):
+                        raise ValueError("Export job is not running or does not own this export")
+                    job.update(status="done", error=None, updated_at=_now())
+                    self._put("jobs", job_id, job, conn)
                 export.update(
                     status="done",
                     path=file.relative_to(root).as_posix(),
@@ -1264,7 +1307,10 @@ class LocalBackend:
                 for old in completed[EXPORT_LIMIT:]:
                     old["status"] = "deleting"
                     self._put("exports", old["id"], old, conn)
-            self._cleanup_exports(pid)
+            try:
+                self._cleanup_exports(pid)
+            except Exception:
+                log.warning("Could not reclaim retired exports for project %s", pid, exc_info=True)
 
     def recover_export_cleanup(self, pid: str) -> None:
         """Retry committed tombstones after an interrupted or failed file cleanup."""
@@ -1289,9 +1335,9 @@ class LocalBackend:
                     assets = old_file.with_name(f"{old_file.stem}.assets")
                     if export_path(root, name, str(assets)) is None:
                         raise OSError("Export assets resolve outside their owned directory")
-                    if assets.exists():
-                        shutil.rmtree(assets)
-                old_file.unlink(missing_ok=True)
+                    if Path(to_io_path(assets)).exists():
+                        shutil.rmtree(to_io_path(assets))
+                Path(to_io_path(old_file)).unlink(missing_ok=True)
             except OSError:
                 log.warning("Could not remove expired export %s", old["id"], exc_info=True)
                 continue
@@ -1337,11 +1383,15 @@ class LocalBackend:
                 and export["path"]
                 else None
             )
-            if file is None or not file.is_file():
+            if file is None or not Path(to_io_path(file)).is_file():
                 raise FileNotFoundError("Completed export not found")
             # Convert legacy multi-file history without changing published artifacts.
             # Keep owned assets alive during conversion, without a catalog transaction.
-            if inline_html and file.suffix == ".html" and file.with_suffix(".assets").exists():
+            if (
+                inline_html
+                and file.suffix == ".html"
+                and Path(to_io_path(file.with_suffix(".assets"))).exists()
+            ):
                 return html_document(file), file
             stream = open_regular(file)
             try:

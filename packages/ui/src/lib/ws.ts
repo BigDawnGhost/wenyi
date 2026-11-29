@@ -21,6 +21,12 @@ export interface ProgressMessage {
   chapters?: unknown[];
 }
 
+/** Literal progress text is not a stage key, even if the strings are identical. */
+export function isTextProgressLabel(payload: unknown): boolean {
+  return typeof payload === "object" && payload !== null &&
+    "label_kind" in payload && payload.label_kind === "text";
+}
+
 /** How long a connection may stay silent before it is treated as dead.
  *
  * The server sends a heartbeat when nothing else is happening, so silence means

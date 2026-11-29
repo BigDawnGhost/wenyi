@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 from ...agents.glossary_extractor import TranslatedSegmentEvidence
 from ...agents.glossary_note import GlossaryNoteAgent
 from ...config import PipelineConfig
-from ...events import ProgressFn
+from ...events import ProgressFn, emit_progress
 from ...glossary.store import GlossaryStore
 from ...markup.contexts import annotation_contexts_for_segments
 from ...models.document import Chapter, Segment
@@ -239,11 +239,21 @@ class TranslationService:
             else None
         )
         covered_notes: set[str] = set()
-        label = self.chapter_progress_label(chapter.title, ci)
-        # Preparation often ends with a parsing label, but resume may first restore glossary terms.
-        # Refresh at chapter start so the whole model call is not incorrectly labeled as source parsing.
-        if progress:
-            progress(done, total, label)
+        # Prefer the title so internal chapter numbering cannot contradict the book.
+        chapter_title = (chapter.title or "").strip()
+        label = chapter_title or f"progress.stage.chapter:{ci + 1}"
+
+        def report_progress(phase: str = "") -> None:
+            if progress is None:
+                return
+            text = f"{label} · {phase}" if phase else label
+            if chapter_title:
+                emit_progress(progress, done, total, text, payload={"label_kind": "text"})
+            else:
+                progress(done, total, text)
+
+        # On resume, replace the preparation label before restoring terms or calling the model.
+        report_progress()
         glossary_checkpoints = store.completed_batch_glossary_keys(ci)
         # Read the full glossary in stable insertion order at chapter start.
         # Refresh lazily only if the glossary may have changed and another batch needs translation.
@@ -304,8 +314,9 @@ class TranslationService:
                     ],
                 )
                 seg_base += len(b)
-                if progress:
-                    progress(done, total, label)
+                report_progress()
+                # Persist skipped-batch usage (e.g. recovered glossary extraction) before continuing.
+                self._runtime.usage.flush(store, scope="batch")
                 continue
 
             if term_snapshot_stale:
@@ -346,11 +357,7 @@ class TranslationService:
                     plan,
                     store,
                     checkpoint=checkpoint_precision_usage,
-                    progress=(
-                        (lambda phase: progress(done, total, f"{label} · {phase}"))
-                        if progress
-                        else None
-                    ),
+                    progress=report_progress if progress is not None else None,
                 )
                 chapter = self.save_precision_batch(store, plan, result)
                 # Precision publication reloads the chapter; alignment must use its segments.
@@ -383,8 +390,7 @@ class TranslationService:
             )
             done += len(b)
             seg_base += len(b)
-            if progress:
-                progress(done, total, label)
+            report_progress()
             # Persist targets before glossary extraction so interruption cannot leave terms ahead of text.
             self.extract_batch_glossary(
                 glossary,
@@ -402,6 +408,8 @@ class TranslationService:
             glossary_checkpoints.add(glossary_key)
             # The glossary may have changed; refresh before the next real translation, not after the final batch.
             term_snapshot_stale = True
+            # Persist each batch's usage immediately so a crash between batches keeps completed work billed.
+            self._runtime.usage.flush(store, scope="batch")
 
         # Keep chapter-wide extraction as a fallback for address, speech and fixed expressions needing context.
         # Final review reads the stable glossary after the entire book finishes translating.
@@ -490,14 +498,6 @@ class TranslationService:
                 segment.target_before_polish = before_polish
             store.save_chapter(chapter)
             return chapter
-
-    @staticmethod
-    def chapter_progress_label(title: str, index: int) -> str:
-        """Prefer the book's chapter title for progress so internal indices cannot contradict
-        visible numbering.
-        """
-        title = (title or "").strip()
-        return title or f"progress.stage.chapter:{index + 1}"
 
     def extract_batch_glossary(
         self,

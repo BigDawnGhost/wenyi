@@ -10,11 +10,16 @@ from ..context import current_context, use_context
 from ..execution import exporting, runner
 from ..execution.bindings import export_dependencies, workflow_dependencies
 from ..execution.contracts import ExecutionRequest, ExportRequest, WorkflowKind
+from .signing import SIGNATURE_FIELD, verify_task
 
 
 def _worker_entry(function):
     @wraps(function)
     async def run(ctx, **kwargs):
+        signature = kwargs.pop(SIGNATURE_FIELD, None)
+        secret = getattr(ctx.get("backend"), "api_token", None)
+        if not verify_task(function.__name__, kwargs, signature, secret):
+            raise ValueError(f"Rejecting unsigned or tampered {function.__name__} payload")
         with (
             use_context(ctx["backend"]),
             use_bridge_connection(ctx["backend"].babeldoc_connection),
@@ -25,10 +30,12 @@ def _worker_entry(function):
 
 
 async def _run(kind: WorkflowKind, project_id: str, run_id: str | None, params: dict) -> None:
-    await runner.run(
-        ExecutionRequest(kind, project_id, run_id, params),
-        workflow_dependencies(current_context()),
-    )
+    context = current_context()
+    request = ExecutionRequest(kind, project_id, run_id, params)
+    if run_id and context.run_workflow_process is not None:
+        await context.run_workflow_process(request)
+    else:
+        await runner.run(request, workflow_dependencies(context))
 
 
 @_worker_entry

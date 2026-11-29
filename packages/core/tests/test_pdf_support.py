@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import base64
+import json
 import os
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
+import pytest
 from bs4 import BeautifulSoup
 from bs4.element import Comment
 from wenyi_cli.commands.validation import runstore_for
@@ -130,7 +132,7 @@ class TestPdfIngest(unittest.TestCase):
                     "wenyi_core.ingest.pdf_reader.convert_pdf_to_epub",
                     side_effect=RuntimeError("connection reset"),
                 ),
-                self.assertRaisesRegex(MinerUError, "PDF conversion failed") as raised,
+                pytest.raises(MinerUError, match="PDF conversion failed") as raised,
             ):
                 load_document(
                     pdf_path,
@@ -140,8 +142,8 @@ class TestPdfIngest(unittest.TestCase):
                     pdf_backend="mineru",
                 )
 
-        self.assertIsNone(raised.exception.__cause__)
-        self.assertIsNone(raised.exception.__context__)
+        self.assertIsNone(raised.value.__cause__)
+        self.assertIsNone(raised.value.__context__)
 
     def test_pdf_failed_conversion_cannot_leave_a_reusable_partial_cache(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -271,7 +273,7 @@ class TestPdfIngest(unittest.TestCase):
             )
             with (
                 patch.object(RunStore, "save_manifest", side_effect=OSError("disk full")),
-                self.assertRaisesRegex(OSError, "disk full"),
+                pytest.raises(OSError, match="disk full"),
             ):
                 Orchestrator(config, client=FakeClient(handler=routing_handler)).prepare(pdf_path)
 
@@ -338,7 +340,7 @@ class TestPdfIngest(unittest.TestCase):
                     "wenyi_core.ingest.pdf_reader.convert_pdf_to_epub",
                     side_effect=convert,
                 ),
-                self.assertRaisesRegex(ValueError, "changed during conversion or parsing"),
+                pytest.raises(ValueError, match="changed during conversion or parsing"),
             ):
                 Orchestrator(config, client=FakeClient()).prepare(pdf_path)
 
@@ -367,7 +369,7 @@ class TestPdfIngest(unittest.TestCase):
             )
 
             with patch(
-                "wenyi_cli.commands.validation.load_document",
+                "wenyi_core.pipeline.prepare.input_preparation.load_document",
                 side_effect=AssertionError("PDF source should not be parsed"),
             ):
                 store = runstore_for(config, pdf_path)
@@ -394,9 +396,9 @@ class TestPdfIngest(unittest.TestCase):
                 {"language": {"source": "en", "target": "zh"}, "llm": {"preset": "fake"}}
             )
             before = store.load_manifest()
-            with self.assertRaisesRegex(ValueError, "retired HTML format"):
+            with pytest.raises(ValueError, match="retired HTML format"):
                 Orchestrator(config, client=FakeClient(), storage=store).prepare(pdf_path)
-            with self.assertRaisesRegex(ValueError, "retired HTML format"):
+            with pytest.raises(ValueError, match="retired HTML format"):
                 assemble(store, pdf_path, out_path=output_path, out_format="epub")
             self.assertEqual(store.load_manifest(), before)
             self.assertFalse(os.path.exists(output_path))
@@ -596,6 +598,124 @@ class TestHtmlAndMarkdownIntegration(unittest.TestCase):
             document.chapters[0].segments[0].source,
             "A paragraph without a heading.",
         )
+
+
+def _babeldoc_payload() -> dict:
+    return {
+        "session_id": "sess-atomic",
+        "paragraphs": {
+            "paragraphs": [
+                {
+                    "id": "0:0",
+                    "source": "First paragraph body.",
+                    "layout_label": "plain text",
+                    "page": 0,
+                },
+                {
+                    "id": "0:1",
+                    "source": "Second paragraph body.",
+                    "layout_label": "plain text",
+                    "page": 0,
+                },
+            ]
+        },
+    }
+
+
+def _fake_inspection(monkeypatch) -> None:
+    from wenyi_core.ingest import pdf_babeldoc
+
+    class FakeInspection:
+        def __init__(self, _path):
+            pass
+
+        def is_image_only(self, pages=None):
+            return False
+
+        def chapter_starts(self):
+            return [(0, "Chapter One")]
+
+    monkeypatch.setattr(pdf_babeldoc, "_PdfInspection", FakeInspection)
+
+
+def _bridge_returning(monkeypatch, payload: dict) -> None:
+    from wenyi_core.ingest import pdf_babeldoc
+
+    bridge = MagicMock()
+    bridge.extract.return_value = payload
+    monkeypatch.setattr(pdf_babeldoc, "BabeldocBridgeClient", MagicMock(return_value=bridge))
+
+
+def test_babeldoc_extract_cache_is_published_complete(monkeypatch, tmp_path):
+    from wenyi_core.ingest.pdf_babeldoc import read_pdf_babeldoc
+
+    payload = _babeldoc_payload()
+    # Reading the document consumes the paragraph slots, so keep a snapshot.
+    expected = json.loads(json.dumps(payload))
+    _fake_inspection(monkeypatch)
+    _bridge_returning(monkeypatch, payload)
+    cache_dir = tmp_path / "cache"
+
+    read_pdf_babeldoc(
+        "book.pdf", "en", "zh", bridge_url="http://bridge.test", cache_dir=str(cache_dir)
+    )
+
+    cached = cache_dir / "babeldoc_extract.json"
+    assert json.loads(cached.read_text(encoding="utf-8")) == expected
+    assert [path.name for path in cache_dir.iterdir()] == ["babeldoc_extract.json"]
+
+
+def test_babeldoc_extract_cache_failure_keeps_no_partial_file(monkeypatch, tmp_path):
+    from wenyi_core.ingest import pdf_babeldoc
+    from wenyi_core.ingest.pdf_babeldoc import read_pdf_babeldoc
+
+    payload = _babeldoc_payload()
+    _fake_inspection(monkeypatch)
+    _bridge_returning(monkeypatch, payload)
+    cache_dir = tmp_path / "cache"
+    cache_dir.mkdir()
+    cached = cache_dir / "babeldoc_extract.json"
+    previous = '{"session_id": "previous-run"}'
+    cached.write_text(previous, encoding="utf-8")
+
+    def dump_then_fail(_payload, handle, **_kwargs):
+        handle.write('{"session_id": "interrupted")')
+        raise OSError("disk full")
+
+    monkeypatch.setattr(pdf_babeldoc.json, "dump", dump_then_fail)
+
+    with pytest.raises(OSError, match="disk full"):
+        read_pdf_babeldoc(
+            "book.pdf", "en", "zh", bridge_url="http://bridge.test", cache_dir=str(cache_dir)
+        )
+
+    # The interrupted dump neither replaces nor accompanies the previous cache.
+    assert cached.read_text(encoding="utf-8") == previous
+    assert [path.name for path in cache_dir.iterdir()] == ["babeldoc_extract.json"]
+
+
+def test_babeldoc_extract_cache_failure_leaves_no_cache_without_a_previous_one(
+    monkeypatch, tmp_path
+):
+    from wenyi_core.ingest import pdf_babeldoc
+    from wenyi_core.ingest.pdf_babeldoc import read_pdf_babeldoc
+
+    _fake_inspection(monkeypatch)
+    _bridge_returning(monkeypatch, _babeldoc_payload())
+    cache_dir = tmp_path / "cache"
+
+    def fail_before_writing(_payload, _handle, **_kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(pdf_babeldoc.json, "dump", fail_before_writing)
+
+    with pytest.raises(OSError, match="disk full"):
+        read_pdf_babeldoc(
+            "book.pdf", "en", "zh", bridge_url="http://bridge.test", cache_dir=str(cache_dir)
+        )
+
+    assert not cache_dir.joinpath("babeldoc_extract.json").exists()
+    assert [path.name for path in cache_dir.iterdir() if path.suffix == ".tmp"] == []
 
 
 if __name__ == "__main__":

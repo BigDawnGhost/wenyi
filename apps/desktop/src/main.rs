@@ -6,6 +6,7 @@ mod diagnostics;
 mod diagnostics_ui;
 mod graphics;
 mod instance;
+mod interface_zoom;
 mod ipc_error;
 mod library_choose;
 mod local_connection;
@@ -13,6 +14,7 @@ mod migration;
 mod mutex;
 mod native_drop;
 mod native_export;
+mod native_preferences;
 mod notifications;
 mod paths;
 mod process;
@@ -42,7 +44,7 @@ fn trusted(url: &tauri::Url) -> bool {
 #[derive(Default)]
 struct State {
     connection: Option<String>,
-    error: Option<&'static str>,
+    error: Option<String>,
     closing: bool,
     background: bool,
 }
@@ -61,7 +63,7 @@ impl State {
     fn script(&self) -> String {
         let status: String = if self.closing {
             "window.__WENYI_DESKTOP_CLOSING__=true;window.dispatchEvent(new Event('wenyi:desktop-closing'));".into()
-        } else if let Some(error) = self.error {
+        } else if let Some(error) = &self.error {
             format!("window.__WENYI_DESKTOP_ERROR__={};window.dispatchEvent(new CustomEvent('wenyi:desktop-error',{{detail:window.__WENYI_DESKTOP_ERROR__}}));", serde_json::to_string(error).unwrap())
         } else if let Some(connection) = &self.connection {
             format!("window.__WENYI_DESKTOP_CLOSING__=false;window.__WENYI_DESKTOP_ERROR__=undefined;window.__WENYI_DESKTOP_STATUS__=undefined;window.__WENYI_DESKTOP__={connection};window.dispatchEvent(new Event('wenyi:desktop-ready'));")
@@ -83,11 +85,7 @@ struct Engine {
 }
 
 /// The same launch path is used at startup and to recover a failed installation.
-fn start_backend(
-    app: &tauri::AppHandle,
-    engine: &Engine,
-    recovery: bool,
-) -> Result<(), &'static str> {
+fn start_backend(app: &tauri::AppHandle, engine: &Engine, recovery: bool) -> Result<(), String> {
     let diagnostics = app.state::<diagnostics::Diagnostics>();
     let notifications = app.state::<notifications::Center>();
     let resources = app.path().resource_dir().map_err(|_| {
@@ -98,10 +96,10 @@ fn start_backend(
         if engine.closed.load(Ordering::SeqCst)
             || (!recovery && engine.closing.load(Ordering::SeqCst))
         {
-            return Err("Wenyi is closing.");
+            return Err("Wenyi is closing.".into());
         }
         if owner.as_mut().is_some_and(|backend| !backend.exited()) {
-            return Err("The previous local engine has not stopped. Quit and reopen Wenyi.");
+            return Err("The previous local engine has not stopped. Quit and reopen Wenyi.".into());
         }
         let (backend, ready) = process::Backend::spawn(
             &resources,
@@ -165,8 +163,8 @@ fn publish_background(app: &tauri::AppHandle, state: &Mutex<State>) {
     }
 }
 
-fn fail(app: &tauri::AppHandle, state: &Mutex<State>, error: &'static str) {
-    lock(state).error = Some(error);
+fn fail(app: &tauri::AppHandle, state: &Mutex<State>, error: &str) {
+    lock(state).error = Some(error.to_string());
     publish(app, state);
 }
 
@@ -353,6 +351,7 @@ fn main() {
         .manage(diagnostics.clone())
         .manage(Arc::new(diagnostics_ui::ExportControl::default()))
         .manage(engine)
+        .manage(interface_zoom::InterfaceZoom::new(&workspace))
         .manage(updates::Updates::new())
         .plugin(tauri_plugin_updater::Builder::new()
             .pubkey(env!("WENYI_UPDATER_PUBLIC_KEY"))
@@ -380,6 +379,7 @@ fn main() {
             notifications::desktop_notifications_permission,
             notifications::desktop_notifications_enabled,
             notifications::desktop_notifications_set_enabled,
+            interface_zoom::desktop_interface_zoom,
         ])
         .on_window_event(|window, event| {
             // A WebviewWindow's native drops are emitted as window events.
@@ -414,7 +414,7 @@ fn main() {
             std::thread::spawn(move || {
                 if backend_engine.closing.load(Ordering::SeqCst) { return; }
                 if let Err(error) = start_backend(&handle, &backend_engine, false) {
-                    fail(&handle, &backend_state, error);
+                    fail(&handle, &backend_state, &error);
                     return;
                 }
                 publish(&handle, &backend_state);
@@ -422,8 +422,9 @@ fn main() {
             // The shared shell reserves 752 logical px for content plus the 240 px
             // expanded sidebar, so a narrower minimum would clip settings behind a
             // horizontal scrollbar; 1024 leaves room for both scrollbar styles.
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+            let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("Wenyi").inner_size(1280.0, 850.0).min_inner_size(1024.0, 600.0)
+                .visible(false)
                 .data_directory(webview_data)
                 .initialization_script(lock(&startup_state).script())
                 .on_navigation(trusted)
@@ -436,6 +437,8 @@ fn main() {
                     }
                 })
                 .build()?;
+            app.state::<interface_zoom::InterfaceZoom>().restore(&window);
+            window.show()?;
             setup_tray.store(background::install(app.handle())?, Ordering::SeqCst);
             let handle = app.handle().clone();
             updates::check_on_startup(&handle);
@@ -605,7 +608,7 @@ mod tests {
             connection: Some("secret".into()),
             ..Default::default()
         };
-        state.error = Some("Safe failure");
+        state.error = Some("Safe failure".to_string());
         assert!(!state.script().contains("secret"));
         assert!(state.script().contains("__WENYI_DESKTOP_ERROR__"));
         state.closing = true;
@@ -650,7 +653,7 @@ mod tests {
         state.background = true;
         for status in 0..4 {
             state.connection = (status == 1).then(|| "{}".into());
-            state.error = (status == 2).then_some("Safe failure");
+            state.error = (status == 2).then(|| "Safe failure".to_string());
             state.closing = status == 3;
             assert!(state
                 .script()

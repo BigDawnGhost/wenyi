@@ -24,8 +24,7 @@ export function registerTests() {
   }
   for (const chinese of [false, true]) {
     const language = chinese ? "Chinese" : "English";
-    const aboutName = chinese ? "附加“关于此翻译”说明页" : "Include an “About this translation” page";
-    const saveName = chinese ? "保存配置" : "Save configuration";
+    const aboutName = chinese ? "在 EPUB 中附加“关于此翻译”页" : "Add an EPUB “About this translation” page";
     const preferencesName = chinese ? "导出偏好" : "Export preferences";
     const orderName = chinese ? "双语顺序" : "Bilingual order";
     const styleName = chinese ? "双语排版保留原文样式" : "Preserve source formatting in bilingual output";
@@ -50,6 +49,7 @@ export function registerTests() {
       const about = preferences.getByRole("switch", { name: aboutName, exact: true });
       const order = preferences.getByRole("combobox", { name: orderName, exact: true });
       const style = preferences.getByRole("switch", { name: styleName, exact: true });
+      await expect(preferences.getByText(chinese ? "PDF 除外。" : "Not for PDF.", { exact: true })).toBeVisible();
       await expect(preferences.getByRole("switch")).toHaveCount(2);
       await expect(about).toBeChecked();
       await expect(order).toHaveText(targetFirst);
@@ -57,6 +57,7 @@ export function registerTests() {
       await about.uncheck();
       await chooseOption(order, sourceFirst);
       await style.check();
+      await expect.poll(() => writes).toBe(3);
       await page.getByRole("link", { name: chinese ? "高级" : "Advanced", exact: true }).click();
       const yaml = page.getByRole("textbox", { name: chinese ? "高级 YAML 配置" : "Advanced YAML configuration", exact: true });
       expect(JSON.parse(await yaml.inputValue())).toMatchObject({
@@ -72,18 +73,10 @@ export function registerTests() {
       await expect(order).toBeDisabled();
       await expect(style).toBeDisabled();
       await page.reload();
-      await expect(about).toBeChecked();
-      expect(writes).toBe(0);
-      await about.uncheck();
-      await chooseOption(order, sourceFirst);
-      await style.check();
-      await page.getByRole("button", { name: saveName, exact: true }).click();
-      await expect(page.getByText(chinese ? "总设置已保存" : "Global settings saved", { exact: true })).toBeVisible();
-      await page.reload();
       await expect(about).not.toBeChecked();
       await expect(order).toHaveText(sourceFirst);
       await expect(style).toBeChecked();
-      expect(writes).toBe(1);
+      expect(writes).toBe(3);
       await preferences.screenshot({ path: testInfo.outputPath(`general-export-preferences-${language}.png`) });
       await page.goto(`/projects/${pid}/settings`);
       await expect(page.getByRole("switch", { name: aboutName, exact: true })).toBeChecked();
@@ -123,9 +116,7 @@ export function registerTests() {
       await about.check();
       await chooseOption(order, targetFirst);
       await style.uncheck();
-      await page.getByRole("button", { name: saveName, exact: true }).click();
-      await expect(page.getByText(chinese ? "项目配置已保存" : "Project settings saved", { exact: true })).toBeVisible();
-      expect(saved.effective.output).toEqual({
+      await expect.poll(() => saved.effective.output).toEqual({
         ...initial.output, about_page: true,
         bilingual_order: "target_first", bilingual_preserve_source_style: false,
       });

@@ -9,14 +9,19 @@ import os
 import socket
 import sys
 import threading
+from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import Any, cast
 
-from .diagnostics import EngineDiagnostics, Reporter
+from .diagnostics import (
+    EngineDiagnostics,
+    Reporter,
+    StartupFailure,
+    StartupFailureCode,
+    deliver,
+    write_protocol,
+)
 from .ownership import NativeOwner, profile_lock
-
-if TYPE_CHECKING:
-    import uvicorn
 
 ORIGINS = (
     "tauri://localhost",
@@ -142,17 +147,18 @@ class LocalBoundary:
         await self.app(scope, receive, send)
 
 
-def watch_parent(server: uvicorn.Server) -> None:
+def watch_parent(shutdown: Callable[[], None]) -> None:
     """A closed pipe also handles abrupt parent termination without polling."""
     for line in sys.stdin:
         try:
             if json.loads(line) == {"command": "shutdown"}:
                 break
         except (ValueError, TypeError):
+            # Only a well-formed shutdown command matters; ignore the rest.
             continue
-    server.should_exit = True
+    shutdown()
     # EOF means the owner may already be gone and cannot enforce its own deadline.
-    # Let lifespan flush checkpoints first, but do not leave an orphan on a hung call.
+    # Do not leave an orphan if shutdown cannot finish.
     watchdog = threading.Timer(30, lambda: os._exit(1))
     watchdog.daemon = True
     watchdog.start()
@@ -169,6 +175,7 @@ async def serve(
         import uvicorn
 
         from .main import create_app
+        from .updates import UpgradeRecoveryRequired, finish_upgrade_startup, prune_backups
 
         app = create_app(
             workspace,
@@ -176,7 +183,9 @@ async def serve(
             diagnostics=lifecycle.reporter,
             engine_diagnostics=lifecycle,
             install_root=install_root,
+            isolate_workflows=True,
         )
+    retention = None
     try:
         # asyncio recognizes TCP sockets by their protocol before enabling
         # TCP_NODELAY on accepted connections. Protocol 0 skips that check.
@@ -194,33 +203,56 @@ async def serve(
                     timeout_graceful_shutdown=25,
                 )
                 server = uvicorn.Server(config)
-                threading.Thread(target=watch_parent, args=(server,), daemon=True).start()
+                loop = asyncio.get_running_loop()
+
+                def begin_shutdown() -> None:
+                    server.should_exit = True
+                    app.state.backend.telemetry.begin_shutdown()
+
+                def request_shutdown() -> None:
+                    loop.call_soon_threadsafe(begin_shutdown)
+
+                threading.Thread(target=watch_parent, args=(request_shutdown,), daemon=True).start()
                 task = asyncio.create_task(server.serve(sockets=[listener]))
                 while not server.started and not task.done():
                     await asyncio.sleep(0.01)
             if server.started and not server.should_exit:
                 try:
-                    ready = (
-                        "WENYI_READY "
-                        + json.dumps({"protocol": 1, "port": port, "pid": os.getpid()})
-                        + "\n"
-                    )
-                    if lifecycle.reporter is not None:
-                        lifecycle.reporter.protocol(ready)
-                    else:
-                        protocol_stream.write(ready)
-                        protocol_stream.flush()
-                    lifecycle.ready = True
-                except (BrokenPipeError, OSError):
+                    # Serving is viable, but the host cannot submit writes before READY.
+                    if finish_upgrade_startup(workspace):
+                        retention = asyncio.create_task(asyncio.to_thread(prune_backups, workspace))
+                except UpgradeRecoveryRequired as error:
+                    server.should_exit = True
+                    await task
+                    raise StartupFailure(StartupFailureCode.UPGRADE_RECOVERY_REQUIRED) from error
+                ready = (
+                    "WENYI_READY "
+                    + json.dumps({"protocol": 1, "port": port, "pid": os.getpid()})
+                    + "\n"
+                )
+                lifecycle.ready = write_protocol(protocol_stream, lifecycle.reporter, ready)
+                if not lifecycle.ready:
                     server.should_exit = True
             with lifecycle.observe("running" if lifecycle.ready else "listen"):
                 await task
     finally:
         with lifecycle.observe("shutdown"):
-            app.state.backend.repository.close()
+            try:
+                if retention is not None:
+                    await retention
+            finally:
+                app.state.backend.repository.close()
 
 
 def main() -> None:
+    if sys.argv[1:] == ["--workflow-child"]:
+        from wenyi_backend.execution.process import run_child
+
+        from .workflow_child import execute
+
+        run_child(execute)
+        return
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", type=Path, default=None)
     parser.add_argument("--native-startup", action="store_true", help=argparse.SUPPRESS)
@@ -229,7 +261,36 @@ def main() -> None:
     # the installation directory from its own executable: when it runs as a
     # sidecar that path is the bundled runtime, not the application.
     parser.add_argument("--install-root", type=Path, default=None)
+    parser.add_argument(
+        "--recover-upgrade",
+        metavar="SNAPSHOT",
+        nargs="?",
+        const="",
+        help="show the pending upgrade snapshot ID, or restore that exact snapshot",
+    )
     args = parser.parse_args()
+    if args.recover_upgrade is not None:
+        if args.data_dir is None or args.native_startup:
+            parser.error("--recover-upgrade requires an explicit --data-dir and an offline launch")
+        from importlib.metadata import PackageNotFoundError, version
+
+        from .updates import pending_upgrade, recover_upgrade
+
+        try:
+            engine_version = version("wenyi-desktop")
+        except PackageNotFoundError:
+            parser.error("The installed Wenyi engine version is unknown")
+        if not args.recover_upgrade:
+            outcome = pending_upgrade(args.data_dir, engine_version)
+            if outcome.status != "available":
+                parser.exit(1, f"{outcome.detail}\n")
+            print(outcome.backup)
+            return
+        outcome = recover_upgrade(args.data_dir, args.recover_upgrade, engine_version)
+        if outcome.status != "restored":
+            parser.exit(1, f"{outcome.detail}\n")
+        print("The Desktop snapshot was restored. The previous live files were preserved.")
+        return
     if not os.environ.get("WENYI_API_TOKEN"):
         parser.error("WENYI_API_TOKEN must be supplied by the desktop parent")
     protocol_stream = sys.stdout
@@ -237,14 +298,13 @@ def main() -> None:
     reporter = (
         Reporter(protocol_stream) if os.environ.get("WENYI_DIAGNOSTICS_PROTOCOL") == "1" else None
     )
-    if reporter is not None:
-        reporter.emit("engine_bootstrap")
+    deliver(reporter, "engine_bootstrap")
     lifecycle = EngineDiagnostics(reporter)
     try:
         with lifecycle.observe("bootstrap"):
             if args.native_startup:
                 # The native pipe uses UTF-8 regardless of the Windows locale.
-                sys.stdin.reconfigure(encoding="utf-8")
+                cast(Any, sys.stdin).reconfigure(encoding="utf-8")
             # An injected directory is authoritative; the fallback is CLI-only.
             workspace = (args.data_dir or default_workspace()).expanduser().resolve()
             owner = NativeOwner.read(sys.stdin, workspace) if args.native_startup else None
@@ -261,7 +321,14 @@ def main() -> None:
             # then let the interpreter return a misleading successful exit code.
             if lifecycle.failed:
                 raise SystemExit(lifecycle.exit_code or 1)
+    except StartupFailure:
+        # The typed failure is delivered on the private pipe below. Do not print
+        # the chained exception to stderr, even when launched standalone.
+        raise SystemExit(lifecycle.exit_code or 1) from None
     finally:
+        if lifecycle.startup_failure is not None:
+            payload = json.dumps({"code": lifecycle.startup_failure.value}, separators=(",", ":"))
+            write_protocol(protocol_stream, reporter, f"WENYI_FAILED {payload}\n")
         lifecycle.stopped()
         if reporter is not None:
             reporter.close()

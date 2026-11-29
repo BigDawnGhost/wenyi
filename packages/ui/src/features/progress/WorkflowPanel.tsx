@@ -1,9 +1,10 @@
 import { useId } from "react";
+import { Link } from "react-router-dom";
 import { StatusBadge } from "../../components/StatusBadge";
 import { useI18n } from "../../i18n";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../../api/client";
-import type { ProgressMessage } from "../../lib/ws";
+import { isTextProgressLabel, type ProgressMessage } from "../../lib/ws";
 import { ErrorNotice } from "../../components/ui/data";
 import { cardSurface } from "../../components/ui/card";
 import { cn } from "../../lib/utils";
@@ -57,6 +58,11 @@ export function WorkflowPanel({
     ? stage
     : null;
 
+  const label = live?.label ? String(live.label) : null;
+  const stageLabel = label && !isTextProgressLabel(live?.payload)
+    ? workflowStageLabel(label, label, tr)
+    : label;
+
   return (
     <section aria-labelledby={headingId} className={cn(cardSurface, "space-y-3 p-4")}>
       <h2 id={headingId} className="font-medium">
@@ -83,9 +89,7 @@ export function WorkflowPanel({
                 the empty line. */}
             <p className="flex min-h-5 flex-wrap items-baseline gap-x-2 gap-y-1">
               <span className="min-w-0 [overflow-wrap:anywhere]">
-                {live?.label
-                  ? workflowStageLabel(String(live.label), String(live.label), tr)
-                  : active ? tr("workflowPanel.waitingForProgressUpdates") : null}
+                {stageLabel ?? (active ? tr("workflowPanel.waitingForProgressUpdates") : null)}
               </span>
               {!!live?.label && Number(live.total) > 0 && (
                 <span className="shrink-0 tabular-nums text-muted-foreground">
@@ -96,6 +100,14 @@ export function WorkflowPanel({
                 </span>
               )}
             </p>
+            {active && workflow.progress_quiet && (
+              <p>
+                {tr("workflowPanel.noRecentProgress")}{" "}
+                <Link className="text-primary underline underline-offset-4" to={`/projects/${pid}/events`}>
+                  {tr("common.eventLog")}
+                </Link>
+              </p>
+            )}
           </>
         ) : (
           // Placeholder rather than nothing, so the card does not grow a row when

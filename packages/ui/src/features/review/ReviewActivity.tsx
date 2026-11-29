@@ -23,7 +23,7 @@ export function ReviewActivity({
   const { t, locale } = useI18n();
   const foreground = useForeground();
   const running = status === "running";
-  const phase = reviewPhase(progress?.label);
+  const phase = reviewPhase(progress);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     if (!running || !foreground) return;

@@ -6,7 +6,9 @@ This guide covers the Web application's development environment and backend cont
 
 ## Local development environment
 
-Use Python 3.10+, `uv`, Node 22, pnpm 9, PostgreSQL 16, and Redis 7. Run commands from the repository root. The default Python workspace installation only selects CLI/Core; Web development needs the full workspace:
+Use Python 3.10+, `uv`, the [frontend toolchain](frontend.md#validation-in-both-hosts),
+PostgreSQL 16, and Redis 7. Run commands from the repository root. The default Python
+workspace installation only selects CLI/Core; Web development needs the full workspace:
 
 ```bash
 uv sync --locked --all-packages --group dev
@@ -129,6 +131,9 @@ HTTP responses carry `X-Request-ID`; server failures also carry `X-Error-ID`. Co
 
 ## Progress identity and live statistics
 
+The backend forwards optional locating fields from the Core
+[progress callback](pipeline.md#progress-callbacks) as the event's `payload`.
+
 Treat project identity and run identity as part of the event contract:
 
 - A subscription belongs to one project. Run-scoped progress, statistics, state, and error events carry `project_id` and `run_id`; clients must not apply another project's event or an older run's output to the current workflow.
@@ -151,11 +156,24 @@ The API admits durable jobs before enqueueing them. Workflow admission captures 
 
 `BackendContext` injects application-owned repositories, storage, telemetry, model construction, and queue ports. ASGI requests, WebSocket handlers, worker entry points, and recovery loops bind their own context. `asyncio.to_thread` and AnyIO propagate it; raw threads need an explicit copied context. Do not introduce a process-global “current platform” selector or let a callback use another application's adapters.
 
-Long workflows use a PostgreSQL **session advisory lock** for project execution ownership. State changes use short transactions and transaction-scoped advisory locks. A session lock can remain held during a model request without leaving a database write transaction open. Keep model requests, parsing, and rendering out of short state transactions.
+Long workflows use a PostgreSQL **session advisory lock** for project execution ownership, held on a dedicated connection so waiting or running tasks never pin shared pool connections. State changes use short transactions and transaction-scoped advisory locks. A session lock can remain held during a model request without leaving a database write transaction open. Keep model requests, parsing, and rendering out of short state transactions. The shared pool serves short request and state connections; its depth is set by `WENYI_DB_POOL_MAX_SIZE`, and pool saturation answers `503` with `Retry-After` instead of a `500`.
 
 Exports have a durable job/export identity and an independent execution lock. Their saved consistent snapshot allows rendering beside translation without holding the project's long-running write lock. Duplicate delivery must not regenerate a completed export.
 
-Cancellation must drain synchronous execution and checkpoint writes before releasing execution ownership. Publish workflow terminal status only after leaving its run lock; successful completion also follows completion-event persistence and live-statistics cleanup. Seeing a terminal workflow must not leave a previous worker still owning the lock that protects edits.
+Admission reuses only a queued export with matching resolved format, options, frozen
+configuration and source identity. Once the worker claims it, it may already have taken
+its chapter snapshot. A later request must get its own snapshot to include intervening
+edits. The catalog returns the run identity and whether to dispatch it from the same
+admission operation. Publication keeps the five newest successful artifacts in
+completion order and records older ones as hidden retirements. Their files are removed
+after commit, under the project export-history lock; the worker recovery loop also
+retries this cleanup without regenerating exports.
+
+### Workflow cancellation
+
+Pausing a queued run commits it as paused immediately; late delivery cannot claim it. Each claimed workflow writes from a separate process. On pause, shutdown or execution timeout, the supervisor terminates its writer without asking it to save again and waits for exit before publishing. Only committed checkpoints carry over.
+
+Keep conflicting starts and edits blocked while a writer can still change checkpoints. Job and project publication uses the [catalog transaction](architecture.md#execution-and-publication), not a second open of the book store. Review history uses the owning invocation's terminal status if the last Review checkpoint still says `running`; reading history never rewrites the checkpoint. The workflow view's `progress_quiet` flag means a running job has gone two minutes without an observed stage update; neither that flag nor a statistics heartbeat authorizes stopping or taking over a writer.
 
 ### Recovery is not a total-runtime timeout
 
@@ -163,7 +181,7 @@ Each worker starts an independent asynchronous recovery loop, so maintenance can
 
 1. Try the appropriate project or export session lock without blocking. If another worker holds it, leave the job alone.
 2. Re-read the job under that lock. For queued jobs, check the matching Redis queue before declaring delivery lost.
-3. Mark confirmed orphaned workflows `interrupted`; pause the project only if this is still its latest workflow. Resume continues the original task type and saved progress.
+3. Publish the writer's recorded outcome if present; otherwise mark the orphaned workflow `interrupted`. Only the latest workflow can change project status. Resume continues the original task type and saved progress.
 4. Mark orphaned export jobs and export records `error`; the user creates a new export.
 
 The two-minute age is a recovery-candidate threshold, not proof of failure and not a maximum legitimate run duration. Arq execution limits are separate from this recovery rule. Preserve the live-lock check when changing scheduling or recovery; a long model call can be healthy without updating the job row.
@@ -176,8 +194,9 @@ The two-minute age is a recovery-candidate threshold, not proof of failure and n
 
 | Metric | Meaning |
 |---|---|
-| `wenyi_tasks_total{status,code}` | Finished workflow tasks with `done`, `paused`, or `error` outcomes; excludes exports |
+| `wenyi_tasks_total{status,code}` | Finished workflow tasks with `done`, `paused`, `interrupted`, or `error` outcomes; excludes exports |
 | `wenyi_llm_retries_total{provider,reason}` | Actual retry waits, deduplicated by call ID and attempt; exhaustion notifications are not additional retries |
+| `wenyi_task_cancel_drains_total{outcome,bucket}` | Historical in-process cooperative cancellation drains; isolated workflows do not wait for a final save and do not emit this metric. |
 | `wenyi_queue_depth` | Admitted, queued workflow and export jobs from the PostgreSQL job catalog; excludes running jobs |
 
 API and workers must share a Redis database for counter visibility. Counters survive only as long as their Redis keys. Recent task/retry identities use a bounded 20,000-entry deduplication window, not an unlimited exactly-once history. Counter writes are best-effort and must not fail workflows. An unavailable counter store or job catalog returns HTTP 503 on scraping rather than a fabricated zero snapshot.

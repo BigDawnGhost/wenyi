@@ -6,7 +6,7 @@
 
 ## 从源码运行
 
-准备 Python 3.10+、`uv`、Node 22、pnpm 9、Rust stable 和
+准备 Python 3.10+、`uv`、[前端工具链](frontend.md#两端验证)、Rust stable 和
 [Tauri 平台前置依赖](https://v2.tauri.app/start/prerequisites/)。
 Debian/Ubuntu 还需安装 `libdbus-1-dev`，用于原生托盘可用性检查。
 这些是开发环境要求；发行包自带 Python 引擎。
@@ -30,10 +30,14 @@ pnpm desktop --data-dir /path/to/desktop-test-data
 临时外部项目库和 fake 凭据存储：系统凭据库不在数据根目录内。
 不要把真实项目库当作可丢弃的开发数据。
 
-[启动脚本](../../../scripts/dev/desktop.mjs#L55)解析 Git 版本、构建 UI，再启动原生
+[启动脚本](../../../scripts/dev/desktop.mjs#L89)解析 Git 版本、构建 UI，再启动原生
 debug 应用。默认使用仓库 `.venv`，也可通过 `WENYI_DESKTOP_PYTHON` 指定开发解释器。
 不提供远程 `--url` 模式，也不会静默回退到 Web 服务。仅启动 UI 的 Vite 服务不会提供
 原生引擎或 IPC 实现。
+
+对于默认的 `.venv`，`pnpm desktop` 只在 Desktop 包的版本元数据与当前 checkout 不匹配时刷新，
+不会删除其他开发依赖。启动器不修改 `WENYI_DESKTOP_PYTHON` 指定的环境；请在启动前为该环境
+安装匹配的 Desktop 组件。
 
 直接调用 Cargo 前先构建前端，因为 Tauri 在编译时嵌入其产物。例如：
 
@@ -58,7 +62,9 @@ cargo test --locked --manifest-path apps/desktop/Cargo.toml
 PostgreSQL/Redis/Arq/keyring 适配。仓库整体依赖方向见[架构](architecture.md)。
 
 引擎只监听随机 loopback 端口，每次启动使用新的、仅内存保存的 bearer token。
-[原生进程协议](../../../apps/desktop/src/process.rs#L65)在公布连接前校验
+宿主同时传递原生 SemVer 和预期的 PEP 440 包版本；引擎在打开目录库前检查已安装的完整版本，
+包括预发行和本地版本标识。独立或旧启动器缺少版本信息、源码引擎缺少包版本元数据时，
+只告警而不拒绝启动。[原生进程协议](../../../apps/desktop/src/process.rs#L93)在公布连接前校验
 `WENYI_READY` 的协议版本、端口及准确的自有子进程 PID。UI 必须等待就绪；
 启动失败不意味着可以尝试其他端点。端口和 token 不写入项目。
 
@@ -95,6 +101,11 @@ Windows 上的 debug Python 覆盖值必须是已存在的可执行文件路径�
 [原生路径模块](../../../apps/desktop/src/paths.rs#L21)，跨语言契约必须同步。
 现有 API 中的 `workspace` 就是选定的数据根目录，不是第二个存储位置。
 系统凭据库与 macOS 管理的 WKWebView 数据仍在根目录之外。
+
+原生宿主在显示窗口前从 `<data-root>/runtime/interface-zoom.json` 恢复界面缩放。
+只接受支持的整数百分比；缺失或无效时回退到 100%。缩放不依赖项目配置或网络。
+设置页读取 WebView 的实际比例；宿主在 WebView 的 UI 线程上确认比例后才保存，
+失败时不覆盖原有偏好。
 
 项目必须经
 [目录库的项目路径解析器](../../../apps/desktop/backend/wenyi_desktop/local_backend.py#L157)
@@ -148,8 +159,10 @@ SQLite 锁、占位文件及分时复制的 WAL 可能破坏一致性。应用�
 数据。版本 3 在同一数据库中增加派生段落索引，章节首次阅读时建立；后续按
 位置定位窗口、按段落 ID 获取译文，不扫描整章 JSON。产物写入在同一事务中维护已建立
 的索引，回滚和删除同样保持一致；章节产物仍是事实源，建索引不改变章节内容。
-索引以额外磁盘空间和一次冷构建换取后续有界读取。模式升级不能绕过目录库或项目标记
-的准入检查。
+索引以额外磁盘空间和一次冷构建换取后续有界读取。手动编辑事件的可选索引在首次允许升级
+的打开时建立，不变更数据库模式版本，也不改写事件账本。段落历史按章节和段落查找旧编辑；
+恢复读取可以执行同样的过滤查询，但索引尚未建立时仍需扫描事件账本。
+模式升级不能绕过目录库或项目标记的准入检查。
 
 删除与恢复必须共享目录所有权规则。保留
 [删除标记](../../../apps/desktop/backend/wenyi_desktop/local_backend.py#L795)顺序：
@@ -158,14 +171,15 @@ SQLite 锁、占位文件及分时复制的 WAL 可能破坏一致性。应用�
 
 ## 并行工作流与退出排空
 
-[LocalRuntime](../../../apps/desktop/backend/wenyi_desktop/local_runtime.py#L191)
+[LocalRuntime](../../../apps/desktop/backend/wenyi_desktop/local_runtime.py#L197)
 监管跨项目独立执行的解析、准备、翻译、章节翻译和 Review。派发前先持久化 job/run
 身份和配置快照，准入失败需补偿。同一项目的冲突写入仍然互斥。
 
 每次调用独占一个异步监管任务和
-[单线程执行器](../../../apps/desktop/backend/wenyi_desktop/local_runtime.py#L177)，
-跨线程复制上下文。不能改成共享的固定工作流线程池；默认 executor 必须留给控制请求和
-快照读取。Desktop 没有工作流数量门禁，但不承诺无限内存、线程、吞吐或供应商容量。
+[写入进程](../../../apps/desktop/backend/wenyi_desktop/workflow_child.py#L59)。
+写入进程打开已准入的目录库和项目存储，通过私有管道向引擎转发进度和诊断。会话凭据
+只经由私有启动管道传递，不写入持久存储，也不出现在命令行。
+Desktop 没有工作流数量门禁，但不承诺无限内存、进程、吞吐或供应商容量。
 单客户端限流和重试策略继续生效，共用凭据不等于具备账号级全局限流。
 导出保留独立有界队列及两个消费者，遥测也保持有界。
 
@@ -173,19 +187,20 @@ SQLite 锁、占位文件及分时复制的 WAL 可能破坏一致性。应用�
 适配器的监管任务。目录库已是终态，不等于运行时已经空闲。
 
 1. 调度前登记所有权；重复派发已持有或已终态的 run 不得再次执行。
-2. 每个 run 独立创建客户端、停止信号和存储。某个 run 暂停/失败，包括线程分配失败，
+2. 每个 run 独立创建客户端和存储。某个 run 暂停或失败，包括进程启动失败，
    不得取消其他项目。
-3. 超时或退出时，异步 worker **只取消一次**。
-   [共享执行 runner](../../../packages/backend/wenyi_backend/execution/runner.py#L207)
-   发出协作停止信号，并 shield 同步操作直至检查点写入结束。重复取消会打断这段等待。
+3. 暂停、超时或退出时，终止所属写入进程，只等它退出，不等最后一次保存。
+   API 提交暂停后唤醒对应运行的监管任务；监管任务也会检查一次目录库，避免漏掉
+   注册前已提交的暂停。原生退出命令会在 HTTP 连接收尾前关闭工作流准入并通知
+   写入进程停止。见[共享取消契约](web.md#workflow-cancellation)。
 4. 先停止准入，再排空。尚未进入执行的已接纳工作持久化为中断/可继续状态，不开始模型
    工作；worker 执行第一条指令前被取消的情况也要处理。
-5. 等待活跃写入者、监管任务、导出和进度持久化全部结束后才释放工作区锁。即使目录库
-   已是终态，更新准入仍须检查 pending/draining 所有权。
+5. 即使退出调用方被取消，也要等待活跃写入者、监管任务、导出和进度持久化全部结束后
+   才释放工作区锁。即使目录库已是终态，更新准入仍须检查待执行和排空中的所有权。
 6. 崩溃后将孤儿任务恢复为适当的可继续/错误状态，不自动重启全部中断工作。
 
-不强杀 Python 线程；尚未退出的线程继续保留所有权。原生宿主可在宽限期结束后终止无响应
-的子进程，但这是强制恢复，不证明检查点已刷新；保留 WAL，并在下次启动按中断运行恢复。
+原生宿主仍可在宽限期后终止无响应的引擎。监管管道关闭会通知写入进程退出。
+保留 WAL 并按中断运行恢复，不能把进程退出当成刷新最后一次检查点的证明。
 
 隐藏/最小化窗口不是退出。后台活动状态减少周期性 UI 工作，引擎和进度订阅仍保持运行。
 恢复窗口时重新核对已保存状态，不丢弃编辑草稿；普通失焦不是最小化。
@@ -242,8 +257,9 @@ dbus-run-session -- env WENYI_PRIVATE_NOTIFICATION_BUS=1 cargo test --locked --m
 已知 OS/SQLite 错误码及白名单应用模块/行号，不包含异常字符串或调用栈转储。
 不要把任意 stdout/stderr 或第三方日志器接入持久化 sink。
 
-原生进程是**唯一文件写入者**。Python 通过私有管道发送有界 `WENYI_DIAGNOSTIC`
-消息；`WENYI_READY` 保持独立协议帧，任意 stderr 仍被丢弃。前端 IPC 只接受可信窗口
+原生进程是**唯一文件写入者**。Python 通过保存的 stdout 管道发送有界 `WENYI_DIAGNOSTIC`
+消息；`WENYI_READY` 和 `WENYI_FAILED` 在该管道上使用独立控制帧。启动失败只传已注册的
+错误码，由原生宿主提供面向用户的指引。任意 stderr 仍被丢弃。前端 IPC 只接受可信窗口
 提交的已注册事件名，不接受任意载荷或文件读取请求。复用任务/run/模型调用身份，
 显式向线程传播上下文，并在操作结束后复位。Desktop 自行生成 request/error ID，
 不持久化调用方提交的 request ID。导出对 session/project/run/call 引用使用包内别名。
@@ -315,7 +331,6 @@ WebView 行为仍需在打包后或大幅样式改动后，于各支持系统人
 1280×800 与 1920×1080 两档：
 
 - [ ] 主布局铺满窗口、不露出底色（`h-dvh`），resize／最大化后仍正确。
-- [ ] 设置页吸底操作栏滚动时保持固定，半透明模糊背景正常。
 - [ ] Dialog 遮罩保留 2px 模糊，内容垂直居中，超高内容在最大高度内滚动。
 - [ ] 原生 `<dialog>` 编辑器（如段落编辑器）可正常打开，Esc／取消不丢失状态，
   关闭后焦点返还。
@@ -329,7 +344,7 @@ WebView 行为仍需在打包后或大幅样式改动后，于各支持系统人
 平台附加项：
 
 - Windows／WebView2：控制台无 CSP 违规，125%／150% 系统缩放下布局不错位。
-- macOS／WKWebView：disclosure 折叠箭头正常旋转，触控板弹性滚动不影响吸底栏。
+- macOS／WKWebView：disclosure 折叠箭头正常旋转。
 - Linux／WebKitGTK：首批请求成功（超时／中止路径必须在该引擎族上可用）；dialog
   遮罩仍有模糊——退化为纯色说明构建产物丢失了 `-webkit-backdrop-filter` 前缀；
   WebKit 专属的 disclosure 标记保持隐藏。
