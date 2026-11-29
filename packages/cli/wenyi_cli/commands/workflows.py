@@ -216,7 +216,7 @@ def register_workflows_commands(app: typer.Typer, context: ContextAccessor) -> N
             def cb(
                 done: int, total: int, label: str, payload: ProgressPayload | None = None
             ) -> None:
-                rich_progress(done, total, label)
+                rich_progress(done, total, label, payload)
                 machine(done, total, label, payload)
 
             if chapter is not None:

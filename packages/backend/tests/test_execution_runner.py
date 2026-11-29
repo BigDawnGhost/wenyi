@@ -75,12 +75,21 @@ def test_runner_uses_supplied_ports_not_ambient_repository(execution, backend_co
     )
 
 
-def test_runner_publishes_structured_progress_for_the_current_run(execution, monkeypatch):
+@pytest.mark.parametrize(
+    ("label", "payload"),
+    [
+        ("Annotating", {"chapter": 3}),
+        ("progress.stage.reviewRound:2", {"label_kind": "text"}),
+    ],
+)
+def test_runner_publishes_structured_progress_for_the_current_run(
+    execution, monkeypatch, label, payload
+):
     request, dependencies, _ = execution
     monkeypatch.setattr(runner, "redis_progress_fn", redis_progress_fn)
 
     def operation(request, store, progress, bind_client):
-        emit_progress(progress, 1, 2, "Annotating", payload={"chapter": 3})
+        emit_progress(progress, 1, 2, label, payload=payload)
         return "done"
 
     run_workflow(request, replace(dependencies, operation=operation))
@@ -95,8 +104,8 @@ def test_runner_publishes_structured_progress_for_the_current_run(execution, mon
     start, tick, finish = progress_events
     assert start["payload"] is finish["payload"] is None
     assert (tick["project_id"], tick["run_id"], tick["kind"]) == ("project", "run", "translation")
-    assert (tick["done"], tick["total"], tick["label"]) == (1, 2, "Annotating")
-    assert tick["payload"] == {"chapter": 3}
+    assert (tick["done"], tick["total"], tick["label"]) == (1, 2, label)
+    assert tick["payload"] == payload
 
 
 def test_completed_workflow_is_counted(execution):

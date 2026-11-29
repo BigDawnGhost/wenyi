@@ -1,6 +1,6 @@
 import type { MessageKey } from "../../i18n";
 import type { ReviewItem, Workflow } from "../../api/types";
-import type { ProgressMessage } from "../../lib/ws";
+import { isTextProgressLabel, type ProgressMessage } from "../../lib/ws";
 
 export const itemStatuses = {
   pending: { key: "review.pending", tone: "secondary" },
@@ -9,7 +9,18 @@ export const itemStatuses = {
   unchanged: { key: "review.unchanged", tone: "secondary" },
 } as const;
 
+// The pipeline reports stable progress keys with the round after a colon. The
+// prose forms below are what earlier versions saved, and still arrive from
+// progress stored before an upgrade.
 const phases: [RegExp, MessageKey][] = [
+  [/^progress\.stage\.reviewChapters$/, "review.phaseLoading"],
+  [/^progress\.stage\.reviewCheckpoint$/, "review.phaseRestoring"],
+  [/^progress\.stage\.reviewPrepare:(\d+)$/, "review.phasePreparing"],
+  [/^progress\.stage\.reviewRound:?(1)$/, "review.phaseScan"],
+  [/^progress\.stage\.reviewRound:(\d+)$/, "review.phaseBlind"],
+  [/^progress\.stage\.arbitration:(\d+)$/, "review.phaseArbitration"],
+  [/^progress\.stage\.shadowRevision:(\d+)$/, "review.phaseRevision"],
+  [/^progress\.stage\.publishingAutofix$/, "review.phasePublish"],
   [/^Loading review chapters/, "review.phaseLoading"],
   [/^Restoring review checkpoint/, "review.phaseRestoring"],
   [/^Preparing review R(\d+)/, "review.phasePreparing"],
@@ -22,9 +33,10 @@ const phases: [RegExp, MessageKey][] = [
   [/^Publishing Review Autofix/, "review.phasePublish"],
 ];
 
-export function reviewPhase(label?: string) {
+export function reviewPhase(progress?: ProgressMessage) {
+  if (!progress?.label || isTextProgressLabel(progress.payload)) return undefined;
   for (const [pattern, key] of phases) {
-    const match = label?.match(pattern);
+    const match = progress.label.match(pattern);
     if (match) return { key, round: match[1] };
   }
   return undefined;

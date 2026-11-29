@@ -27,8 +27,14 @@ Every `Orchestrator` workflow accepts `progress(done, total, label)` with three
 positional arguments (`ProgressFn` in `wenyi_core.events`). Counts describe the
 current stage, not the whole invocation. A callback can also declare an optional
 fourth positional argument, `payload=None` (`StructuredProgressFn`), for
-JSON-serializable locating fields such as `chapter`, `batch`, and `batch_size`.
-Ticks without locating fields still call with three arguments.
+JSON-serializable metadata such as locating fields (`chapter`, `batch`, `batch_size`).
+Ticks without metadata still call with three arguments.
+
+A source chapter title is literal text, even if it happens to match a
+`progress.stage.*` key. Its ticks carry `payload.label_kind = "text"`, including
+precision-mode updates. Consumers pass marked labels through without translating
+them or inferring a stage. Unmarked labels retain the existing key and legacy-text
+handling.
 
 Use `emit_progress` when reporting a structured tick. It checks the callback
 signature before invocation. A callback that cannot bind four positional

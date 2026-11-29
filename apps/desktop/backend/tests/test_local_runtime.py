@@ -937,7 +937,8 @@ def test_workflow_cached_progress_rejects_other_project_and_old_run(desktop):
         "run_id": "latest-run",
         "done": 1,
         "total": 2,
-        "label": "Saved",
+        "label": "progress.stage.reviewRound:2",
+        "payload": {"label_kind": "text"},
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }
     services = client.app.state.backend.telemetry
@@ -950,7 +951,7 @@ def test_workflow_cached_progress_rejects_other_project_and_old_run(desktop):
     hub.set(key, json.dumps(payload), ex=60)
     response = client.get(url)
     assert response.status_code == 200, response.text
-    assert response.json()["progress"]["run_id"] == "latest-run"
+    assert response.json()["progress"] == payload
     client.portal.call(hub.flush)
     assert backend.load_progress(pid) == payload
     client.portal.call(services.runtime.stop)
@@ -962,7 +963,7 @@ def test_workflow_cached_progress_rejects_other_project_and_old_run(desktop):
     client.portal.call(restart)
     try:
         assert services.connect().get(key) is None
-        assert client.get(url).json()["progress"]["run_id"] == "latest-run"
+        assert client.get(url).json()["progress"] == payload
     finally:
         client.portal.call(services.runtime.stop)
     store.close()

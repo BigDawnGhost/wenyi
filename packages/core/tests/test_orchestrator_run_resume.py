@@ -14,7 +14,6 @@ import pytest
 from wenyi_core.llm.providers.fake import FakeClient
 from wenyi_core.llm.usage import UsageSample
 from wenyi_core.pipeline.orchestrator import Orchestrator
-from wenyi_core.pipeline.translate.translation import TranslationService
 from wenyi_core.storage.chapter_publication import JOURNAL_NAME
 from wenyi_core.storage.run_store import STATUS_DONE, STATUS_PENDING
 
@@ -194,9 +193,7 @@ class TestOrchestratorRunResume(unittest.TestCase):
             )
             m2 = store2.load_manifest()
             self.assertTrue(all(c["status"] == STATUS_DONE for c in m2["chapters"]))
-            chapter_label = TranslationService.chapter_progress_label(
-                store.load_chapter(1).title, 1
-            )
+            chapter_label = store.load_chapter(1).title.strip() or "progress.stage.chapter:2"
             first_chapter_progress = next(
                 event for event in progress_events if event[2] == chapter_label
             )

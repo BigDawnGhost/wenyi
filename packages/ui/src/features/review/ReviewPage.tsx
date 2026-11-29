@@ -60,7 +60,7 @@ function ReviewWorkbench({ pid }: { pid: string }) {
   const reviewing =
     !historical &&
     active &&
-    (job?.kind === "review" || !!reviewPhase(progress?.label));
+    (job?.kind === "review" || !!reviewPhase(progress));
   const sameRun = !!rid && job?.review_id === rid;
   const status =
     sameRun &&

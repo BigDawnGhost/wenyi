@@ -13,6 +13,8 @@ from rich.progress import (
 )
 from rich.table import Column
 from rich.text import Text
+from wenyi_core.events import ProgressPayload
+from wenyi_core.progress_labels import english_progress_label
 from wenyi_core.timing import format_duration
 
 _PROGRESS_DESCRIPTION_WIDTH = 28
@@ -65,16 +67,16 @@ class RichProgressBridge:
             total=None,
             workflow_started=self._started,
         )
-        self._stage: tuple[str, int | None] = (initial_description, None)
+        self._stage: tuple[str, int | None, str] = (initial_description, None, initial_description)
 
-    def __call__(self, done: int, total: int, label: str, payload: dict | None = None) -> None:
-        """Refresh the current stage and counts without accumulating progress bars.
-
-        `payload` is accepted for the shared progress contract; the Rich view
-        only needs counts and labels.
-        """
-        stage = (label, total if total > 0 else None)
-        short = _short_progress_description(label)
+    def __call__(
+        self, done: int, total: int, label: str, payload: ProgressPayload | None = None
+    ) -> None:
+        """Refresh the current stage and counts without accumulating progress bars."""
+        description = english_progress_label(label, payload)
+        # Identical labels can render differently when one is a literal chapter title.
+        stage = (label, total if total > 0 else None, description)
+        short = _short_progress_description(description)
         if total > 0:
             if stage != self._stage:
                 # A completed Rich task retains its finished time until reset.

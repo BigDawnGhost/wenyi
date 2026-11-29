@@ -162,6 +162,12 @@ for (const locale of ["en", "zh-CN"] as const) {
         await expect(status).toContainText(locale === "en" ? en : zh);
         await expect(status).toContainText(t("workflow.stageCount", { done: 1, total: frame.total }));
       }
+      const title = "progress.stage.reviewRound:2";
+      socket.send(JSON.stringify({
+        ...frame, label: title, payload: { label_kind: "text" },
+        updated_at: new Date().toISOString(),
+      }));
+      await expect(status.getByText(title, { exact: true })).toBeVisible();
     });
 
     test("shows the current stage directly without reports or nested workflow panels", async ({
