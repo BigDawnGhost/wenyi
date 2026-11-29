@@ -81,7 +81,7 @@ class MachineOutput:
             "status": "running",
             "done": done,
             "total": total if total > 0 else None,
-            "label": english_progress_label(label),
+            "label": english_progress_label(label, payload),
         }
         filtered = self._filter_payload(payload)
         if filtered:

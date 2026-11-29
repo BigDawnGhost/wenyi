@@ -1,6 +1,6 @@
 import type { MessageKey } from "../../i18n";
 import type { ReviewItem, Workflow } from "../../api/types";
-import type { ProgressMessage } from "../../lib/ws";
+import { isTextProgressLabel, type ProgressMessage } from "../../lib/ws";
 
 export const itemStatuses = {
   pending: { key: "review.pending", tone: "secondary" },
@@ -33,9 +33,10 @@ const phases: [RegExp, MessageKey][] = [
   [/^Publishing Review Autofix/, "review.phasePublish"],
 ];
 
-export function reviewPhase(label?: string) {
+export function reviewPhase(progress?: ProgressMessage) {
+  if (!progress?.label || isTextProgressLabel(progress.payload)) return undefined;
   for (const [pattern, key] of phases) {
-    const match = label?.match(pattern);
+    const match = progress.label.match(pattern);
     if (match) return { key, round: match[1] };
   }
   return undefined;

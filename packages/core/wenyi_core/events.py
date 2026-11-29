@@ -19,7 +19,7 @@ ProgressFn = Callable[[int, int, str], None]
 """Core progress callback: ``(done, total, label)`` as positional arguments."""
 
 ProgressPayload = dict[str, object]
-"""JSON-serializable locating fields, such as ``{"chapter": 3, "batch": 1}``."""
+"""JSON-serializable tick metadata, including location and literal-label markers."""
 
 
 class StructuredProgressFn(Protocol):
@@ -54,8 +54,8 @@ ERROR_KIND = "error"
 class TranslationEvent:
     """One progress event.
 
-    ``kind`` identifies the event category. ``label`` carries display text from
-    the core ProgressFn callback, and ``payload`` holds optional event details.
+    ``kind`` identifies the event category. ``label`` carries a stage key or text,
+    and ``payload`` marks literal text with ``label_kind="text"`` when needed.
     """
 
     project_id: str | None = None

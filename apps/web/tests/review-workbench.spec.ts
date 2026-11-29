@@ -437,3 +437,29 @@ test("review phase keys inside a translation job show the activity panel and rou
     page.getByRole("progressbar", { name: "Current stage progress" }),
   ).toHaveAttribute("aria-valuenow", "12");
 });
+
+test("a chapter title resembling a review key is not a review phase", async ({ page }) => {
+  await fakeApi(page, {
+    [`/projects/${pid}`]: { ...project, status: "translating" },
+    [`/projects/${pid}/review/runs`]: [],
+    [`/projects/${pid}/workflow`]: {
+      ...workflow,
+      kind: "translation",
+      status: "running",
+      run_id: "task-c",
+      review_id: null,
+      progress: {
+        project_id: pid,
+        run_id: "task-c",
+        kind: "translation",
+        label: "progress.stage.reviewRound:2",
+        payload: { label_kind: "text" },
+        done: 12,
+        total: 40,
+      },
+    },
+  });
+  await page.goto(`/projects/${pid}/review`);
+  await expect(page.getByRole("link", { name: "Open translation overview" })).toBeVisible();
+  await expect(page.getByRole("progressbar")).toHaveCount(0);
+});

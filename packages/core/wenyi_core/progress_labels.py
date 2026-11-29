@@ -8,6 +8,8 @@ render the keys with this table instead.
 
 from __future__ import annotations
 
+from .events import ProgressPayload
+
 PROGRESS_KEY_PREFIX = "progress.stage."
 
 _ENGLISH = {
@@ -35,8 +37,10 @@ _ENGLISH = {
 }
 
 
-def english_progress_label(label: str) -> str:
-    """Render a progress key in English; return any other label unchanged."""
+def english_progress_label(label: str, payload: ProgressPayload | None = None) -> str:
+    """Render known progress keys in English unless the producer marked the label as text."""
+    if payload and payload.get("label_kind") == "text":
+        return label
     head, sep, tail = label.partition(" · ")
     if not head.startswith(PROGRESS_KEY_PREFIX):
         return label

@@ -23,8 +23,13 @@ Runtime 提供配置、冻结语言计划、存储及一个路由模型客户端
 `Orchestrator` 的各个工作流均接受三个位置参数的 `progress(done, total, label)`
 （`wenyi_core.events` 中的 `ProgressFn`）。计数描述当前阶段，不代表整个调用的进度。
 回调可声明可选的第四个位置参数 `payload=None`（`StructuredProgressFn`），
-接收 `chapter`、`batch`、`batch_size` 等可序列化为 JSON 的定位字段。
-没有定位信息时仍只传三个参数。
+接收可序列化为 JSON 的元数据，例如 `chapter`、`batch`、`batch_size` 等定位字段。
+没有元数据时仍只传三个参数。
+
+即使原文章节标题恰好与 `progress.stage.*` 阶段键相同，它仍是显示文本。
+标题进度（包括精准翻译模式的更新）带有 `payload.label_kind = "text"`；
+消费端直接显示这类标签，不翻译，也不据此判断阶段。没有标记的标签仍按既有规则
+识别阶段键和旧版文案。
 
 带结构化定位信息的进度使用 `emit_progress`。它在调用前检查签名；
 不能绑定四个位置参数或无法检查签名时，照常报告该条进度，只省略载荷。

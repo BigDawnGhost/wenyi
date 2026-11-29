@@ -311,6 +311,34 @@ def test_guarded_publication_keeps_manual_edits_and_recovers_marker(tmp_path, mo
     assert usage["by_stage"]["polish.body"]["calls"] == 1
 
 
+@pytest.mark.parametrize(
+    ("title", "label", "payload"),
+    [
+        ("progress.stage.reviewRound:2", "progress.stage.reviewRound:2", {"label_kind": "text"}),
+        ("", "progress.stage.chapter:1", None),
+    ],
+)
+def test_chapter_and_precision_progress_distinguish_titles_from_keys(
+    tmp_path, title, label, payload
+):
+    store = _store(tmp_path)
+    chapter = store.load_chapter(0)
+    chapter.title = title
+    store.save_chapter(chapter)
+    service = Orchestrator(_config(tmp_path), MeteredFakeClient(handler=Handler()))._translation
+    seen = []
+    service.run(store, book_synopsis="", progress=lambda *args: seen.append(args))
+
+    chapter_ticks = [tick for tick in seen if tick[2].partition(" · ")[0] == label]
+    assert [tick[2] for tick in chapter_ticks] == [
+        label,
+        f"{label} · Generating three translations",
+        f"{label} · Combining and polishing three drafts",
+        label,
+    ]
+    assert [tick[3:] for tick in chapter_ticks] == [(payload,) if payload else ()] * 4
+
+
 def test_precision_aligns_continuation_against_the_reloaded_chapter(tmp_path):
     store, config = _store(tmp_path, sources=("one", " two")), _config(tmp_path)
     config.segment.max_tokens_per_batch = 1

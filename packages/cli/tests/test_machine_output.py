@@ -351,6 +351,10 @@ def test_machine_progress_passthrough_keeps_structured_payload(workflow, tmp_pat
                 progress, 2, 3, "progress.stage.chapter:7", payload={"chapter": 7, "secret": "nope"}
             )
             seen["located"] = json.loads((tmp_path / "progress.json").read_text())
+            emit_progress(
+                progress, 2, 3, "progress.stage.reviewRound:2", payload={"label_kind": "text"}
+            )
+            seen["title"] = json.loads((tmp_path / "progress.json").read_text())
             output.write_bytes(b"%PDF-1.7\ntranslated\n%%EOF")
             return {"store": store, "outputs": [str(output)], "output": str(output)}
 
@@ -361,3 +365,5 @@ def test_machine_progress_passthrough_keeps_structured_payload(workflow, tmp_pat
     assert "payload" not in seen["plain"]
     assert seen["located"]["label"] == "Chapter 7"
     assert seen["located"]["payload"] == {"chapter": 7}
+    assert seen["title"]["label"] == "progress.stage.reviewRound:2"
+    assert "payload" not in seen["title"]

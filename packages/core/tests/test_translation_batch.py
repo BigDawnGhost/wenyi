@@ -16,7 +16,6 @@ from wenyi_core.llm.providers.fake import FakeClient
 from wenyi_core.models.document import Chapter, Segment
 from wenyi_core.pipeline.orchestrator import Orchestrator
 from wenyi_core.pipeline.review.review_chunks import ReviewChunkService
-from wenyi_core.pipeline.translate.translation import TranslationService
 from wenyi_core.pipeline.translate.translation_batch import (
     TranslationBatchExecutor,
     resume_batches,
@@ -138,13 +137,6 @@ def test_chapter_service_limits_blank_allowance_and_resumes_without_retranslatio
 
 
 class TestTranslationService(unittest.TestCase):
-    def test_progress_label_prefers_real_title(self):
-        self.assertEqual(TranslationService.chapter_progress_label("引言", 0), "引言")
-        self.assertEqual(TranslationService.chapter_progress_label("第一章", 1), "第一章")
-        self.assertEqual(
-            TranslationService.chapter_progress_label("", 1), "progress.stage.chapter:2"
-        )
-
     def test_resume_batch_from_continuation_receives_absolute_annotation_slice(self):
         with tempfile.TemporaryDirectory() as directory:
             cfg = _config(os.path.join(directory, "state"))

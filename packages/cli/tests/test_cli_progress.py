@@ -49,6 +49,15 @@ class TestCliProgress(unittest.TestCase):
         bridge(0, 0, "progress.stage.futureStage:1")
         self.assertEqual(progress.tasks[0].description, "progress.stage.futureStage:1")
 
+    def test_literal_chapter_title_is_not_a_progress_key(self):
+        progress = Progress(disable=True)
+        bridge = RichProgressBridge(progress, "Preparing…")
+        label = "progress.stage.reviewRound:2"
+        bridge(0, 0, label, {"label_kind": "text"})
+        self.assertEqual(progress.tasks[0].description, label)
+        bridge(0, 0, label)
+        self.assertNotEqual(progress.tasks[0].description, label)
+
     def test_indeterminate_progress_updates_preserve_elapsed_time(self):
         now = 10.0
         progress = Progress(disable=True, get_time=lambda: now)
