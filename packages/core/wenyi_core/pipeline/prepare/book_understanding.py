@@ -12,12 +12,31 @@ from ...agents.synopsis import Synopsizer
 from ...config import Config
 from ...events import ProgressFn
 from ...i18n.policy.models import content_hash
+from ...llm.routing import inference_snapshot
 from ...models.document import Chapter
+from ...models.glossary import GlossaryTerm, normalize_gender
 from ...storage.protocol import Storage
 from ..run.runtime_usage import UsageCoordinator
 
 _LOGGER = logging.getLogger(__name__)
 _DIGEST_VERSION = 2
+_DIGEST_OPERATION = "synopsis.chapter"
+_SYNOPSIS_VERSION = 3
+_SYNOPSIS_OPERATION = "synopsis.book"
+
+
+def _synopsis_mappings(matched: list[GlossaryTerm]) -> dict[str, list[str]]:
+    """Keep the rendered ``[target, type, gender]`` fields for terms matched in chapter digests."""
+    return {
+        term.source: [term.target, term.type, normalize_gender(term.gender)] for term in matched
+    }
+
+
+def _mappings_unchanged(saved: object, current: dict[str, list[str]]) -> bool:
+    """Accept added terms and non-rendered edits, not changed target/type/gender or removed terms."""
+    return isinstance(saved, dict) and all(
+        current.get(source) == fields for source, fields in saved.items()
+    )
 
 
 def _digest_complete(chapter: Chapter) -> bool:
@@ -29,6 +48,12 @@ def _digest_complete(chapter: Chapter) -> bool:
         and chapter.meta.get("source_digest_complete") is True
         and chapter.meta.get("source_digest_version") == _DIGEST_VERSION
     )
+
+
+def _read_cached_digest(store: Storage, key: str) -> str | None:
+    saved = store.read_artifact(key)
+    digest = saved.get("digest") if isinstance(saved, dict) else None
+    return digest if isinstance(digest, str) and digest.strip() else None
 
 
 class BookUnderstandingService:
@@ -64,7 +89,8 @@ class BookUnderstandingService:
 
         analysis = store.load_analysis() or {}
         terms = sorted(store.all_terms(), key=lambda term: term.source)
-        style = self._analyzer.style_brief(analysis, terms=terms)
+        matched = store.terms_in(terms, "\n".join(digests))
+        mappings = _synopsis_mappings(matched)
         inputs = {
             "language_policy": self._config.language_policy("analysis").task_fingerprint(
                 "book_synopsis"
@@ -74,29 +100,41 @@ class BookUnderstandingService:
                 for chapter in loaded
                 if chapter.text_segments
             ],
-            "style": style,
+            # Glossary-derived character lines are excluded here; digest-matched mappings
+            # (including normalized gender) are bound separately through the snapshot artifact.
+            "style": self._analyzer.style_brief(analysis, terms=[]),
             "source_lang": self._config.source_lang,
             "target_lang": self._config.target_lang,
-            "glossary": [
-                [term.source, term.target, term.type, term.gender, term.note] for term in terms
-            ],
-            "routing": self._config.llm.model_dump(mode="json"),
+            "routing": inference_snapshot(self._config.llm, (_SYNOPSIS_OPERATION,)),
         }
         fingerprint = hashlib.sha256(
             json.dumps(inputs, ensure_ascii=False, sort_keys=True).encode("utf-8")
         ).hexdigest()
-        metadata = {"version": 2, "inputs_sha256": fingerprint}
         synopsis = analysis.get("book_synopsis", "")
+        saved = analysis.get("book_synopsis_meta")
         if (
             isinstance(synopsis, str)
             and synopsis.strip()
-            and analysis.get("book_synopsis_meta") == metadata
+            and isinstance(saved, dict)
+            and saved.get("version") == _SYNOPSIS_VERSION
+            and saved.get("inputs_sha256") == fingerprint
+            and isinstance(saved.get("glossary"), str)
+            and _mappings_unchanged(store.read_artifact(saved["glossary"]), mappings)
         ):
             return synopsis
+        snapshot = "preparation/synopsis-glossary/" + content_hash(mappings) + ".json"
+        metadata = {
+            "version": _SYNOPSIS_VERSION,
+            "inputs_sha256": fingerprint,
+            "glossary": snapshot,
+        }
         if progress:
             progress(0, 0, "progress.stage.synopsis")
-        synopsis = self._synopsizer.book_synopsis(digests, style, glossary=terms)
+        style = self._analyzer.style_brief(analysis, terms=matched)
+        synopsis = self._synopsizer.book_synopsis(digests, style, glossary=matched)
         if synopsis:
+            # The snapshot is derived state; write it before the analysis that references it.
+            store.write_artifact(snapshot, mappings)
             analysis["book_synopsis"] = synopsis
             analysis["book_synopsis_meta"] = metadata
             store.save_analysis(analysis)
@@ -135,55 +173,46 @@ class BookUnderstandingService:
             for ci, ch in loaded.items()
             if ch.text_segments
         }
+        policy = self._config.language_policy("analysis").task_fingerprint("chapter_digest")
         fingerprint = content_hash(
-            [
-                self._config.language_policy("analysis").task_fingerprint("chapter_digest"),
-                self._config.llm.model_dump(mode="json"),
-            ]
+            [policy, inference_snapshot(self._config.llm, (_DIGEST_OPERATION,))]
         )
         source_hashes = {
             ci: hashlib.sha256(source.encode("utf-8")).hexdigest() for ci, source in sources.items()
         }
-        cache_keys = {}
-        for ci in sources:
-            cache_keys[ci] = (
-                "preparation/digests/"
-                + content_hash(
-                    [
-                        _DIGEST_VERSION,
-                        source_hashes[ci],
-                        fingerprint,
-                        self._config.llm.model_dump(mode="json"),
-                    ]
-                )
-                + ".json"
+
+        def save_digest(ci: int, digest: str) -> None:
+            chapter = loaded[ci]
+            chapter.meta.update(
+                source_digest=digest,
+                source_digest_complete=True,
+                source_digest_policy=fingerprint,
+                source_digest_version=_DIGEST_VERSION,
+                source_digest_sha256=source_hashes[ci],
             )
-            saved = store.read_artifact(cache_keys[ci])
+            store.save_chapter(chapter)
+
+        cache_keys = {}
+        todo = []
+        for ci, source in sources.items():
+            chapter = loaded[ci]
+            source_hash = source_hashes[ci]
             if (
-                (
-                    not _digest_complete(loaded[ci])
-                    or loaded[ci].meta.get("source_digest_policy") != fingerprint
-                    or loaded[ci].meta.get("source_digest_sha256") != source_hashes[ci]
-                )
-                and isinstance(saved, dict)
-                and isinstance(saved.get("digest"), str)
-                and saved["digest"]
+                _digest_complete(chapter)
+                and chapter.meta.get("source_digest_sha256") == source_hash
+                and chapter.meta.get("source_digest_policy") == fingerprint
             ):
-                loaded[ci].meta.update(
-                    source_digest=saved["digest"],
-                    source_digest_complete=True,
-                    source_digest_policy=fingerprint,
-                    source_digest_version=_DIGEST_VERSION,
-                    source_digest_sha256=source_hashes[ci],
-                )
-                store.save_chapter(loaded[ci])
-        todo = [
-            (ci, source)
-            for ci, source in sources.items()
-            if not _digest_complete(loaded[ci])
-            or loaded[ci].meta.get("source_digest_policy") != fingerprint
-            or loaded[ci].meta.get("source_digest_sha256") != source_hashes[ci]
-        ]
+                continue
+
+            key_hash = content_hash([_DIGEST_VERSION, source_hash, fingerprint])
+            key = f"preparation/digests/{key_hash}.json"
+            digest = _read_cached_digest(store, key)
+            if digest is None:
+                cache_keys[ci] = key
+                todo.append((ci, source))
+            else:
+                save_digest(ci, digest)
+
         failed: list[int] = []
         error: Exception | None = None
         if todo:
@@ -207,13 +236,8 @@ class BookUnderstandingService:
                         error = error or exc
                         digest = ""
                     if digest:
-                        loaded[ci].meta["source_digest"] = digest
-                        loaded[ci].meta["source_digest_complete"] = True
-                        loaded[ci].meta["source_digest_policy"] = fingerprint
-                        loaded[ci].meta["source_digest_version"] = _DIGEST_VERSION
-                        loaded[ci].meta["source_digest_sha256"] = source_hashes[ci]
                         store.write_artifact(cache_keys[ci], {"digest": digest})
-                        store.save_chapter(loaded[ci])
+                        save_digest(ci, digest)
                         store.log_event(
                             "book_understanding_chapter_digest_saved", chapter=ci, digest=digest
                         )

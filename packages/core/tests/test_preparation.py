@@ -164,8 +164,8 @@ def test_preparation_does_not_seed_glossary(tmp_path, entry_point, book_understa
     resumed_client = FakeClient(handler=handler)
     getattr(Orchestrator(config, client=resumed_client, storage=store), entry_point)(str(source))
     assert store.all_terms() == original_terms
-    expected = ["synopsis.book"] if book_understanding and entry_point != "prepare" else []
-    assert [call["operation"] for call in resumed_client.calls] == expected
+    # A newly added mapping was never part of the synopsis snapshot, so the synopsis is reused.
+    assert resumed_client.calls == []
 
 
 def test_synopsis_interrupt_resumes_without_repeating_prescan_or_style(tmp_path):
@@ -190,8 +190,9 @@ def test_synopsis_interrupt_resumes_without_repeating_prescan_or_style(tmp_path)
     assert [call["operation"] for call in client.calls] == ["synopsis.book"]
     resumed_analysis = store.load_analysis() or {}
     metadata = resumed_analysis.pop("book_synopsis_meta")
-    assert metadata["version"] == 2
+    assert metadata["version"] == 3
     assert len(metadata["inputs_sha256"]) == 64
+    assert store.read_artifact(metadata["glossary"]) == {}
     assert resumed_analysis == {
         **(analysis or {}),
         "book_synopsis": "全书概览：主线与人物关系，整体基调。",
@@ -201,6 +202,43 @@ def test_synopsis_interrupt_resumes_without_repeating_prescan_or_style(tmp_path)
     cached_client = FakeClient(handler=routing_handler)
     Orchestrator(config, client=cached_client, storage=store).prepare_for_translation(str(source))
     assert cached_client.calls == []
+
+
+@pytest.mark.parametrize("operation", ["translation.body", "synopsis.book", "synopsis.chapter"])
+def test_resume_invalidates_only_affected_synopsis_operations(tmp_path, operation):
+    source, config, store = _preparation_inputs(tmp_path)
+    model = "deepseek/deepseek-flash"
+
+    def llm_with_thinking(thinking):
+        return Config.from_dict(
+            {
+                "llm": {
+                    "preset": "deepseek",
+                    "routes": {operation: {"model": model, "thinking": thinking}},
+                }
+            }
+        ).llm
+
+    config.llm = llm_with_thinking("off")
+    Orchestrator(
+        config, client=FakeClient(handler=routing_handler), storage=store
+    ).prepare_for_translation(str(source))
+
+    def resumed_handler(messages, tier, json_mode):
+        if "chapter digest writer" in messages[0]["content"]:
+            return "Revised chapter digest."
+        return routing_handler(messages, tier, json_mode)
+
+    config.llm = llm_with_thinking("max")
+    client = FakeClient(handler=resumed_handler)
+    Orchestrator(config, client=client, storage=store).prepare_for_translation(str(source))
+
+    expected = []
+    if operation == "synopsis.chapter":
+        expected += ["synopsis.chapter"] * len(store.load_manifest()["chapters"])
+    if operation in {"synopsis.book", "synopsis.chapter"}:
+        expected.append("synopsis.book")
+    assert [call["operation"] for call in client.calls] == expected
 
 
 def test_style_failure_after_prescan_keeps_initialization_uncommitted(tmp_path):
