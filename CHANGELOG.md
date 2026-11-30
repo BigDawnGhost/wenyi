@@ -12,6 +12,22 @@ Historical releases remain available in the repository's GitHub Releases pages.
 ## Unreleased
 _No changes recorded._
 
+## v1.8.1 - 2026-11-30
+- Bug fixes
+  - ui: swap glossary export and import icons
+  - prepare: bind chapter digests to their own inference route
+  - progress: preserve literal chapter titles across clients
+  - desktop: clean up unused IPC error codes
+  - prepare: align synopsis generation inputs with digest-matched [target, type, gender] cache snapshot
+  - ui: recognise review phases from progress.stage keys
+  - cli: render pipeline progress keys in English for terminal and machine output
+  - prepare: stabilize book synopsis cache key across resumes
+- Documentation
+  - move the Read Frog banner to the community section
+  - use standalone text links for the documentation
+  - streamline bilingual READMEs and illustrate the translation pipeline
+  - organize navigation by guide, development and reference
+
 ## v1.8.0 - 2026-11-27
 - Features
   - desktop: add persistent interface zoom with a keyboard shortcut to reset it
