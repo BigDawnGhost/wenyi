@@ -80,11 +80,12 @@ export function NotificationToaster() {
     // exit then run on that one number: slowing the whole stack, and giving the
     // dismissal a lift-and-collapse that the unmount timer interrupts part-way.
     // Bring the duration onto the same scale and make the exit a fade in place,
-    // so leaving costs the same beat as everything else.
+    // so leaving costs the same beat as everything else. Sonner spells out each
+    // removed state in longer selectors, so only !important holds for all of them.
     tag.textContent = [
-      "[data-sonner-toast][data-removed='true']{--y:none;" +
-        "height:var(--initial-height);" +
-        "transition:opacity 200ms ease-out}",
+      "[data-sonner-toast][data-removed='true']{--y:none!important;" +
+        "height:var(--initial-height)!important;" +
+        "transition:opacity 200ms ease-out!important}",
     ].join("");
     document.head.append(tag);
     return () => tag.remove();
@@ -106,21 +107,23 @@ export function NotificationToaster() {
       // Cap the stack so repeated notifications do not fill the content pane.
       visibleToasts={3}
       // Gaps in the stack should not swallow clicks aimed at the page beneath.
-      className="pointer-events-none z-[200]"
+      className="pointer-events-none !z-[200]"
       duration={5000}
       icons={{ close: <X className="h-4 w-4" aria-hidden="true" /> }}
       toastOptions={{
+        // Sonner styles these parts with attribute selectors that outrank a utility
+        // class, so every property it also sets needs the important modifier.
         classNames: {
           // Sonner removes a dismissed toast on a fixed timer, so a long
           // transition gets cut off mid-flight and reads as a frozen frame
           // followed by a pop. Keep the movement inside that window.
-          toast: "pointer-events-none min-h-16 items-start gap-3 rounded-xl py-5 pl-4 pr-16 text-sm "
-            + "shadow-e4",
+          toast: "pointer-events-none min-h-16 !items-start !gap-3 !rounded-xl !py-5 !pl-4 !pr-16 !text-sm "
+            + "!shadow-e4",
           // Only the adapter's inline text, not the layout boxes, takes a hit.
           content: "pointer-events-none min-w-0",
-          icon: "m-0 h-5 w-5 [&_svg]:m-0",
+          icon: "!m-0 !h-5 !w-5 [&_svg]:!m-0",
           // Keep Sonner's dismissal behavior, but move the target inside the card.
-          closeButton: "pointer-events-auto left-auto right-2.5 top-2.5 h-11 w-11 transform-none rounded-lg border-0 "
+          closeButton: "pointer-events-auto !left-auto !right-2.5 !top-2.5 !h-11 !w-11 !transform-none !rounded-lg !border-0 "
             + "!bg-transparent !text-inherit hover:!bg-hover focus-visible:!bg-hover active:!bg-selected",
         },
       }}

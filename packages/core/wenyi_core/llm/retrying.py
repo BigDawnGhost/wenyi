@@ -12,6 +12,7 @@ from email.utils import parsedate_to_datetime
 from typing import Any, ClassVar, Final
 
 import httpx
+import httpx2
 from tenacity import (
     RetryCallState,
     retry,
@@ -27,6 +28,26 @@ _LOGGER = logging.getLogger(__name__)
 _RETRYABLE_STATUS_CODES = {408, 409, 429}
 # Provider stops that should leave Review resumable even when automatic retry gives up.
 _RESUMABLE_INTERRUPT_STATUS_CODES = frozenset({402, 408, 409, 429})
+# The OpenAI SDK raises HTTPX2 errors; the Google SDK still raises HTTPX errors.
+_PERMANENT_TRANSPORT_ERRORS = (
+    httpx.InvalidURL,
+    httpx.LocalProtocolError,
+    httpx.UnsupportedProtocol,
+    httpx2.InvalidURL,
+    httpx2.LocalProtocolError,
+    httpx2.UnsupportedProtocol,
+    ssl.SSLCertVerificationError,
+)
+_TIMEOUT_ERRORS = (TimeoutError, httpx.TimeoutException, httpx2.TimeoutException)
+_CONNECTION_ERRORS = (
+    ConnectionError,
+    httpx.NetworkError,
+    httpx.ProxyError,
+    httpx.RemoteProtocolError,
+    httpx2.NetworkError,
+    httpx2.ProxyError,
+    httpx2.RemoteProtocolError,
+)
 _MAX_WAIT_SECONDS = 30.0
 _FALLBACK_WAIT = wait_random_exponential(multiplier=1, max=_MAX_WAIT_SECONDS)
 
@@ -204,27 +225,13 @@ def retry_reason(error: Any, *, operation: str | None = None) -> str | None:
     if any(isinstance(item, EmptyResponseError) for item in chain):
         return "empty_response"
 
-    permanent_types = (
-        httpx.InvalidURL,
-        httpx.LocalProtocolError,
-        httpx.UnsupportedProtocol,
-        ssl.SSLCertVerificationError,
-    )
-    if any(isinstance(item, permanent_types) for item in chain):
+    if any(isinstance(item, _PERMANENT_TRANSPORT_ERRORS) for item in chain):
         return None
 
     for item in chain:
-        if isinstance(item, (TimeoutError, httpx.TimeoutException)) or is_sdk_timeout_error(item):
+        if isinstance(item, _TIMEOUT_ERRORS) or is_sdk_timeout_error(item):
             return "timeout"
-        if is_connection_error(item) or isinstance(
-            item,
-            (
-                ConnectionError,
-                httpx.NetworkError,
-                httpx.ProxyError,
-                httpx.RemoteProtocolError,
-            ),
-        ):
+        if is_connection_error(item) or isinstance(item, _CONNECTION_ERRORS):
             return "connection"
     return None
 

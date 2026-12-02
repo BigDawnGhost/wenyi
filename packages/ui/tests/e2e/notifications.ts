@@ -46,6 +46,32 @@ export function registerTests() {
     await expect(back).toBeVisible();
   });
 
+  test("a dismissed notification keeps its layer and fades out without moving", async ({ page }) => {
+    await page.goto("/tests/notifications-harness.html");
+    await page.getByRole("button", { name: "Notify error", exact: true }).click();
+    const notice = page.locator("[data-sonner-toast]");
+    await expect(notice).toHaveAttribute("data-mounted", "true");
+    await expect(page.locator("[data-sonner-toaster]")).toHaveCSS("z-index", "200");
+    await notice.evaluate(element => Promise.all(element.getAnimations().map(item => item.finished)));
+    // Sonner unmounts the card after its own short timer, so sample the exit in the page.
+    const exit = await notice.evaluate(async element => {
+      const before = element.getBoundingClientRect();
+      element.querySelector<HTMLElement>("[data-close-button]")!.click();
+      while (element.getAttribute("data-removed") !== "true") await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+      const after = element.getBoundingClientRect();
+      const { transitionProperty, transitionDuration } = getComputedStyle(element);
+      return {
+        moved: after.y - before.y, resized: after.height - before.height,
+        transitionProperty, transitionDuration,
+      };
+    });
+    expect(exit).toEqual({
+      moved: 0, resized: 0, transitionProperty: "opacity", transitionDuration: "0.2s",
+    });
+    await expect(notice).toHaveCount(0);
+  });
+
   for (const theme of ["light", "dark"] as const) {
     test(`every notification type follows the explicit ${theme} theme`, async ({ page }, info) => {
       await page.emulateMedia({ colorScheme: theme === "dark" ? "light" : "dark" });
@@ -55,7 +81,7 @@ export function registerTests() {
         await page.getByRole("button", { name: `Notify ${kind}`, exact: true }).click();
         const notice = page.locator("[data-sonner-toast]").filter({ hasText: `${kind} notification` });
         await expect(notice).toBeVisible();
-        await expect(page.locator("[data-sonner-toaster]")).toHaveAttribute("data-theme", theme);
+        await expect(page.locator("[data-sonner-toaster]")).toHaveAttribute("data-sonner-theme", theme);
         const tone = kind === "message" ? "card" : `status-${kind === "error" ? "danger" : kind}`;
         await expectTokenColor(notice, "background-color", tone);
         await expectTokenColor(notice, "color", `${tone}-foreground`);
@@ -83,15 +109,15 @@ export function registerTests() {
     const notice = page.locator("[data-sonner-toast]");
     const toaster = page.locator("[data-sonner-toaster]");
     await page.getByRole("button", { name: "Use dark theme", exact: true }).click();
-    await expect(toaster).toHaveAttribute("data-theme", "dark");
+    await expect(toaster).toHaveAttribute("data-sonner-theme", "dark");
     await expectTokenColor(notice, "background-color", "status-danger");
     const darkColor = await notice.evaluate(element => getComputedStyle(element).backgroundColor);
     await page.getByRole("button", { name: "Use system theme", exact: true }).click();
-    await expect(toaster).toHaveAttribute("data-theme", "light");
+    await expect(toaster).toHaveAttribute("data-sonner-theme", "light");
     await expectTokenColor(notice, "background-color", "status-danger");
     await expect(notice).not.toHaveCSS("background-color", darkColor);
     await page.emulateMedia({ colorScheme: "dark" });
-    await expect(toaster).toHaveAttribute("data-theme", "dark");
+    await expect(toaster).toHaveAttribute("data-sonner-theme", "dark");
     await expect(notice).toHaveCSS("background-color", darkColor);
     await expectQuietLabelContrast(notice);
   });

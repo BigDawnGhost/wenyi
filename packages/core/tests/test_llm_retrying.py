@@ -10,8 +10,9 @@ from typing import Any
 from unittest.mock import patch
 
 import httpx
+import httpx2
 import pytest
-from openai import APIConnectionError, APITimeoutError
+from openai import APIConnectionError, APITimeoutError, OpenAI
 from wenyi_core.agents.synopsis import Synopsizer
 from wenyi_core.agents.translator import Translator
 from wenyi_core.config import Config, LLMConfig
@@ -108,15 +109,31 @@ def test_server_retry_override_takes_precedence_over_status():
 
 
 def test_only_transient_transport_errors_are_retryable():
-    request = httpx.Request("POST", "https://example.invalid/v1")
+    request = httpx2.Request("POST", "https://example.invalid/v1")
     assert retry_reason(TimeoutError()) == "timeout"
     assert retry_reason(APITimeoutError(request)) == "timeout"
     assert retry_reason(ConnectionError()) == "connection"
     assert retry_reason(APIConnectionError(request=request)) == "connection"
-    assert retry_reason(httpx.RemoteProtocolError("remote closed")) == "connection"
-    assert retry_reason(httpx.UnsupportedProtocol("bad scheme")) is None
-    assert retry_reason(httpx.InvalidURL("bad url")) is None
     assert retry_reason(RuntimeError("application failure")) is None
+
+
+@pytest.mark.parametrize("transport", [httpx, httpx2])
+def test_both_sdk_transports_classify_errors_alike(transport):
+    assert retry_reason(transport.ReadTimeout("slow")) == "timeout"
+    assert retry_reason(transport.ConnectError("refused")) == "connection"
+    assert retry_reason(transport.ProxyError("proxy")) == "connection"
+    assert retry_reason(transport.RemoteProtocolError("remote closed")) == "connection"
+    assert retry_reason(transport.LocalProtocolError("bad header")) is None
+    assert retry_reason(transport.UnsupportedProtocol("bad scheme")) is None
+    assert retry_reason(transport.InvalidURL("bad url")) is None
+
+
+def test_openai_sdk_reports_a_malformed_endpoint_without_retrying():
+    """The SDK wraps the transport error, so only its cause shows the failure is permanent."""
+    sdk = OpenAI(api_key="test", base_url="htp://example.invalid/v1", max_retries=0)
+    with pytest.raises(APIConnectionError) as failure:
+        sdk.models.list()
+    assert retry_reason(failure.value) is None
 
 
 def test_empty_model_response_is_retryable():

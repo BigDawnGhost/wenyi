@@ -9,12 +9,13 @@ from __future__ import annotations
 import os
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
 import pytest
 from bs4 import BeautifulSoup, Tag
-from wenyi_core.assemble.epub_navigation import _rewrite_opf_metadata
+from wenyi_core.assemble.epub_navigation import _rewrite_opf_metadata, _rewrite_toc
 from wenyi_core.assemble.html_resources import _load_html_resource
 from wenyi_core.assemble.writer import assemble
 from wenyi_core.config import Config
@@ -305,6 +306,34 @@ class TestOpfMetadataFallbacks(unittest.TestCase):
         # No dc:title/title element exists, so the title branch leaves the OPF otherwise
         # untouched (the fallback exists for damaged metadata, not synthesis).
         self.assertNotIn("<dc:title>", text)
+
+
+def test_package_and_ncx_rewrites_keep_xml_namespaces():
+    """Losing a namespace leaves well-formed XML that readers reject as an EPUB package."""
+    opf = (
+        '<package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata '
+        'xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Old</dc:title>'
+        "<dc:language>ja</dc:language></metadata></package>"
+    )
+    package = ET.fromstring(
+        _rewrite_opf_metadata(opf.encode(), book_title="New", lang="en", force_horizontal=False)
+    )
+    ns = {"opf": "http://www.idpf.org/2007/opf", "dc": "http://purl.org/dc/elements/1.1/"}
+    assert package.findtext("opf:metadata/dc:title", namespaces=ns) == "New"
+    assert package.findtext("opf:metadata/dc:language", namespaces=ns) == "en"
+
+    ncx = (
+        '<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><navMap><navPoint>'
+        '<navLabel><text>Old</text></navLabel><content src="a.xhtml"/></navPoint></navMap></ncx>'
+    )
+    entry = {"toc_path": "toc.ncx", "node_index": 0, "raw_href": "a.xhtml"}
+    toc = ET.fromstring(
+        _rewrite_toc(
+            ncx.encode(), [{**entry, "title_translated": "New"}], is_ncx=True, toc_path="toc.ncx"
+        )
+    )
+    ns = {"ncx": "http://www.daisy.org/z3986/2005/ncx/"}
+    assert toc.findtext("ncx:navMap/ncx:navPoint/ncx:navLabel/ncx:text", namespaces=ns) == "New"
 
 
 if __name__ == "__main__":

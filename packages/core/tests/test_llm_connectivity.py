@@ -6,7 +6,7 @@ import json
 from threading import Event
 from types import SimpleNamespace
 
-import httpx
+import httpx2
 import pytest
 import yaml
 from openai import APIConnectionError, APIStatusError
@@ -69,12 +69,12 @@ def _response(content="OK", finish_reason="stop"):
 
 
 def _status_error(status: int) -> APIStatusError:
-    request = httpx.Request(
+    request = httpx2.Request(
         "POST", "https://example.invalid", headers={"Authorization": f"Bearer {SECRET}"}
     )
     return APIStatusError(
         f"Bearer {SECRET}",
-        response=httpx.Response(status, request=request),
+        response=httpx2.Response(status, request=request),
         body={"key": SECRET},
     )
 
@@ -157,7 +157,7 @@ def test_transient_failures_are_not_retried(sdk):
 
 
 def test_connection_errors_are_reported(sdk):
-    sdk.behaviors["big"] = APIConnectionError(request=httpx.Request("POST", "https://x.invalid"))
+    sdk.behaviors["big"] = APIConnectionError(request=httpx2.Request("POST", "https://x.invalid"))
     [result] = probe_connections(_config(), ("translation.body",))
     assert (result.ok, result.category) == (False, "connection_failed")
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-import httpx
+import httpx2
 import pytest
 from openai import APIConnectionError, APIStatusError
 from wenyi_core.llm.configuration import ProviderConfig
@@ -16,11 +16,11 @@ SECRET = "fake-listing-secret-not-a-real-key"
 
 
 def _status_error(status: int) -> APIStatusError:
-    request = httpx.Request(
+    request = httpx2.Request(
         "GET", "https://example.invalid/models", headers={"Authorization": f"Bearer {SECRET}"}
     )
     return APIStatusError(
-        f"Bearer {SECRET}", response=httpx.Response(status, request=request), body={"k": SECRET}
+        f"Bearer {SECRET}", response=httpx2.Response(status, request=request), body={"k": SECRET}
     )
 
 
@@ -96,7 +96,7 @@ def test_http_failures_are_classified_without_leaking_secrets(sdk, monkeypatch, 
 
 def test_connection_errors_are_reported(sdk, monkeypatch):
     monkeypatch.setenv("LIST_KEY", SECRET)
-    sdk.listing = APIConnectionError(request=httpx.Request("GET", "https://example.invalid"))
+    sdk.listing = APIConnectionError(request=httpx2.Request("GET", "https://example.invalid"))
     assert list_connection_models(_connection()).category == "connection_failed"
 
 

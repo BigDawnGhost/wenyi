@@ -24,7 +24,7 @@ toolchain's own standard-library notices are in `wenyi_core/_licenses/rust-std/`
 | `aho-corasick` | `1.1.5` | `Unlicense OR MIT` | [`COPYING`](#material-007), [`LICENSE-MIT`](#material-008), [`UNLICENSE`](#material-009) |
 | `alloc-no-stdlib` | `2.0.4` | `BSD-3-Clause` | [`LICENSE`](#material-010) |
 | `alloc-stdlib` | `0.2.4` | `BSD-3-Clause` | [`dropbox-allocator`](#material-010) |
-| `anyhow` | `1.0.104` | `MIT OR Apache-2.0` | [`LICENSE-APACHE`](#material-011), [`LICENSE-MIT`](#material-002) |
+| `anyhow` | `1.0.105` | `MIT OR Apache-2.0` | [`LICENSE-APACHE`](#material-011), [`LICENSE-MIT`](#material-002) |
 | `arbitrary` | `1.5.0` | `MIT OR Apache-2.0` | [`LICENSE-APACHE`](#material-004), [`LICENSE-MIT`](#material-012), [`src/lib.rs#L1-L7`](#material-013) |
 | `base64` | `0.22.1` | `MIT OR Apache-2.0` | [`LICENSE-APACHE`](#material-004), [`LICENSE-MIT`](#material-014) |
 | `bitflags` | `2.13.2` | `MIT OR Apache-2.0` | [`LICENSE-APACHE`](#material-004), [`LICENSE-MIT`](#material-015), [`src/lib.rs#L1-L9`](#material-016) |

@@ -5,7 +5,7 @@ import logging
 import traceback
 from types import SimpleNamespace
 
-import httpx
+import httpx2
 import pytest
 from openai import APIStatusError
 from wenyi_core.llm.configuration import LLMConfig
@@ -36,10 +36,10 @@ def client_with_failure(*, credentials=True, status=503, other_secret=None):
 
     def create(**kwargs):
         calls.append(kwargs)
-        response = httpx.Response(
+        response = httpx2.Response(
             status,
             headers={"x-request-id": f"request-{SECRET}-{other_secret or ''}", "retry-after": "0"},
-            request=httpx.Request(
+            request=httpx2.Request(
                 "POST", "https://example.invalid", headers={"Authorization": f"Bearer {SECRET}"}
             ),
         )

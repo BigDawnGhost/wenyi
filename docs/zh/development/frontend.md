@@ -193,6 +193,10 @@ Radix Select 的 Portal 选项必须能在弹窗上方使用。不要改用会�
 `packageManager` 字段固定的 pnpm 9 版本。Node 26 不再内置 Corepack；通过 npm 或工具
 版本管理器单独安装 pnpm 后，再运行 `pnpm install --frozen-lockfile`。
 尚无 Playwright Chromium 时执行 `pnpm -C apps/web exec playwright install chromium`。
+
+两个应用使用 TypeScript 7 做类型检查。仓库根目录和 `packages/ui` 保留 TypeScript 5，因为
+`openapi-typescript` 和共享的源码检查使用它的 JavaScript 编译器 API，而 TypeScript 7.0 不提供该 API。
+
 从仓库根目录运行：
 
 ```bash

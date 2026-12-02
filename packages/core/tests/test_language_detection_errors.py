@@ -2,7 +2,7 @@
 
 import json
 
-import httpx
+import httpx2
 import pytest
 from openai import APIStatusError
 from typer.testing import CliRunner
@@ -29,11 +29,11 @@ def _inputs(tmp_path):
 
 
 def _failure(status):
-    request = httpx.Request("POST", "https://provider.example/chat")
+    request = httpx2.Request("POST", "https://provider.example/chat")
     body = {"error": {"message": "private_response_placeholder"}}
     return APIStatusError(
         "private_response_placeholder",
-        response=httpx.Response(status, request=request, json=body),
+        response=httpx2.Response(status, request=request, json=body),
         body=body,
     )
 
