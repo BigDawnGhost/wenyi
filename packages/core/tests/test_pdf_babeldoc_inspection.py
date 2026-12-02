@@ -192,17 +192,19 @@ def test_native_outline_matches_pypdf(tmp_path, monkeypatch):
     writer = PdfWriter()
     for _ in range(6):
         add_page(writer)
-    part = writer.add_outline_item("Part", 0)
-    chapter = writer.add_outline_item("First Chapter", 0, parent=part)
-    writer.add_outline_item("Too deep", 1, parent=chapter)
-    writer.add_outline_item("  最初の章  ", 0, parent=part, color=(0, 0, 1), italic=True)
-    writer.add_outline_item("Old", 3)
-    last = pdf_dictionary(writer.add_outline_item("New", 3).get_object())
+    part = writer.add_outline_item(title="Part", page_number=0)
+    chapter = writer.add_outline_item(title="First Chapter", page_number=0, parent=part)
+    writer.add_outline_item(title="Too deep", page_number=1, parent=chapter)
+    writer.add_outline_item(
+        title="  最初の章  ", page_number=0, parent=part, color=(0, 0, 1), italic=True
+    )
+    writer.add_outline_item(title="Old", page_number=3)
+    last = pdf_dictionary(writer.add_outline_item(title="New", page_number=3).get_object())
     # Explicit, without a GoTo action.
     last[NameObject("/Dest")] = pdf_dictionary(last.pop("/A").get_object())["/D"]
-    heading = writer.add_outline_item("No destination", None)
-    writer.add_outline_item("Child of heading", 4, parent=heading)
-    writer.add_outline_item("   ", 5)
+    heading = writer.add_outline_item(title="No destination", page_number=None)
+    writer.add_outline_item(title="Child of heading", page_number=4, parent=heading)
+    writer.add_outline_item(title="   ", page_number=5)
     pdf = write_pdf(writer, tmp_path)
     expected = [(0, "最初の章"), (3, "New"), (4, "Child of heading")]
     assert _epub_native.PdfInspection(pdf).outline() is not None
@@ -219,7 +221,7 @@ def test_outline_uses_pypdf_for_unusual_bookmarks(tmp_path, monkeypatch, kind, e
     writer = PdfWriter()
     for _ in range(2):
         add_page(writer)
-    item = pdf_dictionary(writer.add_outline_item("Title", 1).get_object())
+    item = pdf_dictionary(writer.add_outline_item(title="Title", page_number=1).get_object())
     action = pdf_dictionary(item, "/A")
     if kind == "named":
         writer.add_named_destination("chapter", 1)
@@ -249,7 +251,7 @@ def test_ingest_reuses_pdf_inspection(tmp_path, monkeypatch, compatibility):
         ),
         Font=simple_font(),
     )
-    writer.add_outline_item("Title", page)
+    writer.add_outline_item(title="Title", page_number=page)
     pdf = write_pdf(writer, tmp_path)
     open_native = Mock(wraps=_epub_native.PdfInspection)
     monkeypatch.setattr(_epub_native, "PdfInspection", open_native)
