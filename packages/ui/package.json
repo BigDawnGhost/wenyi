@@ -36,7 +36,7 @@
     "react-dropzone": "^14.2.0",
     "react-hook-form": "^7.92.0",
     "react-router-dom": "^7.18.7",
-    "sonner": "^1.5.0",
+    "sonner": "^2.0.8",
     "tailwind-merge": "^2.5.0",
     "zod": "^3.23.0"
   },
