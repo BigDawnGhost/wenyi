@@ -134,6 +134,21 @@ Wenyi is a personal project created to help bring books and long-form writing ac
   <a href="https://www.readfrog.app/zh?utm_source=github&utm_medium=readme&utm_campaign=wenyi&utm_content=en" target="_blank"><img src="docs/images/read-frog-banner.png" alt="陪读蛙：在浏览器里沉浸式双语翻译网页、划词与 YouTube 字幕，免费安装，开始翻译。" /></a>
 </p>
 
+## Sponsors
+
+<table>
+  <tr>
+    <td align="center" width="240">
+      <a href="https://queryone.casa" target="_blank">
+        <img src="docs/images/queryone-logo.svg" alt="QueryOne api" width="200" />
+      </a>
+    </td>
+    <td>
+      Thanks to <a href="https://queryone.casa" target="_blank"><b>QueryOne api</b></a> for sponsoring this project! Built for <b>ultra-low pricing</b>, QueryOne provides an official-protocol AI API relay (Claude / OpenAI / Gemini) ideal for token-heavy book translation in Wenyi, Claude Code, Codex, and custom SDKs — alongside <b>direct account top-ups</b> (Claude, ChatGPT, Gemini, Grok) and an integrated <b>Infinite Canvas</b> for multimodal image &amp; video creation. Get started at <a href="https://queryone.casa" target="_blank">queryone.casa</a>.
+    </td>
+  </tr>
+</table>
+
 ## Star history
 
 <div align="center">
