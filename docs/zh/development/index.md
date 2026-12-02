@@ -11,6 +11,7 @@
 | 启动或修改 API、worker 和 Web 宿主 | [Web 开发](web.md) |
 | 启动或修改原生应用与本地引擎 | [Desktop 开发](desktop.md) |
 | 修改共享 UI、路由、加载和交互约定 | [前端规范](frontend.md) |
+| 选择颜色、间距、圆角或动效 | [设计令牌](design-tokens.md) |
 | 构建与发布桌面安装包及更新 | [桌面发布](releasing.md) |
 | 将 CLI 和 Core 发布到 PyPI | [Python 包发布](publishing.md) |
 

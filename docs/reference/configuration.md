@@ -32,7 +32,7 @@ and direct Core configuration validation reject unknown fields.
 - Web initializes global defaults from `WENYI_CONFIG` (default `config.yaml`);
   saved global settings live in PostgreSQL and do not rewrite the CLI file.
 - Desktop initializes settings from built-in defaults and saves them in the
-  selected [data root's catalog](../guide/desktop.md#data-locations-and-backups).
+  selected [data root's catalog](../guide/desktop-data.md#data-locations-and-backups).
   It does not read the CLI's current-directory config or import Web projects.
 - Web/Desktop global settings own connections, model definitions, presets, and
   provider quotas. Project configuration selects registered connection/model pairs through
@@ -189,7 +189,7 @@ llm:
 Replace the model placeholder with one supported by the endpoint.
 Use `wenyi models list`, `models explain --operation ID`, and
 `models check --for prepare|translate|review` for local checks.
-Only `models ping` sends live probes; see the [CLI reference](../guide/cli.md#model-commands).
+Only `models ping` sends live probes; see the [CLI reference](cli.md#model-commands).
 
 ### Provider options
 
@@ -268,9 +268,9 @@ its stage is disabled; reachable checks follow the selected workflow switches.
 | `analysis.style` | Style and character-voice analysis |
 | `synopsis.chapter` | Chapter digest |
 | `synopsis.book` | Whole-book synopsis |
-| `translation.body` | Body translation, including precision drafts |
+| `translation.body` | Body translation, including the three drafts |
 | `translation.title` | Chapter and TOC titles |
-| `polish.body` | Polishing, including precision synthesis |
+| `polish.body` | Polishing, including three-draft synthesis |
 | `glossary.extract` | Glossary extraction |
 | `glossary.align_history` | Earlier translation alignment |
 | `glossary.note` | Maintain incremental notes for translated batches |
@@ -353,7 +353,7 @@ indexed publication can finish from saved candidates.
 Usage remains cumulative, with independent operation, provider, and model
 views. Model, endpoint, and options distinguish inference identities. Failed parsing and retries
 can still consume tokens. Missing provider counters are not invented.
-Use [CLI inspection and migrations](../guide/cli.md#automation); ledger internals
+Use [CLI inspection and migrations](cli.md); ledger internals
 are covered in [pipeline development](../development/pipeline.md).
 
 ## Pipeline
@@ -385,7 +385,7 @@ synthesis**, not a winner-selection contest. It uses `translation.body` and
 `polish.body`; a normal batch makes four calls versus two for standard translation
 with polishing. Three-draft concurrency is built in, not a user setting.
 Keep the mode/configuration consistent to reuse checkpoints. Structural retry
-exhaustion pauses precision work without paragraph splitting; standard translation
+exhaustion pauses three-draft work without paragraph splitting; standard translation
 can fall back to individual paragraphs. Retries also consume usage.
 
 Rolling context selects the newest contiguous translations that fit, including
@@ -435,24 +435,13 @@ limitations belong in [formats](formats.md).
 | `pipeline.review_clean_confirmations` | `2` | Consecutive clean whole-book confirmations; `1`–`2`. |
 | `pipeline.review_autofix` | `true` | Publish Review revisions to formal chapter translations. |
 
-**Review may change formal translations by default.** Shadow revisions and
-publication are distinct: disabling `review_fix_loop` does not disable Autofix.
-For reports without starting new formal writeback, set `pipeline.review_autofix: false`, or
-run `wenyi review INPUT --no-autofix`. `--autofix` forces publication when YAML
-has disabled it; without either flag, the command inherits YAML.
-An already-started Autofix publication with a saved `applying` record is recovered
-before this switch is checked, so disabling it does not cancel pending writeback.
+`review_fix_loop` controls only temporary revisions. Turning it off does **not** stop
+Autofix from changing the saved translation; use `review_autofix` for that.
 
-Autofix publishes folded Review changes and can verify/fix remaining issues
-against the updated text. It changes chapter translations, not the glossary.
-Read the consolidated result and publication record before relying on it.
-Matching content, Review configuration/model identity, guidance, and glossary
-allow reuse or resume; Review does not always start a new timestamped run.
-
-`translate --polish/--no-polish` and `--review/--no-review` override their
-respective fields. `translate` has no `--no-autofix` flag: use YAML to keep its
-automatic Review from starting new publication, or skip that Review and run the
-standalone command with `--no-autofix`. See [Review and Autofix](../guide/pipeline.md#review-and-autofix).
+CLI options can override `polish`, `review` and, for the separate `review` command,
+`review_autofix`. `translate` has no `--no-autofix` option. See
+[Review and Autofix](../guide/pipeline.md#review-and-autofix) for how to get suggestions
+only, what happens after an interruption, and when results are reused.
 
 <a id="pdf"></a>
 
@@ -577,4 +566,4 @@ Use the backup to recover custom choices that are still supported by the current
 schema; there is no separate configuration conversion command.
 
 Usage ledgers are run data, not settings. Their conversion and cache-accounting
-rules are documented under [CLI usage ledgers](../guide/cli.md#usage-ledgers).
+rules are documented under [CLI usage ledgers](cli.md#usage-ledgers).

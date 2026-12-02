@@ -19,8 +19,10 @@ Input preservation and export limitations belong to the
 
 The defaults are standard translation, whole-book understanding, polishing,
 annotation alignment, final Review, and **Autofix publishing enabled**.
-Three-draft precision and incremental glossary notes are opt-in.
+Three drafts + synthesis and incremental glossary notes are opt-in.
 The default export is monolingual; a bilingual edition is optional.
+
+![Translation, terminology and review sequence: batches save text before extracting terms; Review checks evidence in a working copy, and Autofix verifies saved text before publishing revisions.](../images/translation-sequence.svg)
 
 <a id="quality-and-cost"></a>
 
@@ -30,7 +32,7 @@ The default export is monolingual; a bilingual edition is optional.
 | --- | --- | --- |
 | Whole-book understanding | Chapter facts and an overview before the first body batch | Reads all chapter source text; long chapters need multiple prescan calls |
 | Polishing | A second pass for target-language expression | Adds a model call to a normal standard batch; fluency is not proof of fidelity |
-| Three-draft precision | Three independent attempts followed by source-aware synthesis | Normally four body-stage calls instead of two with standard translation and polishing |
+| Three drafts + synthesis | Three independent attempts followed by source-aware synthesis | Normally four body-stage calls instead of two with standard translation and polishing |
 | Annotation/style alignment | Places links and mixed formatting in translated text | Partial spans can require additional model calls; uncertain placements use format-specific fallbacks |
 | Review and Autofix | Whole-book consistency checks, evidence gathering and revisions | Can make several passes and additional Fixer calls; publishing changes the saved translation |
 | Larger context or terminology evidence | More cross-passage evidence | Larger prompts and, for evidence production, additional calls |
@@ -108,7 +110,9 @@ step does not synchronize body text or visible contents during export.
 
 No person discovery or whole-book terminology verification runs before translation. Terms are extracted after translation; optional [incremental CLI notes](cli.md#terminology-context) maintain cited facts.
 
-## Three-draft precision
+<a id="three-draft-precision"></a>
+
+## Three drafts + synthesis
 
 `pipeline.translation_mode: three_draft_synthesis` means **three independent drafts followed
 by one source-aware synthesis**, not choosing a winning draft.
@@ -147,28 +151,24 @@ the final glossary, can request evidence for uncertain issues, reconciles confli
 recommendations, and may propose revisions. Additional rounds recheck the revised
 text and add model usage.
 
-**`pipeline.review_autofix` defaults to `true`, so Review can change the saved
-translation.** With Autofix disabled, new Review work produces recommendations
-without publishing them to the book.
+> [!WARNING]
+> `pipeline.review_autofix` defaults to `true`, so Review can change the saved
+> translation. It never changes the glossary.
 
-To request recommendations without starting publication:
+| What you want | What to use |
+| --- | --- |
+| Suggestions only, in the complete workflow | `pipeline.review_autofix: false` |
+| Suggestions only, from a separate Review | `wenyi review book.epub --no-autofix` |
+| Apply fixes even when YAML turns them off | `wenyi review book.epub --autofix` |
+| Skip automatic Review after translation | `pipeline.review: false` or `translate --no-review` |
 
-```bash
-wenyi review book.epub --no-autofix
-```
+Turning Autofix off prevents new changes, but is not an undo. If an earlier run was
+interrupted while writing fixes, the next Review finishes writing them first, even with
+`--no-autofix`.
 
-Use `pipeline.review_autofix: false` for the same preference in the complete workflow.
-`--autofix` forces publishing for an independent Review when that preference is off.
-Disabling Autofix prevents new publication, but an already-started, journaled
-publication is recovered first and can still write formal targets even when this
-invocation uses `--no-autofix`. The switch is not a rollback or a way to cancel
-that committed publication.
-
-`pipeline.review: false` or `translate --no-review` skips the automatic Review stage.
-An explicit `wenyi review` still runs. Matching content, glossary, guidance, language
-policy and model identities reuse a completed result or resume unfinished work;
-**each invocation does not necessarily create a new Review**. Changes to those
-inputs can require a fresh run and new model calls.
+You can still run `wenyi review` when automatic Review is off. If the translation,
+glossary, guidance, language policy and models are unchanged, Review reuses a completed
+result or resumes unfinished work. Otherwise, it may start again and use more tokens.
 
 Review may stop at its round budget, with unresolved issues, or after detecting no
 progress or a revision cycle. A later pass not reporting an issue again is not proof
@@ -186,7 +186,7 @@ the same source.
   does not automatically reprocess them.
 - Resume may first finish terminology extraction for an already translated batch;
   this does not mean the batch is being translated again.
-- Preparation, precision and Review reuse successful matching checkpoints rather than
+- Preparation, three-draft translation and Review reuse successful matching checkpoints rather than
   requesting their completed model stages again. In-flight work without a durable
   success record may need another request.
 - A language-policy or prompt change can rebuild affected derived guidance and incur

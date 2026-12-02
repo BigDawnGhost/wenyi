@@ -85,7 +85,7 @@ Windows 上的 debug Python 覆盖值必须是已存在的可执行文件路径�
 ## 数据根目录所有权
 
 选定的单一根目录拥有应用本地数据。各平台默认路径与手动备份步骤见
-[Desktop 指南](../guide/desktop.md#数据位置与备份)。
+[Desktop 指南](../guide/desktop-data.md#数据位置与备份)。
 
 | 位置 | 所有权与内容 |
 | --- | --- |

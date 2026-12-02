@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="150" viewBox="0 0 860 150" role="img" aria-labelledby="title">
+  <title id="title">文译工作流程</title>
+  <style>
+    text { font-family: -apple-system, "Segoe UI", "Noto Sans", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; text-anchor: middle; }
+    .card { fill: #fcf9f2; stroke: #d4b56a; }
+    .dot { fill: #00263d; }
+    .num { fill: #faefb8; font-size: 13px; font-weight: 600; }
+    .name { fill: #00263d; font-size: 17px; font-weight: 600; }
+    .note { fill: #615b50; font-size: 13px; }
+    .arrow { fill: none; stroke: #d4b56a; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    @media (prefers-color-scheme: dark) {
+      .card { fill: #262626; }
+      .dot { fill: #d4b56a; }
+      .num { fill: #1b1b1b; }
+      .name { fill: #faefb8; }
+      .note { fill: #c4c4c0; }
+    }
+  </style>
+  <rect class="card" x="0.5" y="16.5" width="155" height="128" rx="10"/>
+  <circle class="dot" cx="78" cy="17" r="13"/>
+  <text class="num" x="78" y="21.5">1</text>
+  <text class="name" x="78" y="66">理解全书</text>
+  <text class="note" x="78" y="95">分析文风</text>
+  <text class="note" x="78" y="115">概括章节与全书</text>
+  <path class="arrow" d="M163 75l6 6-6 6"/>
+  <rect class="card" x="176.5" y="16.5" width="155" height="128" rx="10"/>
+  <circle class="dot" cx="254" cy="17" r="13"/>
+  <text class="num" x="254" y="21.5">2</text>
+  <text class="name" x="254" y="66">逐章翻译</text>
+  <text class="note" x="254" y="95">结合全书语境</text>
+  <text class="note" x="254" y="115">按顺序推进</text>
+  <path class="arrow" d="M339 75l6 6-6 6"/>
+  <rect class="card" x="352.5" y="16.5" width="155" height="128" rx="10"/>
+  <circle class="dot" cx="430" cy="17" r="13"/>
+  <text class="num" x="430" y="21.5">3</text>
+  <text class="name" x="430" y="66">统一术语</text>
+  <text class="note" x="430" y="95">收集人名与术语</text>
+  <text class="note" x="430" y="115">用于后续翻译</text>
+  <path class="arrow" d="M515 75l6 6-6 6"/>
+  <rect class="card" x="528.5" y="16.5" width="155" height="128" rx="10"/>
+  <circle class="dot" cx="606" cy="17" r="13"/>
+  <text class="num" x="606" y="21.5">4</text>
+  <text class="name" x="606" y="66">全书审校</text>
+  <text class="note" x="606" y="95">检查整本译文</text>
+  <text class="note" x="606" y="115">按设置写回修订</text>
+  <path class="arrow" d="M691 75l6 6-6 6"/>
+  <rect class="card" x="704.5" y="16.5" width="155" height="128" rx="10"/>
+  <circle class="dot" cx="782" cy="17" r="13"/>
+  <text class="num" x="782" y="21.5">5</text>
+  <text class="name" x="782" y="66">导出译本</text>
+  <text class="note" x="782" y="95">单语版</text>
+  <text class="note" x="782" y="115">或双语对照版</text>
+</svg>

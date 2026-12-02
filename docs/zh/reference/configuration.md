@@ -2,7 +2,7 @@
 
 本页按设置与默认值提供查询，不描述界面布局或内部协议。
 具体操作见 [CLI](../guide/cli.md)、[Desktop](../guide/desktop.md)、
-[Web](../guide/web.md) 和[工作区](../guide/workspace.md)指南。
+[Web](../guide/web.md) 和[工作台](../guide/workspace.md)指南。
 质量／成本取舍见[翻译流程](../guide/pipeline.md)，
 格式兼容与输出限制见[格式参考](formats.md)。
 
@@ -20,7 +20,7 @@ CLI 读取当前工作目录的 `config.yaml`；使用 `wenyi --config PATH ...`
 | `language` | 源语言与目标语言。 |
 | `llm` | 提供商连接、模型配置、操作路由、配额和预算。 |
 | `segment` | 源文分批与超长段落切分。 |
-| `pipeline` | 准备、翻译、润色、Review 和 PDF 后端。 |
+| `pipeline` | 准备、翻译、润色、审校和 PDF 后端。 |
 | `output` | 单／双语版本、双语样式和说明页。 |
 | `paths` | CLI 状态位置。 |
 
@@ -29,7 +29,7 @@ CLI 读取当前工作目录的 `config.yaml`；使用 `wenyi --config PATH ...`
 - Web 从 `WENYI_CONFIG`（默认 `config.yaml`）初始化总设置；
   保存后的设置位于 PostgreSQL，不改写 CLI 文件。
 - Desktop 从内置默认值初始化设置，保存到选定
-  [数据根目录的目录库](../guide/desktop.md#数据位置与备份)，
+  [数据根目录的目录库](../guide/desktop-data.md#数据位置与备份)，
   不读取 CLI 当前目录配置，也不导入 Web 项目。
 - Web/Desktop 总设置管理连接、模型定义、预设与提供商配额。
   项目通过 `llm.routes` 及备用路由选用已注册模型，
@@ -82,7 +82,7 @@ language:
 原文名称与别名保留用于匹配。CLI 文案和提示词指令仍使用英语。
 没有 `ui_locale` 或 `prompt_locale` YAML 字段，界面语言是独立的平台偏好。
 
-更换目标语言会选择独立状态。准备、翻译、Review、导出和查看时使用相同目标配置。
+更换目标语言会选择独立状态。准备、翻译、审校、导出和查看时使用相同目标配置。
 源语言与保存状态冲突时拒绝续跑。显式源语言只省去检测，不能解决后续提供商／账号错误。
 多语言质量仍属实验性；RTL 目标及全部格式／语言组合尚未认证。
 
@@ -177,7 +177,7 @@ llm:
 把模型占位符替换成端点支持的模型。
 用 `wenyi models list`、`models explain --operation ID` 和
 `models check --for prepare|translate|review` 本地检查。
-只有 `models ping` 发起真实探测，详见 [CLI 命令](../guide/cli.md#model-commands)。
+只有 `models ping` 发起真实探测，详见 [CLI 命令](cli.md#model-commands)。
 
 <a id="provider-options"></a>
 
@@ -251,11 +251,11 @@ BabelDOC 是独立 HTTP 服务。
 |---|---|
 | `language.detect` | 源语言识别 |
 | `analysis.style` | 风格与人物语气分析 |
-| `synopsis.chapter` | 章节梗概 |
-| `synopsis.book` | 全书概览 |
-| `translation.body` | 正文翻译，包括精翻初稿 |
+| `synopsis.chapter` | 章节摘要 |
+| `synopsis.book` | 全书概要 |
+| `translation.body` | 正文翻译，包括三译合润的初稿 |
 | `translation.title` | 章节与目录标题 |
-| `polish.body` | 润色，包括精翻综合 |
+| `polish.body` | 润色，包括三译合润的综合 |
 | `glossary.extract` | 术语抽取 |
 | `glossary.align_history` | 历史译法对齐 |
 | `glossary.note` | 维护已译批次的术语备注 |
@@ -323,14 +323,14 @@ Token 限额按提示词的 UTF-8 字节数除以 `token_estimate_divisor` 后�
 
 ### 路由变更与续跑
 
-更换翻译、分析或概览模型保留已完成工作，待完成请求使用新路由。
-Review 身份匹配时可以复用或续跑；相关模型、端点、推理选项或协议变化会开启新 Review。
+更换翻译、分析或概要模型保留已完成工作，待完成请求使用新路由。
+审校身份匹配时可以复用或续跑；相关模型、端点、推理选项或协议变化会开启新审校。
 无关路由、凭据轮换、连接重命名与并发调整本身不会使它失效。
-未完成的 Autofix 模型规划需要原路由；已经写入索引的发布可从保存的候选继续。
+未完成的自动修复模型规划需要原路由；已经写入索引的发布可从保存的候选继续。
 
 用量保持累计，并提供独立的操作、提供商和模型视图。推理身份按模型／端点／选项区分。
 解析失败与重试仍可能消耗 token，缺失的提供商计数不会被虚构。
-用户操作见 [CLI 查看与迁移](../guide/cli.md#automation)，
+用户操作见 [CLI 查看与迁移](cli.md)，
 账本内部机制见[流程开发文档](../development/pipeline.md)。
 
 <a id="pipeline"></a>
@@ -350,9 +350,9 @@ CLI 只覆盖其参数明确支持的设置；Web/Desktop 项目限制见[作用
 | `pipeline.polish` | `true` | 润色已译批次，增加较多模型工作。 |
 | `pipeline.align_retry_limit` | `2` | 额外结构输出尝试次数；`0` 关闭。 |
 | `pipeline.rolling_context_tokens` | `512` | 前文译文预算，整数 ≥ 0，按 `cl100k_base` 计数。 |
-| `pipeline.book_understanding` | `true` | 生成覆盖完整原文的章节梗概和全书概览。 |
-| `pipeline.prescan_concurrency` | `4` | 章节梗概并发；`1` 为顺序执行。 |
-| `pipeline.synopsis_source_tokens` | `8000` | 每个章节梗概原文块的 token 预算，正整数。 |
+| `pipeline.book_understanding` | `true` | 生成覆盖完整原文的章节摘要和全书概要。 |
+| `pipeline.prescan_concurrency` | `4` | 章节摘要并发；`1` 为顺序执行。 |
+| `pipeline.synopsis_source_tokens` | `8000` | 每个章节摘要原文块的 token 预算，正整数。 |
 | `pipeline.synopsis_reduce_tokens` | `12000` | 每组摘要归并内容及生成摘要的 token 预算，正整数。 |
 | `pipeline.glossary_note_workers` | `0` | CLI：`0` 关闭；`1`–`16` 指定并行词条数。[Web/Desktop 项目开关](../guide/workspace.md#创建项目)开启时使用 4 个 worker。 |
 | `pipeline.annotation_alignment` | `true` | 定位译文链接／注释。EPUB 使用段末回退标记；PDF 忽略失败项，见 [PDF 格式说明](formats.md#babeldoc)。 |
@@ -361,7 +361,7 @@ CLI 只覆盖其参数明确支持的设置；Web/Desktop 项目限制见[作用
 `three_draft_synthesis` 是**三份独立初稿加一次对照原文的综合润色**，不是选一份胜出稿。
 它使用 `translation.body` 和 `polish.body`；
 正常批次四次调用，标准翻译加润色为两次。三稿并发是内置行为，不是用户设置。
-保留相同模式／配置才能复用检查点。结构重试耗尽时精翻暂停，不自动拆段；
+保留相同模式／配置才能复用检查点。结构重试耗尽时三译合润会暂停，不自动拆段；
 标准翻译可以回退到逐段请求。重试也产生用量。
 
 滚动上下文选取预算内最近的连续译文，包含段间换行；
@@ -370,59 +370,48 @@ CLI 只覆盖其参数明确支持的设置；Web/Desktop 项目限制见[作用
 上下文从已保存译文重建。
 
 `book_understanding` 增加首次预扫工作，长章节尤甚。
-有原文的章节需要可用梗概才能翻译；全书概览失败不阻止翻译。
-失败梗概可在下次 prepare/translate 中补齐。
+有原文的章节需要可用摘要才能翻译；全书概要失败不阻止翻译。
+失败的摘要可在下次 prepare/translate 中补齐。
 准备阶段不抽取或预填术语。
 
-概览预算使用 `cl100k_base`，不按字符数或 provider 专属分词器计算。
+概要预算使用 `cl100k_base`，不按字符数或 provider 专属分词器计算。
 超长原文及单条摘要在完整 Unicode 字符边界内尽量均分；
 8,001 个原文 token 在 8,000 上限下约分为 4,000 和 4,001。
 增大预算可减少请求次数，但会增加单次输入，可能超出所选模型的上下文窗口，并影响摘要质量。
 这些是内容预算，不是整个请求的上限，需为提示词指令、格式、文风／术语上下文及输出预留空间。
 `synopsis_reduce_tokens` 会拒绝超出预算的生成摘要，不覆盖模型的输出 token 上限。
-修改预算只影响待完成工作，本身不会重新生成已验证的完整章节梗概或已缓存的全书概览。
+修改预算只影响待完成工作，本身不会重新生成已验证的完整章节摘要或已缓存的全书概要。
 
 旧配置中的 `terminology_context: false` 仍可读取。`true` 和 `terminology.*` 模型路由已移除；升级时删除这些设置，不会自动改为付费的 note 维护。
 
-正文翻译和新的 Reviewer 请求总是使用全量术语，没有范围选择器。
+正文翻译和新的审校模型请求总是使用全量术语，没有范围选择器。
 注释定位可能增加模型请求，定位失败的处理取决于[格式](formats.md)。
 完整流程、成本和续跑语义见[流程指南](../guide/pipeline.md)，
 标记／排版限制见[格式参考](formats.md)。
 
 <a id="review"></a>
 
-### Review 与发布
+### 审校与发布
 
 | 设置 | 默认值 | 含义／范围 |
 |---|---|---|
-| `pipeline.review` | `true` | 完整翻译后执行全书 Review。 |
-| `pipeline.review_concurrency` | `4` | Review 块及同轮 Fixer 并发；`1` 为顺序执行。 |
+| `pipeline.review` | `true` | 完整翻译后执行全书审校。 |
+| `pipeline.review_concurrency` | `4` | 审校块及同轮 Fixer 并发；`1` 为顺序执行。 |
 | `pipeline.review_output_retries` | `2` | 单段审校输出无效或被截断时的额外尝试次数。多段审校块会先拆分。范围为 `0`–`5`。 |
 | `pipeline.review_agent_loop` | `true` | 通过选择性取证核查初始候选。 |
 | `pipeline.review_agent_max_evidence_rounds` | `2` | 每个循环取证轮数；`0`–`2`。 |
 | `pipeline.review_conflict_arbitration` | `true` | 取证审校后仲裁矛盾的一致性建议。 |
 | `pipeline.review_fix_loop` | `true` | 修订本次运行的影子译文，再盲审复查。 |
-| `pipeline.review_fix_max_rounds` | `2` | 临时 Fix 轮数；`0`–`4`，不是 Review 总次数。 |
+| `pipeline.review_fix_max_rounds` | `2` | 临时 Fix 轮数；`0`–`4`，不是审校总次数。 |
 | `pipeline.review_clean_confirmations` | `2` | 连续无问题的全书确认次数；`1`–`2`。 |
-| `pipeline.review_autofix` | `true` | 发布 Review 修订到正式章节译文。 |
+| `pipeline.review_autofix` | `true` | 发布审校修订到正式章节译文。 |
 
-**Review 默认可能修改正式译文。** 影子修订与发布是两步：
-关闭 `review_fix_loop` 不等于关闭 Autofix。
-只生成报告、不启动新的正式写回时，设置 `pipeline.review_autofix: false`，
-或执行 `wenyi review INPUT --no-autofix`。
-`--autofix` 可在 YAML 关闭时强制发布，不传这两个参数则继承 YAML。
-已经保存 `applying` 记录的 Autofix 发布会在检查此开关前恢复，
-因此关闭它不会取消待恢复的写回。
+`review_fix_loop` 只控制临时修订。关闭它**不会**阻止自动修复修改已保存的译文，
+需要关闭的是 `review_autofix`。
 
-Autofix 发布折叠后的 Review 修订，并可对更新后的文本核查、修订剩余问题。
-它修改章节译文，不修改术语库。采用结果前应阅读统一结果与发布记录。
-内容、Review 配置／模型身份、指导和术语匹配时可复用或续跑，
-不是每次都新建时间戳目录。
-
-`translate --polish/--no-polish` 和 `--review/--no-review` 覆盖对应设置。
-`translate` 没有 `--no-autofix`：可用 YAML 阻止自动 Review 启动新发布，
-或跳过自动 Review，随后使用带 `--no-autofix` 的独立命令。
-详见 [Review 与 Autofix](../guide/pipeline.md#review-and-autofix)。
+命令行选项可以覆盖 `polish` 和 `review`；单独运行 `review` 时，还可以覆盖 `review_autofix`。
+`translate` 没有 `--no-autofix` 选项。如何只获取建议、中断后如何处理，以及何时复用结果，
+见[审校与自动修复](../guide/pipeline.md#review-and-autofix)。
 
 <a id="pdf"></a>
 
@@ -491,7 +480,7 @@ CLI 的 `translate` 和 `assemble` 可用 `--mono/--no-mono`、
 
 `paths.state_dir` 默认 `state`，相对路径按 CLI 当前工作目录解释。
 各目标使用 `<state_dir>/<slug>/targets/<目标语言>/`，
-各自拥有译文、术语、用量、计时和 Review 数据。
+各自拥有译文、术语、用量、计时和审校数据。
 
 续跑时保持相同目录、源内容和目标配置。
 独立对照或重新翻译应选新目录，不要覆盖已有工作。
@@ -536,4 +525,4 @@ Web/Desktop 新设置提交与 Core 直接校验仍然严格。
 可从备份取回当前 schema 仍支持的自定义选择，不再提供单独的配置转换命令。
 
 用量账本属于运行数据，不属于设置；其转换和缓存计量规则见
-[CLI 用量账本](../guide/cli.md#usage-ledgers)。
+[CLI 用量账本](cli.md#usage-ledgers)。

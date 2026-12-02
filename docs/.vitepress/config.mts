@@ -26,6 +26,7 @@ function navigation(locale: 'en' | 'zh') {
           items: [
             { text: zh ? '概览' : 'Overview', link: guide },
             { text: 'Desktop', link: `${guide}desktop` },
+            { text: zh ? 'Desktop 数据与恢复' : 'Desktop data & recovery', link: `${guide}desktop-data` },
             { text: zh ? 'Web 部署' : 'Web deployment', link: `${guide}web` },
             { text: 'CLI', link: `${guide}cli` },
           ],
@@ -73,6 +74,7 @@ function navigation(locale: 'en' | 'zh') {
           text: zh ? '参考' : 'Reference',
           items: [
             { text: zh ? '配置项' : 'Configuration', link: `${reference}configuration` },
+            { text: 'CLI', link: `${reference}cli` },
             { text: zh ? '格式与导出' : 'Formats and exports', link: `${reference}formats` },
           ],
         },

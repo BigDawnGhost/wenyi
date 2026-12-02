@@ -5,6 +5,7 @@ whole-book Review, and export editions. This guide covers the installed `wenyi`
 command. For graphical workflows, see [Desktop](desktop.md), [Web](web.md), and
 the [workspace guide](workspace.md).
 
+- [CLI reference](../reference/cli.md): all commands, automation, and exit codes.
 - [Configuration reference](../reference/configuration.md): settings, defaults, providers, and routes.
 - [Translation workflow](pipeline.md): what preparation, translation, polishing, and Review do.
 - [Format reference](../reference/formats.md): supported inputs, output naming, layout, and format limitations.
@@ -69,7 +70,7 @@ wenyi -c my-config.yaml models check --for translate
 ```
 
 `models check` checks reachable credentials locally; it does not prove that a
-remote account or model works. See [model commands](#model-commands) for the
+remote account or model works. See [model commands](../reference/cli.md#model-commands) for the
 optional live probe.
 
 CLI API keys come only from process environment variables. The CLI does not
@@ -106,13 +107,11 @@ For a default EPUB run, the translated edition is written beside the source unde
 `output/`, normally as `book.zh.epub`. The terminal prints the actual paths,
 chapter and term counts, usage, timing, and Review results.
 
-**Defaults include polishing, whole-book Review, and Review Autofix.** After
-translation, Review may publish revisions to the saved formal translation.
-To retain Review reports without starting new revision publication, set
-`pipeline.review_autofix: false` in YAML before `translate`. To omit final Review
-entirely for that invocation, pass `--no-review`. The `--no-autofix` flag belongs
-to the separate `review` command, not `translate`. Already-started Autofix
-publication can still recover on resume; see [Review safety](#review).
+> [!WARNING]
+> Review and Autofix are on by default, so `translate` may revise the saved
+> translation after finishing the book. Set `pipeline.review_autofix: false` in
+> YAML for suggestions only, or pass `--no-review` to skip Review for this run.
+> See [Review and Autofix](pipeline.md#review-and-autofix).
 
 ### Choose languages
 
@@ -173,13 +172,13 @@ Options not supplied on the command line retain their YAML values.
 |---|---|
 | `--chapter N` | Translate and save one zero-based chapter; skip whole-book Review and export. |
 | `--polish` / `--no-polish` | Override `pipeline.polish` for pending translation work. |
-| `--translation-mode standard\|three_draft_synthesis` | Override the translation method; precision requires polishing. |
+| `--translation-mode standard\|three_draft_synthesis` | Override the translation method; `three_draft_synthesis` requires polishing. |
 | `--review` / `--no-review` | Override automatic final whole-book Review. |
 | `--format epub\|txt\|html\|markdown\|pdf\|docx` | Choose an export format; PDF is only available for saved BabelDOC projects. |
 | `--out PATH` | Set the monolingual output path; bilingual naming is derived from it. |
 | `--mono` / `--no-mono` | Override monolingual output. |
 | `--bilingual` / `--no-bilingual` | Override bilingual output. |
-| `--progress-json PATH` / `--result-json PATH` | Write optional [machine-readable progress and receipts](#machine-output). |
+| `--progress-json PATH` / `--result-json PATH` | Write optional [machine-readable progress and receipts](../reference/cli.md#machine-output). |
 
 ```bash
 wenyi translate book.epub --chapter 3
@@ -196,22 +195,16 @@ once in the [format reference](../reference/formats.md).
 
 <a id="precision-translation"></a>
 
-### Three-draft precision
+### Three drafts + synthesis
 
 ```bash
 wenyi translate book.epub --translation-mode three_draft_synthesis --polish
 ```
 
-This produces **three independent drafts
-followed by one source-aware synthesis**, not selection of one winner.
-It requires polishing; `--no-polish` is invalid in this mode.
-A normal batch uses four model calls rather than the two used by standard
-translation with polishing. Quality improvement is not guaranteed.
-
-Keep the same mode and configuration on resume to reuse precision checkpoints.
-Changing to `standard` affects pending batches, not completed translations.
-See [three-draft precision](pipeline.md#three-draft-precision) for the quality and
-cost tradeoffs.
+This writes three independent drafts, then combines them against the source.
+It requires polishing and normally makes four model calls per batch instead of two.
+Keep the same mode and settings when resuming. Switching modes affects only
+untranslated batches. See [quality and cost](pipeline.md#three-draft-precision).
 
 <a id="prompt-genres"></a>
 
@@ -229,42 +222,34 @@ wenyi --prompt-genre academic --config academic.yaml translate book.docx
 wenyi --prompt-genre academic --config academic.yaml review book.docx --no-autofix
 ```
 
-The former `--experimental-prompt-genre` spelling remains accepted for existing
-scripts but is hidden from help. Use `--prompt-genre` in new commands; if both
-spellings are supplied, their values must agree.
-
-Pass the same choice on every `prepare`, `translate`, and `review` invocation,
-including resumes. It is not restored from saved state. Changing it may refresh
-derived analysis and pending work; it does not retranslate completed text.
-For comparisons, use separate `paths.state_dir` values, not just different
-output names. Both variants incur usage; representative quality evaluation is
-still necessary. Web/Desktop creation-time choices are covered in the
-[workspace guide](workspace.md).
+Pass the same choice to every `prepare`, `translate`, and `review` command,
+including when resuming; it is not saved. Changing it may redo preparation and
+affect pending work, but does not retranslate completed text. To compare styles,
+use a separate `paths.state_dir` for each. Scripts using the former
+`--experimental-prompt-genre` option still work.
 
 <a id="terminology-context"></a>
 
 ### Incremental glossary notes
 
-For incremental notes, set `pipeline.glossary_note_workers: 4`. Run `wenyi translate book.epub` as usual. After each
-translated batch the `glossary.note` workers maintain matching entries in parallel,
-without reading future chapters. The next batch waits for publication. Each new fact
-cites source slices (`c<chapter>:s<paragraph>:<start>-<end>`, zero-based, end exclusive).
-A correction names the earlier fact, explains the contradiction and cites new evidence;
-an unrelated fact remains active. Workers can reopen earlier slices cited by this term.
-Translation sees current facts for matched terms and contexts, not superseded decisions;
-standard translation can request a page of history. Kinship that depends on the speaker
-or addressee belongs in the named person's evidence, not a required mapping for every
-occurrence of the expression. Existing glossary mappings are not automatically removed.
-If a note response is unreadable or a proposed condition is absent from its cited text,
-the worker has one repair turn. Unsupported facts are recorded as not adopted; valid
-siblings survive and translation continues. Resuming the same batch skips these decisions;
-later batches can contribute new evidence. Provider, quota and storage failures still stop the run.
-Review checks each paragraph against the stored mapping and applicable saved notes, even
-when note generation is off. A source-supported text error can enter the revision workflow;
-a discrepancy in the glossary itself goes to `rounds/final/glossary_alerts.json` in the
-Review directory for human inspection. Such alerts never authorize Autofix or edit the glossary.
-The workers never resolve mapping conflicts or revise saved paragraphs. Compare usage for `glossary.note` and `translation.body`
-before increasing concurrency: parallel calls are not cheaper calls.
+Set `pipeline.glossary_note_workers: 4`, then run `wenyi translate book.epub` as usual.
+After each batch, Wenyi updates notes for the terms that appeared in it. The next batch
+waits for those updates.
+
+- Each new fact cites the source as `c<chapter>:s<paragraph>:<start>-<end>`. Numbers
+  start at zero and the end is exclusive.
+- New evidence can correct an earlier fact; other facts remain in use. Later
+  translation receives only facts that are current and relevant.
+- Facts without source support are recorded as not adopted and do not stop translation.
+  Resuming does not retry them for the same batch, but later text can add new evidence.
+- Notes do not change term translations, resolve conflicts, or revise saved text.
+
+Review uses saved notes even when updates are off. If a glossary entry itself
+conflicts with its notes, Review reports it in `rounds/final/glossary_alerts.json`
+in the Review directory for you to check; it does not edit the glossary.
+
+More workers can reduce waiting time, not the number of paid calls. Compare
+`glossary.note` and `translation.body` usage before increasing the number.
 
 <a id="resume"></a>
 
@@ -285,51 +270,25 @@ not automatically reprocess them. Upgrades or changed prompt/language policies
 may rebuild affected preparation before pending work continues; that can incur
 model usage without replacing completed translations.
 
-State is bound to source content, not only its filename. Different content with
-the same name, a conflicting source language, or an invalid saved source hash
-cannot resume. For a deliberately fresh run, choose a new `paths.state_dir`;
-do not delete an existing state directory just to try another setting.
-CLI, Web, and Desktop do not share project state.
+To start over or compare settings, choose a new `paths.state_dir` instead of deleting
+saved work. Wenyi refuses to resume if the source content or language no longer
+matches, even when the filename is the same. CLI, Web, and Desktop do not share projects.
 
-New CLI runs shorten long book directory names. An existing run with the older
-full-length name stays where it is: use the original source and target configuration
-as usual. If both names exist for the selected target language, Wenyi stops instead
-of choosing or merging them. Back up both directories and keep only the state you
-intend to use under the configured state root.
+Press Ctrl+C to stop. A request already sent may take until its timeout to finish.
+Avoid force-killing the process, which can lose the latest unsaved work or usage data.
 
-Ctrl+C cooperatively stops queued requests and retries. An in-flight request
-may finish or reach its provider timeout. A forced kill can lose the last
-unsaved work or usage information; prefer normal interruption.
+- `status` shows chapter progress, glossary statistics, and timing.
+- `inspect-run` shows failures, retries, timing, and usage without calling a model.
+  Add `--verbose` for the last traceback, and check it for private text before sharing.
 
-`status` shows chapter progress, glossary statistics, and saved timing.
-`inspect-run` summarizes recorded failures, retries, timing, and cumulative
-target usage without calling a model. Add `--verbose` to include the last
-recorded traceback; review it for private text and paths before sharing.
-Neither command adds execution time.
+Token totals include earlier attempts. Missing counters mean “unknown,” not zero, and
+totals are not a bill. Timing excludes the time between runs.
 
-Token totals span resumes, not just the latest invocation. Cache-read rates use
-reported reads divided by all input; unavailable counters mean “unknown,” not
-zero. Counters are not currency estimates. Workflow timing excludes downtime
-between invocations; forced termination or failure before initialization may
-prevent the current duration from being saved.
+If a command fails, it prints the path of its [diagnostic log](../reference/cli.md#diagnostic-logs).
 
-### Diagnostic logs
-
-The CLI keeps routine application and HTTP-client logs out of terminal progress
-output. Each invocation saves INFO-and-higher diagnostics to a separate
-`logs/wenyi-cli-<UTC timestamp>-<pid>-<unique suffix>.log` beside the selected
-configuration file. This location does not depend on `paths.state_dir`; for
-`--config /work/settings.yaml`, look under `/work/logs/`.
-
-Progress, results, and actionable error messages remain visible. On failure the
-CLI prints the diagnostic log's absolute path. If the log cannot be initialized,
-the command stops with a concise error instead of silently discarding diagnostics.
-`WENYI_LOG_FORMAT=json` selects JSON records in the file, not additional terminal
-output. Web and Desktop logging are unchanged.
-
-Each file rotates at 5 MiB with up to two `.1` / `.2` backups. Separate invocations
-do not share a file or delete older invocation logs. Review logs for private text
-and paths before sharing, and remove unneeded logs explicitly.
+If Wenyi finds both a long and a shortened directory name for the same book and target
+language, it stops instead of choosing one. Back up both directories, then leave only
+the one you want to continue under the state root.
 
 <a id="proofreading"></a>
 
@@ -352,45 +311,25 @@ turning it on later does not polish already completed batches.
 
 ## Run whole-book Review
 
-All chapters must have completed body translations. To generate reports without
-starting a new Autofix publication:
+Translate every chapter first. For suggestions without changing the saved translation:
 
 ```bash
 wenyi review book.epub --no-autofix
 ```
 
-**`wenyi review book.epub` is not read-only by default.** It inherits
-`pipeline.review_autofix`, whose built-in default is `true`. Review can therefore
-publish revisions to saved chapter translations. `--autofix` and `--no-autofix`
-are optional overrides, not a separate default:
+> [!WARNING]
+> Without this option, Review follows `pipeline.review_autofix`, which is `true` by
+> default, and may revise the saved translation. If an earlier Autofix was interrupted
+> while writing changes, Review finishes that first, even with `--no-autofix`.
 
-```bash
-wenyi review book.epub --autofix
-```
+Use `--autofix` to apply fixes when YAML has turned them off. Review may reuse a
+finished result or resume an interrupted one; see
+[Review and Autofix](pipeline.md#review-and-autofix) for the rules.
 
-Review evaluates the whole translated book with its glossary and can perform
-temporary revisions and blind rechecks. With `--no-autofix`, reports and
-run-local revisions are saved without starting new formal writeback.
-**If an earlier Autofix publication was interrupted after its `applying` record
-was saved, Review first resumes that writeback even with `--no-autofix`.**
-The flag is not a cancellation or rollback of an already-started publication.
-Turning off `review_fix_loop` alone does **not** turn off Autofix publication.
-The glossary itself is not rewritten by Review Autofix.
-
-Review does **not** necessarily create a fresh run every time. Matching content,
-effective Review configuration/models, guidance, and glossary identity can reuse
-a completed result or resume unfinished work. Changed relevant identities start
-a new run; changing formal text through Autofix can also change the next Review's
-input.
-
-The terminal prints the result directory under
-`state/<book>/targets/<target-language>/reviews/review-<timestamp>/`.
-Read its `result.json` for the consolidated result; when Autofix is used,
-`autofix/index.json` records publication decisions and before/after changes.
-Model checks are not a replacement for human proofreading.
-After publishing revisions, export again with `assemble`.
-Concepts and safety boundaries are in [Review and Autofix](pipeline.md#review-and-autofix);
-internal checkpoints and protocols belong in [pipeline development](../development/pipeline.md).
+The terminal prints the result directory:
+`state/<book>/targets/<target-language>/reviews/review-<timestamp>/`. Open `result.json`
+for the results. If Autofix ran, `autofix/index.json` lists its decisions and the text
+before and after each change. Check important changes yourself, then run `assemble` to export them.
 
 <a id="export"></a>
 
@@ -416,133 +355,12 @@ See the [format reference](../reference/formats.md) for defaults, bilingual
 naming, style preservation, PDF requirements, and unsupported combinations.
 
 <a id="automation"></a>
+<a id="command-reference"></a>
+<a id="model-commands"></a>
+<a id="usage-ledgers"></a>
+<a id="machine-output"></a>
 
 ## Automation and command reference
 
-<a id="command-reference"></a>
-
-### Command map
-
-All book commands take the original source path, not an exported translation.
-Root options precede the command; command options follow it.
-Use `wenyi --help`, `wenyi COMMAND --help`, or `wenyi models COMMAND --help`
-for the installed version's syntax.
-
-| Command | Arguments / options | Role |
-|---|---|---|
-| `parse` | `INPUT` | Parse and list source chapters; no model calls. |
-| `prepare` | `INPUT` | Preparation only; may call models. |
-| `translate` | `INPUT`, [translation options](#translation-options) | Full workflow or one chapter; repeat to resume. |
-| `review` | `INPUT`, `--autofix/--no-autofix` | Whole-book Review with optional override of publication. |
-| `assemble` | `INPUT`, [export options](#export) | Export saved translations; no model calls. |
-| `status` | `INPUT` | Chapter progress and glossary statistics. |
-| `inspect-run` | `INPUT`, `--verbose` | Saved failures, retries, timing, and usage. |
-| `glossary list` | `INPUT` | Established terms and status. |
-| `glossary conflicts` | `INPUT` | Unresolved terminology conflicts. |
-| `glossary resolve` | `INPUT SOURCE TARGET` | Resolve an existing term. |
-| `languages` | No options | List built-in language codes without credentials. |
-| `models` | [Subcommands below](#model-commands) | Routing, checks, live probes, and usage-ledger conversion. |
-| `language-policy` | Developer diagnostic | See [language-policy diagnostics](../development/pipeline.md#language-policies), not translation settings. |
-
-Root options are `--config/-c PATH` (default `config.yaml`),
-`--prompt-genre literary|academic` (default `literary`),
-`--version`, and `--help`.
-The retired `report` command is unavailable; use `status`, `inspect-run`, glossary
-commands, and Review results instead.
-
-### Model commands
-
-| Command | Options | Network behavior |
-|---|---|---|
-| `models list` | `--json` | Effective routes; no credentials or requests. |
-| `models explain` | Required `--operation ID` | JSON description of one route; no credentials or requests. |
-| `models check` | `--for prepare\|translate\|review` (default `translate`) | Validate reachable credentials locally; no requests. |
-| `models ping` | `--for prepare\|translate\|review`, `--timeout SECONDS` (default `30`, minimum `0.1`), `--json` | Live request per reachable profile, including fallbacks. |
-| `models migrate-usage` | `RUN_DIR` | Offline conversion of selected CLI usage ledgers. |
-
-`list --json`, `explain`, and `ping --json` print structured JSON to standard
-output. Other tables/progress are human-oriented, not a stable parsing interface.
-`check` and `ping` honor YAML workflow switches; `translate` applies its own
-stage overrides before validating credentials.
-
-`ping` is opt-in and consumes tokens, even though its usage is not recorded in a
-book ledger. It makes a short request without retries, normally with an output
-budget of 16 tokens or the provider minimum (for example 4096 for thinking).
-An empty or truncated response still proves reachability, not task quality.
-Any failed profile makes the command exit with status 1; failures are categorized
-without echoing raw provider responses.
-
-<a id="usage-ledgers"></a>
-
-### Usage ledgers
-
-```bash
-wenyi models migrate-usage state/BOOK/targets/zh
-```
-
-Usage ledgers are run data and are not rebuilt with settings. Nonempty
-pre-routing ledgers need this explicit conversion; unknown provider/model history
-is marked `unknown`. Schema-2 cache accounting can be read and is persisted in
-the current schema on the next normal save, without inventing missing historical
-cache classifications.
-
-Stop workflows for the selected target before converting usage. The command
-processes that CLI target's ledger and its Review ledgers, preserves totals,
-and keeps exact-byte `usage.before-routing-<timestamp>.json` backups beside
-changed files. It validates before writing and publishes each converted file
-atomically. Repeat the same command after interruption; already converted ledgers
-are skipped. It does not migrate source books or Web/Desktop workspaces.
-
-<a id="machine-output"></a>
-
-### Machine progress and output receipts
-
-```bash
-wenyi translate book.epub \
-  --progress-json /absolute/progress.json \
-  --result-json /absolute/result.json
-```
-
-Both options are optional and specific to `translate`. They write
-protocol-version-1 JSON by atomic replacement in the destination directory;
-terminal output remains unchanged. Choose dedicated paths that differ from each
-other, the source, the configuration, and all output files. The CLI rejects
-collisions with the source, config, and explicit `--out` path.
-
-Each invocation generates a fresh `run_id`. Files include `protocol_version`,
-`run_id`, and `updated_at`.
-
-| File / state | Fields and meaning |
-|---|---|
-| Progress while running | `status: "running"`, `done`, nullable `total`, `label`; counts describe the current stage, not overall percentage. An optional `payload` object repeats whitelisted structured locating fields for the current tick, such as `chapter`, `batch`, and `batch_size`; it is omitted when the stage has none. |
-| Result before preflight | `status: "running"`, empty `outputs`; replaces a previous receipt. |
-| Successful result | `status: "success"`, `source_sha256`, absolute `state_dir`, and `outputs` containing absolute `path`, byte `size`, and `sha256`. |
-| Failed result | `status: "failed"`, empty `outputs`, generic `error`; details remain in terminal/log output. |
-
-The `label` is display text, not a stage identifier. Known stage keys are
-rendered in English (for example, `progress.stage.chapter:3` becomes `Chapter 3`);
-other labels, such as source chapter titles, are passed through unchanged.
-
-Chapter-only success has an empty output list because it does not export.
-For failures before receipt initialization, or failure to write the receipt, a
-fresh receipt may be unavailable. A killed process can leave `running` behind.
-
-A supervisor must check the **process exit status**, match the current `run_id`,
-and verify file hashes before publishing attachments. Do not treat progress files
-as proof of liveness. These files are not a queue, daemon, or cancellation API.
-Paths, reports, and receipts can reveal private document information; inspect
-them before sharing.
-
-### Exit status
-
-- `0`: command completed successfully. This does not certify translation quality
-  or mean Review found no issues.
-- `1`: expected operational/configuration failures, missing state or credentials,
-  stopped request budgets, or a failed model connectivity probe.
-- `2`: command-line usage/parameter errors, including unsupported output format
-  values and out-of-range chapter selection.
-
-For automation, treat any nonzero exit or forced termination as failure rather
-than assuming every error belongs to a single category. Read the diagnostic and
-receipt together, and resume with the original source/configuration after
-addressing the cause.
+The [CLI reference](../reference/cli.md) covers every command, model checks, diagnostic
+logs, machine-readable output, and exit codes.

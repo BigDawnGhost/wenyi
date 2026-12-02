@@ -1,10 +1,10 @@
-// Regenerate both standalone README images: node scripts/dev/render-translation-sequence.mjs
+// Regenerate both workflow-guide images: node scripts/dev/render-translation-sequence.mjs
 import { writeFileSync } from 'node:fs'
 
 const pipeline = 0, model = 1, glossary = 2, store = 3, review = 4, autofix = 5
 const lanes = [86, 305, 510, 689, 871, 1056]
 const names = [
-  ['Pipeline', '翻译流水线'], ['Model', '语言模型'], ['Glossary', '术语库'],
+  ['Pipeline', '翻译流水线'], ['Model', '语言模型'], ['Glossary', '术语表'],
   ['Project store', '项目存储'], ['Review', '全书审校'], ['Autofix', '自动修复'],
 ]
 
@@ -12,7 +12,7 @@ const names = [
 function sequence({ call, reply, group, otherwise }) {
   call(pipeline, model, 'Analyze the book', '译前分析原书')
   reply(model, pipeline, 'Style and book context', '文风指导与全书背景')
-  call(pipeline, store, 'Save preparation results', '保存章节梗概、文风与全书概览')
+  call(pipeline, store, 'Save preparation results', '保存章节摘要、文风与全书概要')
 
   group('loop', pipeline, store, 'batches in source order', '按原书顺序逐批处理', () => {
     call(pipeline, store, 'Read batch progress and recent translations', '读取本批进度与近期译文')
@@ -26,7 +26,7 @@ function sequence({ call, reply, group, otherwise }) {
           call(pipeline, model, 'Polish the draft', '润色本批译文')
           reply(model, pipeline, 'Polished segments', '润色后的段落')
         })
-        otherwise('three-draft synthesis', '三稿精翻')
+        otherwise('three-draft synthesis', '三译合润')
         call(pipeline, model, 'Draft 3 times in parallel', '冻结上下文，并行生成三稿')
         reply(model, pipeline, 'Three independent drafts', '三份独立译稿')
         call(pipeline, model, 'Synthesize with source', '对照原文综合三稿')
