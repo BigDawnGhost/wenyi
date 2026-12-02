@@ -28,6 +28,7 @@
     "@tauri-apps/cli": "^2.13.0",
     "github-slugger": "^2.0.0",
     "openapi-typescript": "^7.4.4",
+    "typescript": "^5.9.3",
     "vitepress": "^1.6.4"
   },
   "engines": {
