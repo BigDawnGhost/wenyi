@@ -241,6 +241,11 @@ Use Node 26 LTS and the pnpm 9 version pinned in the root
 Corepack; install pnpm separately with npm or your tool manager before running
 `pnpm install --frozen-lockfile`. If Playwright Chromium is not already available,
 install it with `pnpm -C apps/web exec playwright install chromium`.
+
+Both apps type-check with TypeScript 7. The repository root and `packages/ui` stay on
+TypeScript 5 because `openapi-typescript` and the shared source checks use its JavaScript
+compiler API, which TypeScript 7.0 does not provide.
+
 From the repository root:
 
 ```bash
