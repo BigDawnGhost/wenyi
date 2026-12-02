@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier, local
 from types import SimpleNamespace
 
-import httpx
+import httpx2
 import pytest
 from openai import APIStatusError
 from wenyi_core.llm.configuration import LLMConfig
@@ -39,7 +39,7 @@ def config(kind="openai-compatible", max_retries=0):
 def error(status, message):
     return APIStatusError(
         "Untrusted provider details",
-        response=httpx.Response(status, request=httpx.Request("POST", "https://local.invalid")),
+        response=httpx2.Response(status, request=httpx2.Request("POST", "https://local.invalid")),
         body={"error": message},
     )
 
@@ -316,8 +316,8 @@ def test_real_sdk_sends_schema_then_reuses_it_without_a_saved_option(monkeypatch
         body = json.loads(request.content)
         bodies.append(body)
         if body["response_format"]["type"] == "json_object":
-            return httpx.Response(400, json={"error": {"message": FORMAT_ERROR}})
-        return httpx.Response(
+            return httpx2.Response(400, json={"error": {"message": FORMAT_ERROR}})
+        return httpx2.Response(
             200,
             json={
                 "id": "test",
@@ -338,7 +338,7 @@ def test_real_sdk_sends_schema_then_reuses_it_without_a_saved_option(monkeypatch
         api_key="no-key",
         base_url="https://local.invalid/v1",
         max_retries=0,
-        http_client=httpx.Client(transport=httpx.MockTransport(respond)),
+        http_client=httpx2.Client(transport=httpx2.MockTransport(respond)),
     ) as sdk_client:
         monkeypatch.setattr(OpenAICompatibleBaseClient, "_ensure_client", lambda self: sdk_client)
         client = RoutedLLMClient(config())

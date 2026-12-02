@@ -3,7 +3,7 @@
 import json
 from dataclasses import FrozenInstanceError
 
-import httpx
+import httpx2
 import pytest
 from openai import APIStatusError
 from wenyi_core.llm.errors import describe_provider_failure
@@ -11,9 +11,9 @@ from wenyi_core.llm.retrying import EmptyResponseError, TruncatedResponseError
 
 
 def _status_error(status):
-    response = httpx.Response(
+    response = httpx2.Response(
         status,
-        request=httpx.Request("POST", "https://example.invalid"),
+        request=httpx2.Request("POST", "https://example.invalid"),
     )
     return APIStatusError(
         "PRIVATE_PLACEHOLDER https://user:password@example.invalid?api_key=PRIVATE_PLACEHOLDER",
@@ -53,7 +53,7 @@ def test_http_diagnostics_are_safe(status, category):
     "error, category",
     [
         (TimeoutError("PRIVATE_PLACEHOLDER"), "timeout"),
-        (httpx.ConnectError("PRIVATE_PLACEHOLDER"), "connection_failed"),
+        (httpx2.ConnectError("PRIVATE_PLACEHOLDER"), "connection_failed"),
         (EmptyResponseError("PRIVATE_PLACEHOLDER"), "empty_response"),
         (TruncatedResponseError("PRIVATE_PLACEHOLDER"), "truncated_response"),
         (json.JSONDecodeError("PRIVATE_PLACEHOLDER", "PRIVATE_PLACEHOLDER", 0), "invalid_json"),

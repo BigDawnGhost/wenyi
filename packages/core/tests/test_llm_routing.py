@@ -485,7 +485,7 @@ def test_token_preflight_checks_fallback_caps():
 def test_http402_emits_one_safe_failure_without_retry_or_fallback(monkeypatch, caplog):
     import json
 
-    import httpx
+    import httpx2
     from openai import APIStatusError
     from wenyi_core.llm.retrying import is_retryable_provider_error
 
@@ -499,7 +499,7 @@ def test_http402_emits_one_safe_failure_without_retry_or_fallback(monkeypatch, c
     client.set_event_sink(lambda event, **data: events.append({"event": event, **data}))
     error = APIStatusError(
         "PRIVATE_PLACEHOLDER",
-        response=httpx.Response(402, request=httpx.Request("POST", "https://example.invalid")),
+        response=httpx2.Response(402, request=httpx2.Request("POST", "https://example.invalid")),
         body={"prompt": "PRIVATE_PLACEHOLDER", "api_key": "PRIVATE_PLACEHOLDER"},
     )
 
