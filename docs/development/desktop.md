@@ -101,7 +101,7 @@ its AGPL runtime to the main application or Core dependency graph.
 ## Data-root ownership
 
 One selected root owns the application's local data. Platform defaults and manual
-backup steps are documented in the [Desktop guide](../guide/desktop.md#data-locations-and-backups).
+backup steps are documented in the [Desktop guide](../guide/desktop-data.md#data-locations-and-backups).
 
 | Location | Ownership and contents |
 | --- | --- |

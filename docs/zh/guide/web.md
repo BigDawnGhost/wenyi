@@ -1,6 +1,6 @@
 # Web 部署与运维
 
-本文面向部署和运营 Wenyi 的用户。Web 包含浏览器前端、API、独立的流程 Worker 与导出 Worker、PostgreSQL 和 Redis。创建项目、翻译、人工校阅、术语、Review 和导出的共享操作统一见[工作台指南](workspace.md)。
+本文面向部署和运营 Wenyi 的用户。Web 包含浏览器前端、API、独立的流程 Worker 与导出 Worker、PostgreSQL 和 Redis。创建项目、翻译、人工校阅、术语、审校和导出的共享操作统一见[工作台指南](workspace.md)。
 
 **默认部署不提供独立账号、角色或按用户划分的项目权限。** 可选的共享 token 保护整个服务，不隔离不同用户的数据。本地安装应留在可信网络内；公开服务前必须完成[网络安全配置](#authentication-and-network)。
 
@@ -24,7 +24,7 @@ docker compose up -d --build
 |---|---|
 | Web | <http://localhost:8080> |
 | API / OpenAPI | <http://localhost:8000> / <http://localhost:8000/docs> |
-| `worker` | `wenyi:workflows`：解析、译前准备、翻译和 Review |
+| `worker` | `wenyi:workflows`：解析、译前准备、翻译和审校 |
 | `export-worker` | `wenyi:exports`：保存快照后的导出 |
 | PostgreSQL 16 / Redis 7 | 默认仅容器网络，不发布宿主端口 |
 
@@ -92,7 +92,7 @@ docker compose up -d --force-recreate api worker export-worker
 
 公开服务前：
 
-1. 设置强随机、保密的 `WENYI_API_TOKEN`。HTTP 客户端发送 `Authorization: Bearer …`；Web 界面也会通过 WebSocket 鉴权消息发送 token。持有同一 token 的用户共享整个服务的访问权限。
+1. 设置强随机、保密的 `WENYI_API_TOKEN`。HTTP 客户端发送 `Authorization: Bearer …`；Web 界面目前没有 token 输入框，需在每个浏览器中打开文译页面，并在开发者控制台运行 `localStorage.setItem("wenyi_token", "YOUR_TOKEN")`，然后刷新。持有同一 token 的用户共享整个服务的访问权限。
 2. 将 `WENYI_CORS_ORIGINS=*` 改为允许访问 API 的精确浏览器 origin，包含协议与非默认端口，例如 `https://wenyi.example.com`。多个 origin 用逗号分隔，不加空格或 URL 路径。CORS 是浏览器策略，不代替鉴权或项目权限。
 3. 在反向代理终止 TLS，通过 HTTPS 提供浏览器访问，同时转发安全 WebSocket。代理需覆盖 `/api` 与 `/ws`，不能保留绕过防护的 API 8000 端口入口。
 4. 用网络策略限制直接访问 API、PostgreSQL 和 Redis。不要把开发端口覆盖文件用于公开部署。
@@ -105,7 +105,7 @@ docker compose up -d --force-recreate api worker export-worker
 
 | 数据 | 职责 |
 |---|---|
-| PostgreSQL / `pgdata` | 权威可变状态：项目及配置、章节与段落、术语、Review 证据／检查点、Autofix 发布索引、任务、用量和计时 |
+| PostgreSQL / `pgdata` | 权威可变状态：项目及配置、章节与段落、术语、审校证据／检查点、自动修复发布索引、任务、用量和计时 |
 | `DATA_DIR` / `data` | 上传原文、解析资源／缓存及导出产物 |
 | Redis / `redisdata` | 队列、实时进度／统计及运维计数；不是译文或用量账本 |
 

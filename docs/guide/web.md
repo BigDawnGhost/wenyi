@@ -92,7 +92,7 @@ Fetching a provider's model list does not consume model tokens. **Test connectio
 
 Before making the service publicly reachable:
 
-1. Set a strong, private `WENYI_API_TOKEN`. HTTP clients send `Authorization: Bearer …`; the Web UI also sends the token in its WebSocket authentication message. Everyone with this token shares access to the installation.
+1. Set a strong, private `WENYI_API_TOKEN`. HTTP clients send `Authorization: Bearer …`; the Web UI has no token field yet, so in each browser, open Wenyi, run `localStorage.setItem("wenyi_token", "YOUR_TOKEN")` in the developer console, and reload. Everyone with this token shares access to the installation.
 2. Replace `WENYI_CORS_ORIGINS=*` with the exact browser origins that should access the API, including scheme and any nondefault port, for example `https://wenyi.example.com`. Separate multiple origins with commas, without spaces or URL paths. CORS is a browser policy, not a substitute for authentication or project permissions.
 3. Terminate TLS at a reverse proxy and serve the browser over HTTPS, including secure WebSocket forwarding. Proxy both `/api` and `/ws`; do not expose an unprotected alternate route to API port 8000.
 4. Restrict direct API, PostgreSQL, and Redis access with network policy. Keep the development port overlay out of public deployments.

@@ -8,7 +8,7 @@
     <g id="labels">
     <text class="message" x="195.5" y="71">译前分析原书</text>
     <text class="message" x="195.5" y="100">文风指导与全书背景</text>
-    <text class="message" x="387.5" y="129">保存章节梗概、文风与全书概览</text>
+    <text class="message" x="387.5" y="129">保存章节摘要、文风与全书概要</text>
     <text class="keyword" x="25" y="164">loop</text>
     <text class="guard" x="81" y="164">[按原书顺序逐批处理]</text>
     <text class="message" x="387.5" y="185">读取本批进度与近期译文</text>
@@ -24,7 +24,7 @@
     <text class="guard" x="102" y="390">[启用润色]</text>
     <text class="message" x="195.5" y="411">润色本批译文</text>
     <text class="message" x="195.5" y="440">润色后的段落</text>
-    <text class="guard" x="42" y="485">[三稿精翻]</text>
+    <text class="guard" x="42" y="485">[三译合润]</text>
     <text class="message" x="195.5" y="507">冻结上下文，并行生成三稿</text>
     <text class="message" x="195.5" y="536">三份独立译稿</text>
     <text class="message" x="195.5" y="565">对照原文综合三稿</text>
@@ -158,7 +158,7 @@
   <rect class="actor" x="237" y="14" width="136" height="32" rx="2"/>
   <text class="name" x="305" y="36">语言模型</text>
   <rect class="actor" x="442" y="14" width="136" height="32" rx="2"/>
-  <text class="name" x="510" y="36">术语库</text>
+  <text class="name" x="510" y="36">术语表</text>
   <rect class="actor" x="621" y="14" width="136" height="32" rx="2"/>
   <text class="name" x="689" y="36">项目存储</text>
   <rect class="actor" x="803" y="14" width="136" height="32" rx="2"/>
@@ -170,7 +170,7 @@
   <rect class="actor" x="237" y="1521" width="136" height="32" rx="2"/>
   <text class="name" x="305" y="1543">语言模型</text>
   <rect class="actor" x="442" y="1521" width="136" height="32" rx="2"/>
-  <text class="name" x="510" y="1543">术语库</text>
+  <text class="name" x="510" y="1543">术语表</text>
   <rect class="actor" x="621" y="1521" width="136" height="32" rx="2"/>
   <text class="name" x="689" y="1543">项目存储</text>
   <rect class="actor" x="803" y="1521" width="136" height="32" rx="2"/>
