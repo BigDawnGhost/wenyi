@@ -12,6 +12,7 @@ a book, use the user guides rather than the source-development setup.
 | Run or change the API, workers and Web host | [Web development](web.md) |
 | Run or change the native app and local engine | [Desktop development](desktop.md) |
 | Change shared UI, routes, loading or interaction conventions | [Frontend conventions](frontend.md) |
+| Choose colors, spacing, radius or motion | [Design tokens](design-tokens.md) |
 | Build and release Desktop installers and updates | [Desktop releases](releasing.md) |
 | Publish CLI and Core to PyPI | [Python package publishing](publishing.md) |
 

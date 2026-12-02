@@ -10,9 +10,7 @@
 
 A desktop app for translating books and long-form writing, with the whole work in view.
 
-Whole-book understanding · Consistent terminology · Evidence-based review
-
-[Documentation](https://bigdawnghost.github.io/wenyi/)
+[**Download**](https://github.com/BigDawnGhost/wenyi/releases/latest) · [**Documentation**](https://bigdawnghost.github.io/wenyi/) · [**Quick start**](#quick-start) · [**Community**](#community)
 
 [![License](https://img.shields.io/badge/license-GPLv3-D4B56A?style=flat-square&labelColor=00263D)](LICENSE)
 [![Stars](https://img.shields.io/github/stars/BigDawnGhost/wenyi?style=flat-square&labelColor=00263D&color=D4B56A)](https://github.com/BigDawnGhost/wenyi/stargazers)
@@ -20,11 +18,6 @@ Whole-book understanding · Consistent terminology · Evidence-based review
 
 **English** | [简体中文](docs/zh/README.md)
 
-</div>
-
----
-
-<div align="center">
 
 <a href="https://hellogithub.com/repository/BigDawnGhost/wenyi" target="_blank"><img src="https://abroad.hellogithub.com/v1/widgets/recommend.svg?rid=648c0ab0997c42479027e360f604fa23&claim_uid=EkLpt1FHIqRrade&theme=small" alt="Featured｜HelloGitHub" /></a>
 
@@ -32,88 +25,118 @@ Whole-book understanding · Consistent terminology · Evidence-based review
 
 ## Why Wenyi
 
-Wenyi is designed for **long-form texts** — novels, social-science monographs, narrative nonfiction, and more.
+Made for long-form texts: novels, social-science monographs, narrative nonfiction, and more.
 
-- **Whole-book context** — chapter digests, a book-level synopsis, and rolling context help each batch stay connected to the rest of the work.
-- **Consistent terminology** — names, terms, and recurring expressions are extracted during translation; conflicting translations are surfaced for resolution and feed back into subsequent batches.
-- **Translation and review** — optional polishing and evidence-driven whole-book review complement paragraph editing with revision history.
-- **Resumable progress** — completed batches and chapters are saved; reopen the project and continue from its checkpoints.
+<table>
+<tr>
+<td width="50%" valign="top">
 
-![Translation, terminology and review sequence: batches save text before extracting terms; Review checks evidence in a working copy, and Autofix verifies saved text before publishing revisions.](docs/images/translation-sequence.svg)
+**Whole-book context**
 
----
+Chapter summaries, a book synopsis, and recent translation keep each passage connected to the rest of the work.
 
-## Supported formats
+</td>
+<td width="50%" valign="top">
 
-| Input | Output |
-|---|---|
-| EPUB, PDF, DOCX, FB2, TXT, Markdown, HTML | EPUB, PDF (BabelDOC projects), DOCX, TXT, HTML, Markdown |
+**Consistent terminology**
 
-- **EPUB** — translated text is written back into the original XHTML templates, preserving styles, images, table of contents, and anchors where possible. Vertical layout is converted to horizontal for Chinese reading.
-- **PDF** — MinerU is the default input backend; the initial conversion requires its API key, and the resulting HTML is cached. For PDFs with a text layer, the optional BabelDOC bridge can preserve layout through translation and PDF export. **PDF output is available only for saved BabelDOC projects**; MinerU projects export to the other formats above. See [PDF support](docs/reference/formats.md#pdf).
-- **DOCX** — headings, simple tables, lists, and common character/paragraph styles are preserved where possible; translated Chinese uses Song (宋体).
-- **Bilingual editions** — export source-and-translation editions where supported; EPUB and HTML offer subdued source text with dark-mode support.
+Names and terms are collected as the book is translated. Conflicts are shown for you to resolve, and your choices guide later passages.
 
----
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+**Translation and review**
+
+Polishing and evidence-based whole-book review work alongside paragraph editing with revision history.
+
+</td>
+<td width="50%" valign="top">
+
+**Resumable progress**
+
+Completed work is saved as you go. Reopen a project and continue where it stopped.
+
+</td>
+</tr>
+</table>
+
+### How it works
+
+![Workflow: understand the book, translate chapters in order, unify terms, review the whole book, then export.](docs/images/workflow-en.svg)
+
+For each stage and a detailed diagram, see the [translation workflow](docs/guide/pipeline.md).
 
 ## Quick start
 
-### Desktop (recommended)
+| | Best for | Get started |
+|---|---|---|
+| **Desktop** (recommended) | Translating and proofreading on your own computer | [Download](https://github.com/BigDawnGhost/wenyi/releases/latest) · [Guide](docs/guide/desktop.md) |
+| **CLI** | Terminal use and automation | [Install](#cli) · [Guide](docs/guide/cli.md) |
+| **Web** | A self-hosted browser workspace | [Deployment guide](docs/guide/web.md) |
 
-1. Download the `wenyi-desktop-*` package for your system from [GitHub Releases](https://github.com/BigDawnGhost/wenyi/releases).
+### Desktop
+
+1. Download the `wenyi-desktop-*` package for Windows, macOS, or Linux from [GitHub Releases](https://github.com/BigDawnGhost/wenyi/releases/latest).
 2. Open **Settings → Models & connections**, choose a provider, enter your API key if required, and save.
-3. Create a project, import a book, and start translating. Proofread in the app, then choose an export format and save destination.
+3. Create a project, import a book, and start translating. Proofread it in the app, then export.
 
-The installer includes the translation engine and Python runtime. Projects stay in a local workspace; translation uses your configured model service. See the [Desktop guide](docs/guide/desktop.md) for platform requirements and setup.
+The installer includes everything needed to run Wenyi. Projects stay on your computer; text is sent to the model service you choose.
 
-### CLI (PyPI)
+### CLI
 
-No repository checkout is needed. With Python 3.10+ and [uv](https://docs.astral.sh/uv/), install [wenyi-cli](https://pypi.org/project/wenyi-cli/) and preview the default model configuration:
+With Python 3.10+ and [uv](https://docs.astral.sh/uv/), install [wenyi-cli](https://pypi.org/project/wenyi-cli/) and create the default configuration:
 
 ```bash
 uv tool install wenyi-cli
 wenyi models list
 ```
 
-The first `models list` creates `config.yaml` in the current directory if it is missing, without calling a model. Review it before translating. For the default DeepSeek provider, set your own key in your local terminal:
+Review the new `config.yaml`, then set your key and translate. DeepSeek is the default provider:
 
 ```bash
 export DEEPSEEK_API_KEY="YOUR_DEEPSEEK_API_KEY"
 wenyi translate book.epub
 ```
 
-For Windows commands, other providers, upgrades, and resume/export options, see the [CLI guide](docs/guide/cli.md).
+See the [CLI guide](docs/guide/cli.md) for Windows commands and other providers.
 
-### Web
+## Supported formats
 
-For a self-hosted browser workspace, see [Web deployment](docs/guide/web.md).
+| Input | Export | What to expect |
+|---|---|---|
+| **EPUB** | EPUB, DOCX, HTML, TXT, Markdown | Keeps the original styles, images, contents, and links where possible |
+| **PDF** (MinerU, default) | EPUB, DOCX, HTML, TXT, Markdown | Converts pages to reflowable text; requires a MinerU API key |
+| **PDF** (BabelDOC, optional) | PDF, EPUB, DOCX, HTML, TXT, Markdown | Preserves page layout where possible; requires a text layer |
+| **DOCX** | DOCX, EPUB, HTML, TXT, Markdown | Keeps headings, lists, simple tables, and common styles where possible |
+| **HTML, FB2, TXT, Markdown** | EPUB, DOCX, HTML, TXT, Markdown | Keeps chapters and paragraphs; other formatting varies |
 
----
+Bilingual editions are available for supported formats. See the [format reference](docs/reference/formats.md) for details and limitations.
 
-## Limitations
+## Before you start
 
-- **Translation quality** — Results are bounded by the capabilities of the chosen LLM model.
-- **Token usage** — Polishing and whole-book review can significantly increase token usage. Shadow fixing may trigger multiple full-book review passes and additional Fixer calls.
-- **Storage** — Workspace size grows with book length; very long books may require substantial disk space.
-
----
+- **Quality** depends on the model you choose. Check important passages yourself.
+- **Token use** grows with polishing and whole-book review, which can take several passes.
+- **Disk space** grows with book length.
 
 ## Community
 
 Wenyi is a personal project created to help bring books and long-form writing across languages. Bug reports, ideas, and pull requests are welcome.
 
-- [Discord server](https://discord.gg/sM3AQcF5D2)
-- QQ group: 1055065098
-- [GitHub Issues](https://github.com/BigDawnGhost/wenyi/issues) — bug reports and feature requests
-- [GitHub Discussions](https://github.com/BigDawnGhost/wenyi/discussions) — ideas and questions
+- **Chat:** [Discord](https://discord.gg/sM3AQcF5D2) or QQ group 1055065098
+- **Report a bug or request a feature:** [GitHub Issues](https://github.com/BigDawnGhost/wenyi/issues)
+- **Share ideas and questions:** [GitHub Discussions](https://github.com/BigDawnGhost/wenyi/discussions)
+- **Contribute:** [Contributing guide](CONTRIBUTING.md)
+- **Mirror in China:** [AtomGit](https://atomgit.com/BigDawnGhost/wenyi)
 
 <p align="center">
   <a href="https://www.readfrog.app/zh?utm_source=github&utm_medium=readme&utm_campaign=wenyi&utm_content=en" target="_blank"><img src="docs/images/read-frog-banner.png" alt="陪读蛙：在浏览器里沉浸式双语翻译网页、划词与 YouTube 字幕，免费安装，开始翻译。" /></a>
 </p>
 
----
-
 ## Star history
+
+<div align="center">
 
 <a href="https://star-history.dera.page/#BigDawnGhost/wenyi&type=date&legend=top-left">
  <picture>
@@ -123,19 +146,10 @@ Wenyi is a personal project created to help bring books and long-form writing ac
  </picture>
 </a>
 
----
+</div>
 
 ## License
 
-Wenyi's own code is licensed under the [GNU General Public License v3.0](LICENSE)
-(`GPL-3.0-only`). Third-party components retain their upstream licenses. The
-Core native extension ships with [notices for its Rust dependencies](packages/core/THIRD_PARTY_NOTICES.md).
+Wenyi's own code is licensed under the [GNU General Public License v3.0](LICENSE) (`GPL-3.0-only`). Third-party components keep their own licenses; see the [notices for Rust dependencies](packages/core/THIRD_PARTY_NOTICES.md) in the Core native extension.
 
-The optional BabelDOC bridge is a separately licensed AGPL service, accessed over
-HTTP in a separate process. See [PDF support](docs/reference/formats.md#pdf).
-
----
-
-## AtomGit (China)
-
-Wenyi is also hosted on AtomGit: [https://atomgit.com/BigDawnGhost/wenyi](https://atomgit.com/BigDawnGhost/wenyi)
+The optional BabelDOC bridge is a separate AGPL-licensed service that runs in its own process and is accessed over HTTP.

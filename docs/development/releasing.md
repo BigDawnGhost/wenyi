@@ -229,7 +229,7 @@ Include existing catalog WAL/SHM/rollback-journal files after shutdown and prese
 sidecars; forced process exit does not prove checkpointing. The manifest records
 source paths, file sizes and SHA-256, and is written only after the copy succeeds.
 Credentials remain references, not exported vault/session secrets. Plugin runtime
-and PDF sessions require the separate [manual backup](../guide/desktop.md#data-locations-and-backups).
+and PDF sessions require the separate [manual backup](../guide/desktop-data.md#data-locations-and-backups).
 
 Missing sources, unsafe links, insufficient space or copy/verification failure abort
 before installer execution. The native host binds one already-verified manifest
@@ -238,7 +238,7 @@ installer. After a healthy first start the engine retires the attempt before
 `WENYI_READY`, even if an unchanged engine came up after an installer failure.
 Ordinary startup errors never initiate restoration.
 
-[Offline recovery](../guide/desktop.md#restore-a-pre-upgrade-snapshot) requires the
+[Offline recovery](../guide/desktop-data.md#restore-a-pre-upgrade-snapshot) requires the
 installed target release, the exact snapshot ID and exclusive profile, native,
 engine and writer leases. It refuses external project libraries rather than
 assuming ownership across roots. Stage and verify the backup on the same volume

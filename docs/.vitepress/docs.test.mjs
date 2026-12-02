@@ -70,6 +70,20 @@ for (const [locale, prefix] of [['root', ''], ['zh', 'zh/']]) {
   })
 }
 
+const anchorCache = new Map()
+
+async function anchors(page) {
+  if (!anchorCache.has(page)) {
+    const source = await readFile(join(config.srcDir, page), 'utf8')
+    const tokens = markdown.parse(source, { relativePath: page })
+    anchorCache.set(page, new Set([
+      ...tokens.filter((token) => token.type === 'heading_open').map((token) => token.attrGet('id')),
+      ...Array.from(source.matchAll(/<a id="([^"]+)"/g), ([, id]) => id),
+    ]))
+  }
+  return anchorCache.get(page)
+}
+
 for (const page of config.pages) {
   test(`${page}: prose renders cleanly and leaves language switching to the site`, async () => {
     const source = await readFile(join(config.srcDir, page), 'utf8')
@@ -87,8 +101,13 @@ for (const page of config.pages) {
         }
         if (child.type === 'link_open') {
           const href = child.attrGet('href') ?? ''
-          if (!href || /^(?:[a-z][a-z\d+.-]*:|[/#])/i.test(href)) continue
-          const target = posix.join(posix.dirname(page), href.split(/[?#]/, 1)[0])
+          if (!href || /^(?:[a-z][a-z\d+.-]*:|\/)/i.test(href)) continue
+          const pathname = href.split(/[?#]/, 1)[0]
+          const target = pathname ? posix.join(posix.dirname(page), pathname) : page
+          const anchor = decodeURIComponent(href.split('#')[1] ?? '')
+          if (anchor && config.pages.includes(target) && !(await anchors(target)).has(anchor)) {
+            failures.push(`Missing anchor: ${href}`)
+          }
           if (config.pages.includes(target) && target.startsWith('zh/') !== page.startsWith('zh/')) {
             failures.push(`Use the site's language switch instead of a prose link to ${target}`)
           }

@@ -14,7 +14,7 @@ const { Layout } = DefaultTheme
           rel="noopener noreferrer"
         >
           <img
-            src="https://img.shields.io/github/stars/BigDawnGhost/wenyi?style=for-the-badge&label=Stars&labelColor=38362f&color=37636b&logo=github&logoColor=ede3d0"
+            src="https://img.shields.io/github/stars/BigDawnGhost/wenyi?style=for-the-badge&label=Stars&labelColor=333333&color=d4b56a&logo=github&logoColor=white"
             alt="GitHub stars"
             height="28"
             decoding="async"
@@ -27,7 +27,7 @@ const { Layout } = DefaultTheme
           rel="noopener noreferrer"
         >
           <img
-            src="https://img.shields.io/github/v/release/BigDawnGhost/wenyi?style=for-the-badge&label=Latest&labelColor=38362f&color=81643c"
+            src="https://img.shields.io/github/v/release/BigDawnGhost/wenyi?style=for-the-badge&label=Latest&labelColor=333333&color=d4b56a"
             alt="Latest release"
             height="28"
             decoding="async"
@@ -40,7 +40,7 @@ const { Layout } = DefaultTheme
           rel="noopener noreferrer"
         >
           <img
-            src="https://img.shields.io/github/license/BigDawnGhost/wenyi?style=for-the-badge&label=License&labelColor=38362f&color=626b47"
+            src="https://img.shields.io/github/license/BigDawnGhost/wenyi?style=for-the-badge&label=License&labelColor=333333&color=d4b56a"
             alt="Open source license"
             height="28"
             decoding="async"
