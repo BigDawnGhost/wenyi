@@ -128,6 +128,36 @@ def test_terms_are_read_from_the_saved_batch(tmp_path):
     assert "译Alice left." in seen[0] and "鲍勃" in seen[0]
 
 
+def test_terms_can_be_read_before_the_batch_is_saved(tmp_path):
+    """Then an interruption repeats the batch, and never leaves out its names."""
+    seen = []
+
+    def terms(messages):
+        seen.append(messages[-1]["content"])
+        return {
+            "terms": [{"source": "Alice", "target": "爱丽丝", "type": "person", "scope": "stable"}]
+        }
+
+    one = engine(ScriptedModel(answers={"glossary.extract": terms}))
+    units = lines("Alice left.", "It was dark.")
+    project = one.open(tmp_path / "p.wenyi", units)
+    project.glossary.add("Bob", "鲍勃")
+    [batch] = project.pending("translate")
+    targets = one.translate(batch)
+    assert [term.target for term in one.extract_terms(batch, targets)] == ["爱丽丝"]
+    assert "译Alice left." in seen[0] and "鲍勃" in seen[0]
+    assert len(project.pending("translate")) == 1, "Nothing was saved"
+    one.extract_terms(units, targets)
+    assert "译It was dark." in seen[1] and "鲍勃" not in seen[1]
+    # What is passed counts, not what an earlier run saved.
+    batch.save(targets)
+    one.extract_terms(batch, ["她走了。", "天黑了。"])
+    assert "她走了。" in seen[2] and "译Alice left." not in seen[2]
+    with pytest.raises(ValueError):
+        one.extract_terms(batch, targets[:1])
+    assert len(seen) == 3
+
+
 def test_a_summary_covers_every_chapter_or_is_empty(tmp_path):
     digests: dict[str, str] = {"Alice": "She leaves.", "Bob": "He stays."}
 
