@@ -11,7 +11,4 @@ hero:
     - theme: brand
       text: 进入文档
       link: /zh/guide/
-    - theme: alt
-      text: GitHub
-      link: https://github.com/BigDawnGhost/wenyi
 ---

@@ -8,16 +8,87 @@ checkpoints and recovery, read the [pipeline contracts](pipeline.md).
 
 ```text
 CLI / Web / Desktop
-  → Orchestrator
-    → Run / Prepare / Translate / Annotate / Review / Autofix / Finalize
-      → agents / ingest / glossary / assemble / Storage ports
+  → pipeline/            the built-in workflow, which imports wenyi_core like any other program
+    → import wenyi_core
+      → steps/           public model steps → steps/agents/ → llm/
+      → formats/         readers and writers
+      → text/            units, rich text, positions and token counts
+    → glossary/ review/ storage/ llm/ i18n/    records and services of a saved book
+      → models/ files/   data types and file helpers without dependencies
 ```
 
 Core does not import CLI or HTTP frameworks. The orchestrator assembles services
 and owns routing and lock scopes; it does not call domain functions directly or
-own thread pools. Agents do not depend on pipeline orchestration or concrete state
-stores. Shared markup and style policy do not depend on LLMs or a particular writer.
+own thread pools. Pipeline services call models through the
+[public engine steps](#engine), never through `steps/agents/`. Agents do not depend on
+pipeline orchestration or concrete state stores. `formats/` depends on neither steps nor
+LLM clients nor the pipeline.
 BabelDOC remains an external HTTP service, not an AGPL dependency of Core.
+
+<a id="engine"></a>
+
+## Translation engine
+
+`import wenyi_core` is a public API for writing other translation workflows. The
+[Python SDK documentation](../sdk/index.md) describes its use;
+this section owns its internal rules. `packages/core/tests/test_architecture_boundaries.py`
+checks them.
+
+| Part | Modules in `wenyi_core/` |
+|---|---|
+| Public names | `__init__.py`, which lists every name and the module that defines it |
+| Text and units | `text/units.py`, `text/richtext.py`; `text/markers.py` carries placeholders through a request, and `text/alignment/` defines positions in immutable text |
+| Entry point | `engine.py`: one object for models, languages and prompts, with a method for each task. It combines the parts below and adds nothing that they cannot do alone. |
+| Model steps | `steps/`, one module per public class or family; `steps/base.py` constructs them and `steps/customization.py` holds prompt choices |
+| Prompts and reply protocols | `steps/agents/`, private to the steps |
+| Resumable state | `project.py` |
+| Models and concurrency | `llm/connection.py` turns names and `Model` settings into the routing configuration of the applications; `llm/providers/function.py` gives a caller's function the same retries, limits and accounting as a built-in provider. `concurrency.py` runs requests in parallel. |
+| Built-in formats | `formats/documents.py`, on top of `formats/ingest/`, `formats/assemble/`, `formats/markup/` and `formats/pdf_bridge/` |
+| Built-in workflow | `pipeline/`; `pipeline/workflow.py` wraps it for library users, with the choices in `pipeline/customization.py` |
+
+- **The import path is the API, the directory is not.** Outside programs import names from
+  `wenyi_core`. Modules may move as long as `__init__.py` follows. A directory or module
+  must not share its name with a public name, because importing it would replace that name.
+- **Formats own both ends.** A format extracts ordered `Unit`s and writes them back. The
+  engine never interprets `Unit.meta` or the data of spans and placeholders. `steps/`,
+  `text/` and `project.py` do not import `formats/`, the pipeline or book storage; the
+  storage protocol is the only exception. `engine.py` connects both sides: it reads a document
+  when asked to and hands the project a function that writes it.
+- **`formats/documents.py` is a format like any other.** It exchanges nothing but units with
+  the engine. A new workflow must not need to know which format it translates.
+- **The pipeline has no privileges.** It imports `wenyi_core` absolutely, as an outside
+  program does, and uses relative imports only within itself. Model steps come from the
+  package root. Besides them it may import the packages any workflow with saved state needs:
+  configuration, errors, events, files, glossary, language resources, LLM clients, models,
+  Review records, storage, text and timing. A test copies the directory under another name
+  and expects the same requests and the same book.
+- **What still connects saved book state to readers and writers** is listed by name in
+  `PIPELINE_FORMAT_IMPORTS`. That list may only shrink: when the pipeline needs more, give
+  outside workflows the same ability.
+- **Only `pipeline/workflow.py` and the applications know the orchestrator.** Custom wording
+  becomes part of the frozen language plans (`i18n/policy/overrides.py`), so that caches and
+  saved policies identify it.
+- **Importing the package stays cheap.** `wenyi_core/__init__.py` resolves public names on
+  first use, because importing any submodule runs that file. Using the engine without
+  `read` or `write` loads no document parser.
+
+Every model step derives from `ModelStep` in `steps/base.py`. A subclass names the agents it
+creates and the prompt templates that receive `instructions`. It accepts a replacement
+`system` prompt only if it also names a fixed output contract, which is stored in
+`i18n/data/shared/*_contract.txt` and appended to that prompt. The public constructor
+builds a private `Config` from two languages. The pipeline uses `from_config`, which shares
+the run's configuration and frozen language policies, and the text-level methods of the
+same class, so both paths share prompts, reply checks and recovery.
+
+Put a change that improves a model task into the step or its agent, where both kinds of
+workflow benefit. Put checkpoints, events and book-specific decisions into the pipeline.
+`engine.TASKS` maps each method name to its step, prompts and operations, so that `models=` and
+`prompts=` need no internal names. Add a task there when the engine gets a new method.
+Clients of the engine route unregistered operation names to the translation model, so that callers
+can label their own requests; workflows built from configuration still reject them. API keys may be
+passed to `Model`, because the caller owns them; they stay in memory and never reach configuration,
+project files, events or logs.
+A project file of the engine is not book state. No application reads or migrates it.
 
 ## Responsibility map
 
@@ -30,17 +101,17 @@ are relative to the repository root.
 | HTTP applications | `packages/backend/wenyi_backend/` owns shared routes, schemas, application services and platform ports. Each app and worker receives its own backend context; platform adapters supply persistence, task scheduling, credentials and telemetry. |
 | Backend execution | `packages/backend/wenyi_backend/execution/` separates typed requests, workflow lifecycle, domain operations and export coordination. `bindings.py` supplies explicit project/job ports and existing platform services; `wenyi_backend/workers/tasks.py` retains stable scheduler entry points. |
 | User interface | `packages/ui/` owns shared pages, components and translations. `apps/web/` and `apps/desktop/frontend/` provide independent entries and platform services. Only Desktop includes native import/save and credential adapters. |
-| Pipeline layout | `pipeline/` groups modules by sub-stage: `run/` (runtime, usage checkpoint, language policies), `prepare/` (source parsing, prescans, book synthesis), `translate/` (batches, terminology, titles, context, precision), `annotate/` (EPUB annotations, DOCX styles), `review/`, `autofix/` and `finalize/`. `pipeline/__init__.py` re-exports every module, so both the flat and the staged import paths resolve. |
+| Pipeline layout | `pipeline/` groups modules by sub-stage: `run/` (runtime, usage checkpoint, language policies), `prepare/` (source parsing, prescans, book synthesis), `translate/` (batches, terminology, titles, context, precision), `annotate/` (EPUB annotations, DOCX styles), `review/`, `autofix/` and `finalize/`. |
 | Pipeline routing | `pipeline/orchestrator.py` stays at the top of the package and assembles services, owns routing and lock scopes; domain work stays in the services. |
 | Source preparation | `pipeline/prepare/input_preparation.py` owns model-free parsing, source/config identity and source snapshots; CLI `parse`, Backend previews and `PreparationService` share it. `packages/backend/wenyi_backend/source_view.py` projects uninitialized source chapters read-only; `pipeline/prepare/preparation.py` coordinates initialization and commits the manifest last. |
-| Book understanding | `pipeline/prepare/book_understanding.py` owns chapter digests, whole-book synopsis, stable-order concurrency and resumable caches. It receives agents/configuration/usage explicitly, not the whole Runtime. |
-| Runtime and accounting | `pipeline/run/runtime.py` assembles clients/agents and binds language/timing. `pipeline/run/runtime_usage.py` owns the single usage checkpoint and recoverable book/Review publication through consumer-sized ledger protocols. |
-| Translation | `pipeline/translate/translation.py` coordinates translation; `translation_batch.py` returns explicit batch results; `title_translation.py` handles titles. |
+| Book understanding | `pipeline/prepare/book_understanding.py` owns chapter digests, whole-book synopsis, stable-order concurrency and resumable caches. It receives the `Analyst` step, configuration and usage explicitly, not the whole Runtime. |
+| Runtime and accounting | `pipeline/run/runtime.py` assembles the client and the shared model steps (`Analyst`, `Translator`, `Polisher`, `Reviewer`, `TermExtractor`, `Aligner`) and binds language/timing. `pipeline/run/runtime_usage.py` owns the single usage checkpoint and recoverable book/Review publication through consumer-sized ledger protocols. |
+| Translation | `pipeline/translate/translation.py` coordinates translation: `translate_chapter` goes through the batches, and small methods resume, plan, translate and finish them. `translation_batch.py` returns explicit batch results; `title_translation.py` handles titles. |
 | Whole-book review | `pipeline/review/review_workflow.py` coordinates sessions; `review_checkpoint.py`, `review_rounds.py`, `review_chunks.py`, and `review_results.py` separate recovery, decisions, execution, and result handling. |
 | Autofix | `pipeline/autofix/review_autofix.py` coordinates the separate publication service; `autofix_candidates.py`, `autofix_plan.py`, and `autofix_publish.py` separate candidates, the recoverable index, and writes to formal translations. |
-| Review agents | `agents/review_*.py` owns model interactions; `review/` provides shared evidence, types, and run artifacts without depending on pipeline orchestration. |
-| EPUB / HTML | `markup/` defines the annotation, ruby and segment state contracts. `packages/core/rust/` owns EPUB parsing, template backfill and EPUB 3 package generation. Python HTML handling and cross-format adapters remain in `ingest/` and `assemble/`. |
-| DOCX | `document_styles/docx.py` owns pure style policy; DOCX readers and writers own parsing and document emission. |
+| Agents | `steps/agents/` implements the prompts and reply protocols behind the [public steps](#engine), the only modules that create agents. `review/` provides shared evidence, types, and run artifacts without depending on pipeline orchestration. |
+| EPUB / HTML | `formats/markup/` defines the annotation and segment state contracts; `models/contexts.py` projects saved annotations into references for a model, and `text/ruby.py` owns the ruby notation. `packages/core/rust/` owns EPUB parsing, template backfill and EPUB 3 package generation. Python HTML handling and cross-format adapters remain in `formats/ingest/` and `formats/assemble/`. |
+| DOCX | `formats/markup/docx_styles.py` owns pure style policy; DOCX readers and writers own parsing and document emission. |
 | Persistence | Domain services use `storage/protocol.py`. CLI uses `storage/file.py`; Desktop injects `storage/sqlite.py` for each project directory resolved through its catalog's registered library location; Web injects `apps/api/wenyi_api/storage_pg.py` for PostgreSQL state. |
 | Settings reconstruction | `config_rebuild.py` validates saved fields against the current Core schema; `packages/backend/wenyi_backend/config_rebuild.py` applies global/project scope. Each platform owns backup and replacement. |
 | CLI file migration | `storage/file_migrations.py` owns explicit local-ledger discovery, validation, exact-byte backups, run locking and atomic publication. CLI handles arguments/presentation; this does not discover Web/Desktop state. |

@@ -33,13 +33,13 @@ test('the favicon uses the Wenyi emblem under the GitHub Pages base path', async
 })
 
 for (const [locale, prefix] of [['root', ''], ['zh', 'zh/']]) {
-  test(`${locale}: the homepage has only documentation and repository actions`, async () => {
+  test(`${locale}: the homepage has one way into the documentation`, async () => {
     const page = `${prefix}index.md`
     const env = { relativePath: page }
     markdown.render(await readFile(join(config.srcDir, page), 'utf8'), env)
     assert.deepEqual(
       env.frontmatter.hero.actions.map((action) => action.link),
-      [`/${prefix}guide/`, 'https://github.com/BigDawnGhost/wenyi'],
+      [`/${prefix}guide/`],
     )
     assert.equal(env.frontmatter.hero.image.alt, '', 'The background emblem is decorative')
     assert.equal(env.frontmatter.features, undefined)
@@ -48,24 +48,30 @@ for (const [locale, prefix] of [['root', ''], ['zh', 'zh/']]) {
 
   test(`${locale}: each topic belongs to one header tab and its sidebar`, () => {
     const { nav, sidebar } = config.site.locales[locale].themeConfig
-    const sections = ['guide', 'development', 'reference'].map((name) => `/${prefix}${name}/`)
+    // The paths behind each tab: one reader per tab, whatever the kind of page.
+    const tabs = [['guide', 'reference'], ['sdk'], ['development']].map((names) => (
+      names.map((name) => `/${prefix}${name}/`)
+    ))
     const routes = config.pages
       .filter((page) => page.startsWith('zh/') === (locale === 'zh') && page !== `${prefix}index.md`)
       .map((page) => `/${page.replace(/\/index\.md$/, '/').replace(/\.md$/, '')}`)
     assert.deepEqual(nav.map(({ text }) => text), locale === 'zh'
-      ? ['入门', '开发', '参考']
-      : ['Guide', 'Development', 'Reference'])
+      ? ['应用', 'Python SDK', '参与开发']
+      : ['Applications', 'Python SDK', 'Development'])
 
-    for (const [i, section] of sections.entries()) {
-      const links = sidebarLinks(sidebar[section]).filter((link) => link.startsWith('/'))
-      assert.deepEqual(links.sort(), routes.filter((route) => route.startsWith(section)).sort())
-      assert.ok(links.includes(nav[i].link), `${nav[i].text} must open a page in its own sidebar`)
+    for (const [i, sections] of tabs.entries()) {
+      const pages = routes.filter((route) => sections.some((path) => route.startsWith(path))).sort()
+      for (const section of sections) {
+        const links = sidebarLinks(sidebar[section]).filter((link) => link.startsWith('/'))
+        assert.deepEqual(links.sort(), pages, `${section} must list every page of its tab`)
+        assert.ok(links.includes(nav[i].link), `${nav[i].text} must open a page in its own sidebar`)
+      }
     }
     for (const route of routes) {
       const active = nav.filter(({ activeMatch }) => new RegExp(activeMatch).test(route))
-      const section = sections.find((path) => route.startsWith(path))
-      assert.ok(section, `No section for ${route}`)
-      assert.deepEqual(active, [nav[sections.indexOf(section)]], `Wrong active tab for ${route}`)
+      const tab = tabs.findIndex((sections) => sections.some((path) => route.startsWith(path)))
+      assert.notEqual(tab, -1, `No tab for ${route}`)
+      assert.deepEqual(active, [nav[tab]], `Wrong active tab for ${route}`)
     }
   })
 }
@@ -83,6 +89,14 @@ async function anchors(page) {
   }
   return anchorCache.get(page)
 }
+
+test('both languages have the same pages', () => {
+  const pages = (zh) => config.pages
+    .filter((page) => page.startsWith('zh/') === zh)
+    .map((page) => page.replace(/^zh\//, ''))
+    .sort()
+  assert.deepEqual(pages(true), pages(false))
+})
 
 for (const page of config.pages) {
   test(`${page}: prose renders cleanly and leaves language switching to the site`, async () => {

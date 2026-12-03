@@ -8,6 +8,29 @@ For the local command-line application, install **`wenyi-cli`** instead; it
 installs this package automatically. Core does not install the Web API or Desktop
 application.
 
+## Use it from Python
+
+```python
+import wenyi_core as wy
+
+engine = wy.Engine("deepseek", "en", "zh")
+project = engine.open("book.wenyi", "book.epub")
+for batch in project.pending("translate"):
+    batch.save(engine.translate(batch))
+project.write("book.zh.epub")
+```
+
+Set `DEEPSEEK_API_KEY` first. Run the script again after an interruption and it continues
+with the next unfinished batch. The loop is yours to change: add a glossary, polishing, review,
+your own prompts, other models or a provider of your own, and units of any format you can read.
+This API is experimental and may change between releases.
+
+- [Getting started](https://github.com/BigDawnGhost/wenyi/blob/main/docs/sdk/getting-started/key-concepts.md):
+  from five subtitles to a whole book
+- [Manual and reference](https://github.com/BigDawnGhost/wenyi/blob/main/docs/sdk/index.md)
+
+## More
+
 PDF layout preservation uses an optional, independently installed
 `wenyi-babeldoc-bridge` service over HTTP. BabelDOC is not a dependency of this
 package.

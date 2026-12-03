@@ -1,0 +1,90 @@
+# 文本与单元
+
+## Unit
+
+```python
+wy.Unit(text, meta=None, id="", group="", role="body", target=None)
+```
+
+一段待翻译的文本。单元不能修改，需要改动时用 `dataclasses.replace`。
+
+| 成员 | 含义 |
+|---|---|
+| `text` | 原文，类型为 `RichText`，传入字符串会自动转换。 |
+| `meta` | 归你所有。引擎只保存，从不读取。 |
+| `id` | 把已保存的结果与这个条目绑定，必须唯一。不填时按文本内容识别单元。 |
+| `group` | 一个批次只包含同一组的单元。上下文不跨组，但文档的章节之间例外。 |
+| `role` | 只有 `"body"` 和 `"title"` 会充当上下文，其他名称由你自定。 |
+| `target` | 译文，没有时为 `None`。 |
+| `output` | 译文，还没有译文时是原文。回写时用它。 |
+
+要把单元存进项目，`meta` 必须由普通 JSON 值组成。
+
+## RichText
+
+```python
+wy.RichText(text, placeholders=(), spans=(), unresolved=(), readings=False)
+text.render(placeholder=None, span=None, text=None)  # -> str
+text.with_fallback()  # -> RichText
+text.items  # -> tuple[Placeholder | Span, ...]
+```
+
+文字，加上其中有位置的区间和占位符。引擎也接受普通字符串，返回 `RichText`。
+用 [`RichTextBuilder`](#richtextbuilder) 或 [`protect`](#protect) 来创建。
+
+| 成员 | 含义 |
+|---|---|
+| `str(...)` | 便于阅读的文字：不含样式，只显示数据为字符串的占位符。 |
+| `render(placeholder=, span=, text=)` | 按你的格式写出文本。三个函数分别负责渲染对象、包裹区间、转义普通文字。 |
+| `unresolved` | 出现在译文上，列出原文中还没有可靠位置的区间和占位符。`render` 不会写出它们；其中有注释以外的对象时，会记录一条警告。 |
+| `with_fallback()` | 把 `unresolved` 中的占位符补到末尾，放弃其中的区间。 |
+| `items` | 全部占位符和区间。 |
+| `readings` | 这段文字里的 `〘…〙` 是否代表标在文字上方的读音，由 `read` 设置。 |
+
+## RichTextBuilder
+
+```python
+builder.text(value)  # -> RichTextBuilder
+builder.placeholder(data, hint="", note=False)  # -> RichTextBuilder
+builder.open(data)  # -> RichTextBuilder
+builder.close()  # -> RichTextBuilder
+builder.build()  # -> RichText
+```
+
+按阅读顺序拼出 `RichText`。`open` 开始一个区间，`close` 结束最近的一个。这些方法可以连续调用。
+
+## Span
+
+```python
+wy.Span(start, end, data=None, key="")
+```
+
+带样式或链接的区间，可以嵌套，不能交叉。`data` 归你所有，例如标签名或链接地址。
+
+## Placeholder
+
+```python
+wy.Placeholder(data=None, hint="", key="", note=False)
+```
+
+模型可以移动、但不能改写的对象。
+
+| 字段 | 含义 |
+|---|---|
+| `data` | 归你所有，放入回写这个对象所需的内容。如果是字符串，也会给模型看。 |
+| `hint` | 告诉模型这个对象代表什么。 |
+| `note` | 附着在前面文字上的东西（例如脚注号）设为真。模型翻译时不带着它，由引擎放回去。 |
+
+`key` 用来在译文里认出同一个区间或占位符，由 `RichTextBuilder` 分配。
+
+## protect
+
+```python
+wy.protect(text, pattern)  # -> RichText
+```
+
+把正则表达式匹配到的每一处变成占位符，匹配到的文字就是它的数据。
+
+## OBJECT_CHAR
+
+字符 U+FFFC，在 `RichText.text` 里占据每个占位符的位置。

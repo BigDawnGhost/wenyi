@@ -20,7 +20,7 @@
 
 ## 项目定位
 
-Wenyi 是支持多语言互译、术语、润色、全书 Review 和多格式导出的长篇文本翻译工具。`wenyi-core` 提供共享内核；`wenyi-cli` 在本地运行，使用文件和 SQLite 保存状态；`wenyi-api` 为 Web 提供 PostgreSQL、Redis 与 Arq 适配；`wenyi-desktop` 在 Tauri 内使用独立 SQLite 工作区和本地任务运行器。Web/Desktop 共享 `wenyi-backend` 的 HTTP 契约和应用服务，但不互相依赖或共享项目状态。
+Wenyi 是支持多语言互译、术语、润色、全书 Review 和多格式导出的长篇文本翻译工具。`wenyi-core` 既是可直接 `import wenyi_core` 的翻译引擎，也包含用同一套公开积木写成的内置整书流程；`wenyi-cli` 在本地运行，使用文件和 SQLite 保存状态；`wenyi-api` 为 Web 提供 PostgreSQL、Redis 与 Arq 适配；`wenyi-desktop` 在 Tauri 内使用独立 SQLite 工作区和本地任务运行器。Web/Desktop 共享 `wenyi-backend` 的 HTTP 契约和应用服务，但不互相依赖或共享项目状态。
 
 - Python：3.10+；CI 覆盖 3.10 和 3.12。
 - 包管理与命令执行：优先使用 `uv`。
@@ -37,14 +37,15 @@ Wenyi 是支持多语言互译、术语、润色、全书 Review 和多格式导
 
 | 任务 | 源码入口与职责 | 相关测试入口 |
 | --- | --- | --- |
+| 公开引擎 | 名称登记在 `__init__.py`；入口 `engine.py`；`text/` 文本与单元、`steps/` 模型步骤（共用底座 `steps/base.py`）、`project.py`、`concurrency.py`、`llm/connection.py`、`formats/documents.py`；用户文档与示例代码在 `docs/sdk/` | `test_engine_*.py`、`test_architecture_boundaries.py` |
 | CLI、配置 | CLI 的 `commands/`、`model_commands.py`；Core 的 `config.py` | `test_cli*.py`、`test_model_commands.py`、`test_config.py` |
 | 装配、初始化、状态与账本 | `pipeline/orchestrator.py`、`pipeline/prepare/`、`pipeline/run/`；`storage/run_store.py` | `test_preparation.py`、`test_orchestrator*.py` |
 | 存储接口与本地适配 | `storage/` 的 `protocol.py`、`file.py`、`artifacts.py`、`run_store.py` | `test_storage_injection.py`、`test_file_storage.py`、`test_file_artifacts.py` |
-| 翻译与上下文 | `pipeline/translate/` 的 `translation.py`、`translation_batch.py`、`context.py`、`title_translation.py`；`agents/` 模型任务 | `test_translator.py`、`test_translation*.py`、`test_title_translation.py` |
-| Review、润色、Autofix | `pipeline/review/`、`pipeline/autofix/`；`agents/review_*.py`；`review/` 模型、证据与运行记录 | `test_review*.py`、`test_routing_resume.py` |
-| 输入、导出与报告 | `ingest/`、`assemble/`、`pipeline/finalize/` | `test_ingest.py`、`test_assemble.py`、`test_bilingual.py` |
-| EPUB/HTML 注释与 DOCX 样式 | `markup/` 共享标记处理；`pipeline/annotate/` 对齐；`document_styles/docx.py` 纯样式策略 | `test_annotation_aligner.py`、`test_docx.py` |
-| PDF | `ingest/`、`assemble/` 的 PDF 路径；`pdf_bridge/` | `test_pdf_support.py`、`test_babeldoc_bridge_client.py` |
+| 翻译与上下文 | `pipeline/translate/` 的 `translation.py`、`translation_batch.py`、`title_translation.py`；`steps/agents/` 模型任务 | `test_translator.py`、`test_translation*.py`、`test_title_translation.py` |
+| Review、润色、Autofix | `pipeline/review/`、`pipeline/autofix/`；`steps/agents/review_*.py`；`review/` 模型、证据与运行记录 | `test_review*.py`、`test_routing_resume.py` |
+| 输入、导出与报告 | `formats/ingest/`、`formats/assemble/`、`pipeline/finalize/` | `test_ingest.py`、`test_assemble.py`、`test_bilingual.py` |
+| EPUB/HTML 注释与 DOCX 样式 | `formats/markup/` 共享标记处理，其中 `docx_styles.py` 是纯样式策略；`pipeline/annotate/` 对齐 | `test_annotation_aligner.py`、`test_docx.py` |
+| PDF | `formats/ingest/`、`formats/assemble/` 的 PDF 路径；`formats/pdf_bridge/` | `test_pdf_support.py`、`test_babeldoc_bridge_client.py` |
 | 术语 | `glossary/` SQLite、抽取与冲突裁定 | `test_glossary*.py` |
 | 模型路由与 provider | `llm/`；操作注册 `operations.py`，provider 注册 `registry.py` | `test_llm*.py`、`test_usage.py`、`test_routing_resume.py` |
 | 多语言与提示词 | `i18n/`；语言规则和任务模板统一在 `i18n/data/` | `test_i18n.py`、`test_metadata_language.py` |
@@ -66,17 +67,22 @@ Web/Desktop 相关入口使用仓库根目录相对路径：
 ```text
 CLI / Web / Desktop → Orchestrator → Runtime / Preparation / Translation / Annotation /
                                   Review / ReviewAutofix / Finalization
-                               → agents / ingest / glossary / assemble / Storage 接口
+                               → import wenyi_core（公开模型步骤）/ formats / glossary / Storage 接口
+steps（Translator、Polisher、Reviewer…）→ steps/agents → text / llm
+formats（读写器）→ text / models / files，不依赖 steps、llm 或 pipeline
 ```
 
+- 公开引擎以 `Unit` 交换数据：格式负责提取和回填，`text/`、`steps/` 与 `project.py` 只处理有序文本，不读取 `Unit.meta`，也不导入 `formats/`、`pipeline` 或书籍状态。公开名称在 `wenyi_core/__init__.py` 登记并按需加载；模块和目录不得与公开名称同名。
+- `pipeline/` 像外部程序一样用 `from wenyi_core import …` 导入公开步骤，相对导入只用于自己内部，整个目录复制出去改名后仍能运行。连接已保存书籍状态与格式读写的剩余导入列在 `test_architecture_boundaries.py` 的 `PIPELINE_FORMAT_IMPORTS`，只减不增；官方流程需要的新能力先做成外部也能调用的积木。
+- 修改 `steps/`（含 `steps/agents/`）或提示词时，内置流程已发出的请求内容属于缓存身份：除非有意改变语义，重构前后的请求必须逐字节一致。
 - `wenyi_core` 不依赖 CLI、HTTP backend 或其框架。领域服务通过 `Storage` / `ArtifactStorage` 读写运行状态；CLI 使用文件适配，Desktop 注入 `SqliteStorage`，Web 注入 `PostgresStorage`，不得在领域服务中绕过接口直接写文件状态或打开 SQLite。
 - `wenyi_backend` 不导入 Web/Desktop 适配或 PG/Redis/Arq/keyring；平台通过显式上下文和端口注入依赖，不用进程全局开关决定当前平台。每个 app、worker 和线程回调保持正确的上下文身份。
 - 共享 UI 不反向导入 app，通过平台服务接收原生能力。Web 产物不包含 Desktop IPC、凭据库或本地运行器；Desktop 运行包不依赖 Web 数据库/队列。Docker 只安装 Web 与共享运行依赖，不安装整个 workspace。
-- `pipeline/orchestrator.py` 是薄 façade。不得直接导入 `agents`、`ingest`、`glossary`、`assemble` 或 `llm`，不得直接调用领域函数，也不得拥有线程池。
+- `pipeline/orchestrator.py` 是薄 façade。不得直接导入 `steps`、`formats`、`glossary` 或 `llm`，不得直接调用领域函数，也不得拥有线程池。
 - 下层服务不得反向导入 `orchestrator.py`。
 - `cli.py` 保持应用装配职责；命令通过显式注册和调用上下文接收依赖，不反向导入 CLI 全局对象。
-- `agents/` 不得依赖 pipeline 编排、状态机或 RunStore；可使用顶层 `review/` 的纯模型。
-- `markup/` 和 `document_styles/` 不依赖 pipeline、LLM 或具体 writer。拆分时分离决策、执行与状态写入，不通过共享整个 runtime 延续耦合。
+- `steps/agents/` 只供公开步骤使用，不得依赖 pipeline 编排、状态机或 RunStore；可使用顶层 `review/` 的纯模型。
+- `formats/markup/` 不依赖 pipeline、LLM 或具体 writer。拆分时分离决策、执行与状态写入，不通过共享整个 runtime 延续耦合。
 - 并发属于具体领域服务。结果必须按稳定的原始顺序合并，不得让线程完成顺序改变输出。
 - BabelDOC 集成必须保持进程隔离。主仓只发送 HTTP 请求；不要给 CLI/Core 包新增 AGPL Python 依赖。
 
@@ -100,7 +106,7 @@ CLI / Web / Desktop → Orchestrator → Runtime / Preparation / Translation / A
 
 ## 配置、密钥与 provider
 
-- CLI/Web 的 API Key 只从环境变量读取。Desktop 另支持手动输入，自动优先系统凭据库，不可用时仅当前会话内存并明确提示；禁止明文写入 SQLite、YAML/JSON、浏览器存储或日志。禁止在源码、测试、文档示例或提交中写入真实密钥。
+- CLI/Web 的 API Key 只从环境变量读取。Python SDK 的 `wy.Model(api_key=...)` 由调用方传入，只留在内存，不写入配置、项目文件、事件或日志。Desktop 另支持手动输入，自动优先系统凭据库，不可用时仅当前会话内存并明确提示；禁止明文写入 SQLite、YAML/JSON、浏览器存储或日志。禁止在源码、测试、文档示例或提交中写入真实密钥。
 - 配置变更同步模型、默认模板、根目录 `config.yaml`、中英文 configuration 文档及配置/CLI 测试；LLM 配置模型位于 `llm/configuration.py`。
 - 新模型操作和 provider 使用现有注册入口，保持操作 ID、路由预览、校验与实际执行一致。
 - Provider 专属字段留在对应 provider，通用 LLM 抽象不感知私有协议。
@@ -152,10 +158,10 @@ git diff --check
 
 ## 文档维护
 
-- 按读者与主题归档，不在 `docs/` 根目录继续平铺：`guide/` 写安装、使用、部署与故障处理；`reference/` 写配置和格式约束；`development/` 写架构、内部契约、开发、测试与发布。`docs/zh/` 镜像同一结构。README 只作项目介绍和入口，不承载完整手册。
+- 按读者与主题归档，不在 `docs/` 根目录继续平铺：`guide/` 写安装、使用、部署与故障处理；`reference/` 写配置和格式约束，两者面向应用的使用者；`sdk/` 面向用 Python 写程序的人，分为按顺序阅读的 `getting-started/`、按主题查阅的 `manual/` 和逐类列出接口的 `reference/`；`development/` 写架构、内部契约、开发、测试与发布。`docs/zh/` 镜像同一结构。README 只作项目介绍和入口，不承载完整手册。
 - 先判断改动是否改变长期有效的使用方式、设置、限制、兼容性或开发契约。仅移动按钮、调整间距、重排组件，或修复到已说明的行为，不要求新增文档段落；若使既有操作说明或截图失真，原位修正即可。
 - 需要文档时修改所属主题的现有章节，合并相关说明并删除被替代的文字；不要在文末追加“这次新增/修复了什么”。Web/Desktop 共有操作只写在 `guide/workspace.md`，各端指南只写平台差异；内部字段、锁和实现约束不混进用户步骤。
-- 每个规则保留一个主要说明位置，其他页面链接引用；配置默认值和字段以模型与模板为准，命令以实际 CLI 为准，不复制过时帮助或历史设计结论。英文与中文同步修改；文档站的语言切换由前端导航提供，不在各页正文重复放语言跳转链接。
+- 每个规则保留一个主要说明位置，其他页面链接引用；配置默认值和字段以模型与模板为准，命令以实际 CLI 为准，不复制过时帮助或历史设计结论。SDK 文档的示例直接写在页面里，是从上往下执行的完整程序，除非接口要求否则不写类；`test_engine_docs.py` 运行每段示例并核对参考页的签名。英文与中文同步修改；文档站的语言切换由前端导航提供，不在各页正文重复放语言跳转链接。
 - 设计讨论、修复过程、测试运行记录放在 PR、提交或发行说明中。实现后将仍有效的决策并入对应开发文档，删除完成或过时的设计稿，不另设 `design/`、`archive/` 保存语义重复的说明。
 - 移动或删除文档时更新站点导航、README、贡献指南、源码注释、技能和包元数据中的引用。检查相对路径、锚点和双语对应；运行 `pnpm docs:build` 与 `git diff --check`，涉及导航时验证本地页面、搜索和语言切换。预览方法见[开发文档入口](docs/development/index.md#documentation-preview)。
 

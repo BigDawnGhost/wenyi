@@ -10,32 +10,94 @@ function navigation(locale: 'en' | 'zh') {
   const zh = locale === 'zh'
   const prefix = zh ? '/zh' : ''
   const guide = `${prefix}/guide/`
-  const development = `${prefix}/development/`
   const reference = `${prefix}/reference/`
+  const sdk = `${prefix}/sdk/`
+  const development = `${prefix}/development/`
+
+  // Guides and settings serve one reader: someone who translates with an application.
+  const application: DefaultTheme.SidebarItem[] = [
+    {
+      text: zh ? '开始使用' : 'Getting started',
+      items: [
+        { text: zh ? '概览' : 'Overview', link: guide },
+        { text: 'Desktop', link: `${guide}desktop` },
+        { text: zh ? 'Desktop 数据与恢复' : 'Desktop data & recovery', link: `${guide}desktop-data` },
+        { text: zh ? 'Web 部署' : 'Web deployment', link: `${guide}web` },
+        { text: 'CLI', link: `${guide}cli` },
+      ],
+    },
+    {
+      text: zh ? '翻译与校阅' : 'Translation & review',
+      items: [
+        { text: zh ? '工作台' : 'Workspace', link: `${guide}workspace` },
+        { text: zh ? '翻译流程' : 'Translation pipeline', link: `${guide}pipeline` },
+      ],
+    },
+    {
+      text: zh ? '设置与格式' : 'Settings & formats',
+      items: [
+        { text: zh ? '配置项' : 'Configuration', link: `${reference}configuration` },
+        { text: zh ? '命令行' : 'Command line', link: `${reference}cli` },
+        { text: zh ? '格式与导出' : 'Formats and exports', link: `${reference}formats` },
+      ],
+    },
+  ]
+  const start = `${sdk}getting-started/`
+  const manual = `${sdk}manual/`
+  const api = `${sdk}reference/`
 
   return {
     nav: [
-      { text: zh ? '入门' : 'Guide', link: guide, activeMatch: `^${guide}` },
-      { text: zh ? '开发' : 'Development', link: development, activeMatch: `^${development}` },
-      { text: zh ? '参考' : 'Reference', link: `${reference}configuration`, activeMatch: `^${reference}` },
+      { text: zh ? '应用' : 'Applications', link: guide, activeMatch: `^${prefix}/(guide|reference)/` },
+      { text: 'Python SDK', link: sdk, activeMatch: `^${sdk}` },
+      { text: zh ? '参与开发' : 'Development', link: development, activeMatch: `^${development}` },
     ],
     sidebar: {
-      [guide]: [
+      [guide]: application,
+      [reference]: application,
+      [sdk]: [
+        { text: zh ? '概览' : 'Overview', link: sdk },
         {
           text: zh ? '入门' : 'Getting started',
+          collapsed: false,
           items: [
-            { text: zh ? '概览' : 'Overview', link: guide },
-            { text: 'Desktop', link: `${guide}desktop` },
-            { text: zh ? 'Desktop 数据与恢复' : 'Desktop data & recovery', link: `${guide}desktop-data` },
-            { text: zh ? 'Web 部署' : 'Web deployment', link: `${guide}web` },
-            { text: 'CLI', link: `${guide}cli` },
+            { text: zh ? '核心概念' : 'Key concepts', link: `${start}key-concepts` },
+            { text: zh ? '安装与准备' : 'Set up', link: `${start}setup` },
+            { text: zh ? '第一个翻译器' : 'Your first translator', link: `${start}first-translator` },
+            { text: zh ? '保存进度' : 'Save your progress', link: `${start}save-progress` },
+            { text: zh ? '变量与斜体' : 'Variables and italics', link: `${start}rich-text` },
+            { text: zh ? '第一本书' : 'Your first book', link: `${start}first-book` },
           ],
         },
         {
-          text: zh ? '翻译与校阅' : 'Translation & review',
+          text: zh ? '手册' : 'Manual',
+          collapsed: false,
           items: [
-            { text: zh ? '工作台' : 'Workspace', link: `${guide}workspace` },
-            { text: zh ? '翻译流程' : 'Translation pipeline', link: `${guide}pipeline` },
+            { text: zh ? '选择模型' : 'Choose models', link: `${manual}models` },
+            { text: zh ? '提示词与上下文' : 'Prompts and context', link: `${manual}prompts` },
+            { text: zh ? '编写格式' : 'Write a format', link: `${manual}formats` },
+            { text: zh ? '项目与步骤' : 'Projects and steps', link: `${manual}projects` },
+            { text: zh ? '术语表' : 'Glossaries', link: `${manual}glossary` },
+            { text: zh ? '润色、审校与修订' : 'Polish, review and correct', link: `${manual}review` },
+            { text: zh ? '同时翻译几个批次' : 'Several batches at once', link: `${manual}concurrency` },
+            { text: zh ? '改造内置流程' : 'Change the built-in workflow', link: `${manual}built-in-workflow` },
+            { text: zh ? '编写自己的流程' : 'Write your own workflow', link: `${manual}own-workflow` },
+          ],
+        },
+        {
+          text: zh ? '参考' : 'Reference',
+          collapsed: false,
+          items: [
+            { text: zh ? '全部名称' : 'All names', link: api },
+            { text: zh ? '引擎' : 'Engine', link: `${api}engine` },
+            { text: zh ? '模型' : 'Models', link: `${api}models` },
+            { text: zh ? '项目' : 'Project', link: `${api}project` },
+            { text: zh ? '文本与单元' : 'Text and units', link: `${api}text` },
+            { text: zh ? '术语' : 'Glossary', link: `${api}glossary` },
+            { text: zh ? '读写文件' : 'Reading and writing', link: `${api}documents` },
+            { text: zh ? '内置流程' : 'Built-in workflow', link: `${api}workflow` },
+            { text: zh ? '错误' : 'Errors', link: `${api}errors` },
+            { text: zh ? '步骤（进阶）' : 'Steps (advanced)', link: `${api}steps` },
           ],
         },
       ],
@@ -66,16 +128,6 @@ function navigation(locale: 'en' | 'zh') {
               text: zh ? '贡献指南' : 'Contributing',
               link: `${repository}/blob/main/${zh ? 'docs/zh/' : ''}CONTRIBUTING.md`,
             },
-          ],
-        },
-      ],
-      [reference]: [
-        {
-          text: zh ? '参考' : 'Reference',
-          items: [
-            { text: zh ? '配置项' : 'Configuration', link: `${reference}configuration` },
-            { text: 'CLI', link: `${reference}cli` },
-            { text: zh ? '格式与导出' : 'Formats and exports', link: `${reference}formats` },
           ],
         },
       ],

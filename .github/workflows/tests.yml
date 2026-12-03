@@ -42,6 +42,9 @@ jobs:
               - "apps/api/**"
               - "apps/desktop/backend/**"
               - "scripts/**"
+              # The core tests run the programs shown in the SDK documentation.
+              - "docs/sdk/**"
+              - "docs/zh/sdk/**"
               # The lock crate is a runtime dependency of the Python suite: the
               # contract test loads it, so a crate change must run the suite.
               - "native/**"

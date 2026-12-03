@@ -102,6 +102,8 @@ wenyi translate book.epub
 
 Windows 命令和其他提供商见 [CLI 指南](guide/cli.md)。
 
+同一套翻译引擎也可以在 Python 里直接使用，翻译自己的格式、编排自己的流程：[Python SDK](sdk/index.md)。
+
 ## 支持格式
 
 | 输入 | 导出 | 效果 |
