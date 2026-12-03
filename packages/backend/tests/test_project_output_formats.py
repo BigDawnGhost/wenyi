@@ -43,3 +43,10 @@ def test_capabilities_advertise_only_babeldoc_pdf_export():
         "backends": ["mineru", "babeldoc"],
         "export_backends": ["babeldoc"],
     }
+
+
+def test_capabilities_name_the_recommended_model_of_providers_that_have_one():
+    result = configuration.capabilities()
+    assert result["default_models"]["deepseek"] == "deepseek-flash"
+    assert "openrouter" not in result["default_models"]
+    assert set(result["default_models"]) <= set(result["providers"])

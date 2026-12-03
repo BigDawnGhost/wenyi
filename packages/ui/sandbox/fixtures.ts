@@ -174,6 +174,7 @@ export const capabilities = {
     export_backends: ["babeldoc"],
   },
   providers: ["deepseek"],
+  default_models: { deepseek: "deepseek-flash", gemini: "gemini-3.6-flash" },
   operations: modelOperations.map(spec => ({
     workflows: ["translate"], flags: [], review: false, resumable_conversation: false,
     protocol_version: 1, ...spec,

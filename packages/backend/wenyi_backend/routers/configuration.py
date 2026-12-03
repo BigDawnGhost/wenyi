@@ -41,6 +41,9 @@ def capabilities() -> dict:
         "output_formats": ["epub", "txt", "html", "markdown", "pdf", "docx"],
         "pdf": {"backends": ["mineru", "babeldoc"], "export_backends": ["babeldoc"]},
         "providers": list(PROVIDERS),
+        "default_models": {
+            kind: model.model for kind, spec in PROVIDERS.items() if (model := spec.preset_model())
+        },
         "operations": [asdict(spec) for spec in OPERATIONS.values()],
     }
 

@@ -52,6 +52,14 @@ _MAX_WAIT_SECONDS = 30.0
 _FALLBACK_WAIT = wait_random_exponential(multiplier=1, max=_MAX_WAIT_SECONDS)
 
 
+class InvalidCredentialError(WenyiError, RuntimeError):
+    """The provider rejected the API key but reported it with a status other than 401."""
+
+    code: ClassVar[str] = "llm_invalid_credential"
+    retryable: ClassVar[bool] = False
+    status_code: ClassVar[int] = 401
+
+
 class EmptyResponseError(WenyiError, RuntimeError):
     """The model returned no usable text in standard response fields."""
 

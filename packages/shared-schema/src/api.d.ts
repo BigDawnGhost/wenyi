@@ -1032,6 +1032,10 @@ export interface components {
             pdf: components["schemas"]["PDFCapabilities"];
             /** Providers */
             providers: string[];
+            /** Default Models */
+            default_models: {
+                [key: string]: string;
+            };
             /** Operations */
             operations: components["schemas"]["OperationSpec"][];
         };
