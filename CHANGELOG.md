@@ -12,6 +12,39 @@ Historical releases remain available in the repository's GitHub Releases pages.
 ## Unreleased
 _No changes recorded._
 
+## v1.9.0 - 2026-12-03
+- Features
+  - sdk: extract terms before a batch is saved
+  - core: make wenyi_core a translation engine you can import
+- Bug fixes
+  - sdk: use every replaced step and show readings consistently
+  - ui: keep notification styling with sonner 2
+  - llm: classify HTTPX2 failures from the OpenAI SDK
+  - epub: reject lxml 6.2.0, which drops XML namespaces
+- Documentation
+  - site: keep the sidebar consistent and soften its scrollbar
+  - sdk: teach consistent names and add a Japanese example
+  - site: remove spaces from line breaks in Chinese text
+  - use uv for every environment and run command
+  - site: keep the GitHub button on the homepage
+  - sdk: add a Python SDK section for beginners and developers
+  - readme: add QueryOne API sponsor section
+  - development: explain the split TypeScript versions
+  - make the guides easier to read and refresh the site theme
+- Internal changes
+  - pdf: pass outline items by keyword for pypdf 7
+  - core: review native notices for anyhow 1.0.105
+  - deps: bump pypdf from 6.14.2 to 7.2.0
+  - deps: bump openai from 2.45.0 to 3.60.0
+  - deps: bump the python-minor-and-patch group with 2 updates
+  - deps: bump sonner from 1.7.4 to 2.0.8
+  - deps: bump @hookform/resolvers from 3.10.0 to 7.0.9
+  - deps: bump lucide-react from 0.451.0 to 1.83.0
+  - deps-dev: bump typescript from 5.9.3 to 7.0.2
+  - deps: bump the javascript-minor-and-patch group with 9 updates
+  - deps: bump zip
+  - deps: bump anyhow
+
 ## v1.8.1 - 2026-11-30
 - Bug fixes
   - ui: swap glossary export and import icons
