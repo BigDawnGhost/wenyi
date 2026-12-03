@@ -6,6 +6,27 @@ import { defineConfig, type DefaultTheme } from 'vitepress'
 const repository = 'https://github.com/BigDawnGhost/wenyi'
 const base = '/wenyi/'
 
+const han = /\p{Script=Han}/u
+const sharedPunctuation = /[“”‘’—…]/ // Also used in English.
+const fullWidthPunctuation = /[\u3001-\u303f\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65]/
+
+// Chinese words are written together; Chinese and Latin ones keep their space, and
+// full-width punctuation never has one.
+function joinsWithoutSpace(before: string, after: string) {
+  const left = before.slice(-1)
+  const right = after.slice(0, 1)
+  return fullWidthPunctuation.test(left) || fullWidthPunctuation.test(right)
+    || (han.test(left) && (han.test(right) || sharedPunctuation.test(right)))
+    || (sharedPunctuation.test(left) && han.test(right))
+}
+
+// The nearest text on one side of a line break, looking past emphasis and link marks.
+function visibleText(tokens: { content: string }[], index: number, step: 1 | -1) {
+  do index += step
+  while (tokens[index] && !tokens[index].content)
+  return tokens[index]?.content ?? ''
+}
+
 function navigation(locale: 'en' | 'zh') {
   const zh = locale === 'zh'
   const prefix = zh ? '/zh' : ''
@@ -152,6 +173,10 @@ export default defineConfig({
     // Preserve the GitHub heading anchors used by the existing guides.
     anchor: { slugify: slug },
     config(md) {
+      // Browsers show a line break in the source as a space, which Chinese text does not have.
+      md.renderer.rules.softbreak = (tokens, index) => (
+        joinsWithoutSpace(visibleText(tokens, index, -1), visibleText(tokens, index, 1)) ? '' : '\n'
+      )
       const renderLink = md.renderer.rules.link_open!
       md.renderer.rules.link_open = (tokens, index, options, env, renderer) => {
         const token = tokens[index]
