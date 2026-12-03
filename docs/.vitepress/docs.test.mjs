@@ -33,13 +33,13 @@ test('the favicon uses the Wenyi emblem under the GitHub Pages base path', async
 })
 
 for (const [locale, prefix] of [['root', ''], ['zh', 'zh/']]) {
-  test(`${locale}: the homepage has one way into the documentation`, async () => {
+  test(`${locale}: the homepage has only documentation and repository actions`, async () => {
     const page = `${prefix}index.md`
     const env = { relativePath: page }
     markdown.render(await readFile(join(config.srcDir, page), 'utf8'), env)
     assert.deepEqual(
       env.frontmatter.hero.actions.map((action) => action.link),
-      [`/${prefix}guide/`],
+      [`/${prefix}guide/`, 'https://github.com/BigDawnGhost/wenyi'],
     )
     assert.equal(env.frontmatter.hero.image.alt, '', 'The background emblem is decorative')
     assert.equal(env.frontmatter.features, undefined)
