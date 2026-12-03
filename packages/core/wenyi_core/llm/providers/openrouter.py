@@ -6,6 +6,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from ..retrying import error_status_code
 from ..thinking import effort_control
 from ..transport import Messages, ResolvedModel
 from ._openai_compatible import (
@@ -57,6 +58,17 @@ class OpenRouterClient(OpenAICompatibleBaseClient[OpenRouterOptions]):
     default_base_url = DEFAULT_BASE_URL
     default_api_key_env = DEFAULT_API_KEY_ENV
     requires_api_key = True
+
+    def list_models(self) -> list[str]:
+        """Read the account's list: ``GET /models`` is public and succeeds with any key."""
+        try:
+            body: Any = self._ensure_client().get("/models/user", cast_to=object)
+        except Exception as error:
+            # Gateways set as base_url may only offer the standard endpoint.
+            if error_status_code(error) == 404:
+                return super().list_models()
+            raise
+        return [str(item["id"]) for item in body["data"] if item.get("id")]
 
     def _build_request_kwargs(
         self,

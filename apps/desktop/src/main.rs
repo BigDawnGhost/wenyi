@@ -20,6 +20,7 @@ mod paths;
 mod process;
 mod profile;
 mod publish;
+mod system_open;
 #[cfg(any(windows, test))]
 mod uninstall;
 mod updates;
@@ -380,6 +381,7 @@ fn main() {
             notifications::desktop_notifications_enabled,
             notifications::desktop_notifications_set_enabled,
             interface_zoom::desktop_interface_zoom,
+            system_open::desktop_open_provider_console,
         ])
         .on_window_event(|window, event| {
             // A WebviewWindow's native drops are emitted as window events.

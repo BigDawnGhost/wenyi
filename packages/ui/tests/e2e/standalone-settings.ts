@@ -40,7 +40,8 @@ for (const theme of ["light", "dark"]) {
       };
       await page.goto("/settings/providers");
       const providerHeading = page.getByRole("heading", {
-        name: chinese ? "模型" : "Models", exact: true,
+        // A host that takes keys in its own list heads the remaining connections instead.
+        name: manualKeys ? (chinese ? "自定义" : "Custom") : (chinese ? "模型" : "Models"), exact: true,
       });
       await expect(providerHeading).toBeVisible();
       await expect(providerHeading).toHaveCSS("font-size", "14px");
@@ -318,8 +319,12 @@ test("provider dialog saves multiple models directly and cancellation writes not
   await dialog.getByLabel("Model name", { exact: true }).last().fill("verifier-v2");
   await page.screenshot({ path: testInfo.outputPath("provider-editor.png") });
   await dialog.getByRole("button", { name: "Save provider" }).click();
-  await expect(page.getByRole("button", { name: "Edit provider editorial" })).toBeVisible();
+  // Collapsed or not, the list itself never shows the models of a new connection.
+  await expect(page.getByRole("heading", { name: /^editorial/ })).toBeVisible();
   await expect(page.getByText("writer-v1", { exact: true })).toHaveCount(0);
+  if (manualKeys)
+    await page.getByRole("group", { name: "editorial", exact: true }).getByRole("button").click();
+  await expect(page.getByRole("button", { name: "Edit provider editorial" })).toBeVisible();
   await expect(page.getByLabel("API base URL")).toHaveCount(0);
   await page.getByRole("button", { name: "Edit provider editorial" }).click();
   await dialog.getByRole("button", { name: "Delete model writer-v1" }).click();
@@ -330,6 +335,8 @@ test("provider dialog saves multiple models directly and cancellation writes not
     "editorial/verifier-v2": {},
   });
   await page.reload();
+  if (manualKeys)
+    await page.getByRole("group", { name: "editorial", exact: true }).getByRole("button").click();
   await page.getByRole("button", { name: "Edit provider editorial" }).click();
   await expect(dialog.getByLabel("Model name", { exact: true }).last()).toHaveValue("verifier-v2");
 });

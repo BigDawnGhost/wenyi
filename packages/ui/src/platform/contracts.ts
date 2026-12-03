@@ -1,5 +1,5 @@
-import type { ComponentType } from "react";
-import type { ProjectDetail, ProjectInput, ExportOptions } from "../api/types";
+import type { ComponentType, ReactNode } from "react";
+import type { ExportOptions, GlobalConfig, ProjectDetail, ProjectInput } from "../api/types";
 
 export type { ProjectInput, ExportOptions } from "../api/types";
 
@@ -25,6 +25,29 @@ export interface CredentialFieldProps {
   /** Undefined leaves the stored key unchanged; an empty edit clears it on save. */
   edit?: string;
   onEdit: (edit: string | undefined) => void;
+}
+
+/** One registry write: connections and models; stage selections follow the renames. */
+export interface ProviderChanges {
+  llm: Record<string, unknown>;
+  models: Record<string, string>;
+  provider?: { from: string; to: string };
+  revision: number;
+}
+
+export interface ConnectionListProps {
+  llm: Record<string, unknown>;
+  revision: number;
+  disabled: boolean;
+  /** Recommended model per provider kind, for kinds that have one. */
+  defaultModels: Record<string, string>;
+  onSave: (changes: ProviderChanges) => Promise<GlobalConfig>;
+  /** Replace the global stage selections. */
+  onRoutes: (routes: Record<string, unknown>) => void;
+  /** Open the full editor; `returnFocus` names the control to focus after it closes. */
+  onEdit: (connection: string, returnFocus: () => HTMLElement | null) => void;
+  /** The shared "Add provider" control, so focus can return to it. */
+  addButton: ReactNode;
 }
 
 export interface ActivityServices {
@@ -111,6 +134,8 @@ export interface OptionalCapabilities {
   ) => Promise<{ path: string } | null>;
   credentials?: {
     Field: ComponentType<CredentialFieldProps>;
+    /** The connection list of a host that accepts API keys directly. */
+    Connections: ComponentType<ConnectionListProps>;
     refresh: () => Promise<unknown>;
     /** Write only this dialog's credential, after its connection exists. */
     save: (connection: string, key: string) => Promise<void>;

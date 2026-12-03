@@ -137,6 +137,76 @@ def test_gemini_keeps_generation_models_without_prefix(monkeypatch):
     assert result.models == ("gemini-a", "gemini-b")
 
 
+def test_gemini_reports_a_rejected_key_as_an_authentication_failure(monkeypatch):
+    from google.genai.errors import ClientError
+
+    def rejected(reason):
+        def listing():
+            raise ClientError(
+                400,
+                {
+                    "error": {
+                        "code": 400,
+                        "message": f"rejected {SECRET}",
+                        "status": "INVALID_ARGUMENT",
+                        "details": [{"reason": reason}],
+                    }
+                },
+            )
+
+        return lambda self: SimpleNamespace(models=SimpleNamespace(list=listing))
+
+    connection = ProviderConfig(kind="gemini")
+    monkeypatch.setattr(GeminiClient, "_ensure_client", rejected("API_KEY_INVALID"))
+    result = list_connection_models(connection, credential=SECRET, use_credential=True)
+    assert (result.category, result.status_code) == ("authentication_failed", 401)
+    assert SECRET not in str(result.describe())
+    # Any other bad request says nothing about the key.
+    monkeypatch.setattr(GeminiClient, "_ensure_client", rejected("FIELD_INVALID"))
+    result = list_connection_models(connection, credential=SECRET, use_credential=True)
+    assert (result.category, result.status_code) == ("invalid_request", 400)
+
+
+@pytest.mark.parametrize(
+    ("status", "paths", "expected"),
+    [
+        (200, ["/api/v1/models/user"], (True, "ok", ("a/one", "b/two"))),
+        # The public list would accept this key, so it must never be consulted.
+        (401, ["/api/v1/models/user"], (False, "authentication_failed", ())),
+        (404, ["/api/v1/models/user", "/api/v1/models"], (True, "ok", ("public/model",))),
+    ],
+)
+def test_openrouter_lists_through_the_endpoint_that_checks_the_key(
+    monkeypatch, status, paths, expected
+):
+    import openai
+
+    requested = []
+
+    def respond(request):
+        requested.append(request.url.path)
+        assert request.headers["Authorization"] == f"Bearer {SECRET}"
+        if request.url.path.endswith("/user"):
+            return httpx2.Response(status, json={"data": [{"id": "b/two"}, {"id": "a/one"}]})
+        return httpx2.Response(
+            200, json={"object": "list", "data": [{"id": "public/model", "object": "model"}]}
+        )
+
+    real = openai.OpenAI
+    monkeypatch.setattr(
+        openai,
+        "OpenAI",
+        lambda **options: real(
+            **options, http_client=httpx2.Client(transport=httpx2.MockTransport(respond))
+        ),
+    )
+    result = list_connection_models(
+        ProviderConfig(kind="openrouter"), credential=SECRET, use_credential=True
+    )
+    assert (result.ok, result.category, result.models) == expected
+    assert requested == paths
+
+
 def test_invalid_timeout_and_control_characters_are_rejected():
     with pytest.raises(ValueError, match="Timeout"):
         list_connection_models(_connection(), timeout=0)

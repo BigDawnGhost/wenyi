@@ -17,6 +17,7 @@
     "./toast": "./src/lib/toast.ts",
     "./primitives": "./src/components/ui/index.ts",
     "./settings": "./src/features/settings/SettingsSection.tsx",
+    "./connections": "./src/features/settings/connections.ts",
     "./format": "./src/format.ts"
   },
   "dependencies": {

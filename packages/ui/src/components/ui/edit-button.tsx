@@ -1,7 +1,11 @@
+import type { Ref } from "react";
 import { Pencil } from "lucide-react";
 import { Button, type ButtonProps } from "./button";
 
-type EditButtonProps = Pick<ButtonProps, "disabled" | "onClick"> & { label: string };
+type EditButtonProps = Pick<ButtonProps, "disabled" | "onClick"> & {
+  label: string;
+  ref?: Ref<HTMLButtonElement>;
+};
 
 export function EditButton({ label, ...props }: EditButtonProps) {
   return (

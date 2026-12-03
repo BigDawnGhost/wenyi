@@ -4,27 +4,14 @@ import * as Popper from "@radix-ui/react-popper";
 import { Check, ChevronDown, RefreshCw } from "lucide-react";
 import { api } from "../../api/client";
 import type { ModelListResult } from "../../api/types";
-import { useI18n, type MessageKey } from "../../i18n";
+import { useI18n } from "../../i18n";
 import { Input, fieldAria } from "../../components/ui/form";
 import { Button } from "../../components/ui/button";
 import { cn } from "../../lib/utils";
+import { listingFailure } from "./listingFailure";
 import { SettingsRow, SETTINGS_CONTROL_CLASSNAME } from "./SettingsRow";
 
 type Document = Record<string, unknown>;
-
-// Provider-independent failure categories from wenyi_core.llm.errors and models.py.
-const failureMessages: Record<string, MessageKey> = {
-  missing_credential: "connectivity.missingCredential",
-  authentication_failed: "connectivity.authenticationFailed",
-  insufficient_balance: "connectivity.insufficientBalance",
-  permission_denied: "connectivity.permissionDenied",
-  model_or_endpoint_not_found: "modelList.notFound",
-  rate_limited: "connectivity.rateLimited",
-  timeout: "connectivity.timeout",
-  connection_failed: "connectivity.connectionFailed",
-  provider_unavailable: "connectivity.unavailable",
-  unsupported: "modelList.unsupported",
-};
 
 /**
  * Model name combobox: free text always works; "Fetch models" asks the selected
@@ -98,7 +85,7 @@ export function ModelNameField({
     return query ? listed.filter((name) => name.toLowerCase().includes(query)) : listed;
   }, [listed, filter]);
   const failure = result && !result.ok
-    ? t(failureMessages[result.category] ?? "modelList.failed")
+    ? listingFailure(t, result.category)
     : current && !result
       ? t("modelList.failed")
       : null;

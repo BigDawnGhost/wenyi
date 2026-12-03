@@ -9,7 +9,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ..configuration import ProviderConfig
-from ..retrying import EmptyResponseError, TruncatedResponseError
+from ..retrying import EmptyResponseError, InvalidCredentialError, TruncatedResponseError
 from ..thinking import ThinkingControl
 from ..transport import Messages, ProviderAdapter, RequestContext, ResolvedModel
 from ..usage import UsageSample, make_usage_sample, read_usage_counter, read_usage_int
@@ -50,6 +50,16 @@ class GeminiOptions(BaseModel):
         if self.thinking_level is not None and self.thinking_budget is not None:
             raise ValueError("thinking_level and thinking_budget are mutually exclusive")
         return self
+
+
+def _rejected_key(error: Exception) -> bool:
+    """Gemini answers an invalid key with HTTP 400 and this reason instead of 401."""
+    details = getattr(error, "details", None)
+    failure = details.get("error") if isinstance(details, dict) else None
+    reasons = failure.get("details") if isinstance(failure, dict) else None
+    return isinstance(reasons, list) and any(
+        isinstance(item, dict) and item.get("reason") == "API_KEY_INVALID" for item in reasons
+    )
 
 
 def preset_model() -> ResolvedModel[GeminiOptions]:
@@ -207,7 +217,13 @@ class GeminiClient(ProviderAdapter):
     def list_models(self) -> list[str]:
         """List models that support text generation, without the ``models/`` prefix."""
         names = []
-        for item in self._ensure_client().models.list():
+        try:
+            items = list(self._ensure_client().models.list())
+        except Exception as error:
+            if _rejected_key(error):
+                raise InvalidCredentialError("Gemini rejected the API key") from None
+            raise
+        for item in items:
             actions = getattr(item, "supported_actions", None) or []
             name = str(getattr(item, "name", "") or "")
             if name and (not actions or "generateContent" in actions):

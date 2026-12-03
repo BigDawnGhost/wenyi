@@ -18,17 +18,22 @@ const loadDesktopCredential = () => import("./DesktopCredential");
 const DesktopCredential = lazy(() =>
   loadDesktopCredential().then((module) => ({ default: module.DesktopCredential })),
 );
+const loadProviderConnections = () => import("./ProviderConnections");
+const ProviderConnections = lazy(() =>
+  loadProviderConnections().then((module) => ({ default: module.ProviderConnections })),
+);
 const DesktopUpdates = lazy(() =>
   import("./DesktopUpdates").then((module) => ({ default: module.DesktopUpdates })),
 );
 const BabeldocPlugin = lazy(() =>
   import("./BabeldocPlugin").then((module) => ({ default: module.BabeldocPlugin })),
 );
-// Warm the credential chunk at startup so the settings page never waits on it.
 const MinerUCredential = lazy(() =>
   import("./MinerUCredential").then((module) => ({ default: module.MinerUCredential })),
 );
-void loadDesktopCredential().catch(() => { /* The route retries when opened. */ });
+// Warm the credential chunks at startup so the settings page never waits on them.
+for (const load of [loadDesktopCredential, loadProviderConnections])
+  void load().catch(() => { /* The route retries when opened. */ });
 
 export function desktopPlatform(queryClient: QueryClient): PlatformServices {
   return {
@@ -78,6 +83,7 @@ export function desktopPlatform(queryClient: QueryClient): PlatformServices {
       library,
       credentials: {
         Field: DesktopCredential,
+        Connections: ProviderConnections,
         refresh: () => queryClient.refetchQueries({ queryKey: credentialQuery.queryKey }),
         save: (connection, edit) => saveCredential(queryClient, connection, edit),
       },

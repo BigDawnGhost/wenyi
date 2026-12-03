@@ -393,6 +393,8 @@ class Capabilities(BaseModel):
     output_formats: list[str]
     pdf: PDFCapabilities
     providers: list[str]
+    # Recommended model per provider kind; kinds without one are absent.
+    default_models: dict[str, str]
     operations: list[OperationSpec]
 
 

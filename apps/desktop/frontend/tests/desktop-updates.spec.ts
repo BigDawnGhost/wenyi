@@ -397,6 +397,14 @@ test("unsaved and pending credential inputs block installation", async ({ page }
   });
   const install = page.getByRole("button", { name: "Install and restart", exact: true });
   await page.getByRole("link", { name: "Models & connections", exact: true }).click();
+  const typed = page.getByLabel("OpenAI API key", { exact: true });
+  await typed.fill("fake-unsaved-row-key");
+  await page.getByRole("link", { name: "About", exact: true }).click();
+  // Leaving the page discards the typed key together with its block.
+  await expect(install).toBeEnabled();
+  await page.getByRole("link", { name: "Models & connections", exact: true }).click();
+  await expect(typed).toHaveValue("");
+  await page.getByRole("group", { name: "DeepSeek", exact: true }).getByRole("button").click();
   await page.getByRole("button", { name: "Edit provider deepseek" }).click();
   await page.getByLabel("API key", { exact: true }).fill("fake-test-value");
   await page.getByRole("button", { name: "Save provider" }).click();

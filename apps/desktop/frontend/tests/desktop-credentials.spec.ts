@@ -1,7 +1,15 @@
 import { expect, test, type Page } from "@playwright/test";
 import { fakeApi, globalConfiguration } from "../../../../packages/ui/sandbox/fixtures";
 
-const editProvider = (page: Page) => page.getByRole("button", { name: "Edit provider deepseek" }).click();
+/** A configured connection keeps its edit button in the expanded row. */
+async function editProvider(page: Page, id = "deepseek") {
+  const edit = page.getByRole("button", { name: `Edit provider ${id}`, exact: true });
+  const toggle = page.locator(`#connection-toggle-${id}`);
+  await expect(page.locator(`[aria-label="Edit provider ${id}"]`).or(toggle).first()).toBeVisible();
+  // A closing dialog still hides the page from role queries; read the state from the DOM.
+  if (await toggle.count() && await toggle.getAttribute("aria-expanded") === "false") await toggle.click();
+  await edit.click();
+}
 const saveProvider = (page: Page) => page.getByRole("button", { name: "Save provider" }).click();
 const cancelProvider = (page: Page) => page.getByRole("button", { name: "Cancel", exact: true }).click();
 
@@ -69,6 +77,7 @@ test("API keys are typed directly, saved with the configuration and shown masked
   await secret.fill("discarded-test-value");
   await cancelProvider(page);
   await page.getByRole("link", { name: "General", exact: true }).click();
+  await expect(page.locator("#connection-toggle-deepseek")).toHaveCount(0);
   await page.getByRole("link", { name: "Models & connections", exact: true }).click();
   await editProvider(page);
   await expect(secret).toHaveValue("fake-ui-secret-not-real");
@@ -78,7 +87,7 @@ test("API keys are typed directly, saved with the configuration and shown masked
   await editProvider(page);
   await expect(secret).toHaveValue("fake-ui-secret-not-real");
   await expect(secret).toHaveAttribute("type", "password");
-  await expect(page.getByText(/Enter it again after restarting Desktop/)).toBeVisible();
+  await expect(page.getByRole("dialog").getByText(/Enter it again after restarting Desktop/)).toBeVisible();
   // Keys are written only after the connection exists in the saved configuration.
   expect(order).toEqual(["configuration", "credential"]);
   expect(submissions[0]).toEqual({ mode: "manual", secret: "fake-ui-secret-not-real" });
@@ -151,7 +160,7 @@ test("a key entered for a new connection is saved under its renamed ID", async (
   await key.fill("fake-replacement-key");
   await expect(emptyListing).toHaveCount(0);
   await saveProvider(page);
-  await expect(page.getByRole("button", { name: "Edit provider renamed" })).toBeVisible();
+  await expect(page.getByRole("group", { name: "renamed", exact: true })).toBeVisible();
   await expect.poll(() => writes).toEqual(["renamed"]);
 });
 
