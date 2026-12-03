@@ -8,9 +8,9 @@ from pathlib import Path
 import pytest
 from bs4 import BeautifulSoup
 from bs4.element import Comment, Tag
-from wenyi_core.assemble.writer import assemble
-from wenyi_core.ingest.html_reader import read_html
-from wenyi_core.ingest.segmenter import split_long_segments
+from wenyi_core.formats.assemble.writer import assemble
+from wenyi_core.formats.ingest.html_reader import read_html
+from wenyi_core.formats.ingest.segmenter import split_long_segments
 from wenyi_core.storage.file import FileStorage
 
 _IMAGE = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="

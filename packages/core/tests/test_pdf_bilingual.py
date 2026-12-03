@@ -8,10 +8,10 @@ from typing import cast
 import pytest
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import ArrayObject, DictionaryObject
-from wenyi_core.assemble import pdf_writer
-from wenyi_core.assemble.writer import assemble
+from wenyi_core.formats.assemble import pdf_writer
+from wenyi_core.formats.assemble.writer import assemble
+from wenyi_core.formats.pdf_bridge import BabeldocBridgeError
 from wenyi_core.models.document import Chapter, Document, Segment
-from wenyi_core.pdf_bridge import BabeldocBridgeError
 from wenyi_core.storage.file import FileStorage
 from wenyi_core.storage.sqlite import SqliteStorage
 
@@ -60,7 +60,7 @@ def pdf_project(tmp_path, monkeypatch, request):
         Path(out_path).write_bytes(response["content"])
         return str(out_path)
 
-    monkeypatch.setattr("wenyi_core.pdf_bridge.BabeldocBridgeClient.fillback", fillback)
+    monkeypatch.setattr("wenyi_core.formats.pdf_bridge.BabeldocBridgeClient.fillback", fillback)
     try:
         yield store, source, response, calls
     finally:

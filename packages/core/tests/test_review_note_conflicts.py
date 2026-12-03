@@ -3,7 +3,6 @@
 import json
 
 import pytest
-from wenyi_core.agents.reviewer import Reviewer, ReviewOutputError
 from wenyi_core.config import Config
 from wenyi_core.glossary.notes import Fact, NoteJournal
 from wenyi_core.llm.providers.fake import FakeClient
@@ -11,6 +10,7 @@ from wenyi_core.models.glossary import GlossaryTerm
 from wenyi_core.pipeline.orchestrator import Orchestrator
 from wenyi_core.review.evidence import BookEvidenceIndex
 from wenyi_core.review.run_store import ReviewRunStore
+from wenyi_core.steps.agents.reviewer import Reviewer, ReviewOutputError
 
 from tests.review_fixtures import autofix_config, autofix_store
 

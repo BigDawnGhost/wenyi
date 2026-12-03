@@ -7,26 +7,26 @@ import zipfile
 
 import pytest
 from bs4 import BeautifulSoup, Tag
-from wenyi_core.agents.annotation_aligner import target_digest
-from wenyi_core.agents.precision import PrecisionAgent, PrecisionInputs
-from wenyi_core.alignment import AlignmentUnit, unresolved_alignment
-from wenyi_core.alignment.objects import marked_sources
-from wenyi_core.assemble.html_renderer import _render_segments_html
-from wenyi_core.assemble.writer import assemble
 from wenyi_core.config import Config
-from wenyi_core.ingest.epub_contexts import _build_epub_annotation_contexts
-from wenyi_core.ingest.epub_reader import read_epub
+from wenyi_core.formats.assemble.html_renderer import _render_segments_html
+from wenyi_core.formats.assemble.writer import assemble
+from wenyi_core.formats.ingest.epub_contexts import _build_epub_annotation_contexts
+from wenyi_core.formats.ingest.epub_reader import read_epub
+from wenyi_core.formats.markup.segments import annotate_epub_resource
 from wenyi_core.llm.providers.fake import FakeClient
-from wenyi_core.markup.contexts import annotation_contexts_for_segments
-from wenyi_core.markup.ruby import strip_ruby_markers
-from wenyi_core.markup.segments import annotate_epub_resource
+from wenyi_core.models.contexts import annotation_contexts_for_segments
 from wenyi_core.models.document import Chapter, Segment
 from wenyi_core.pipeline.annotate.annotations import AnnotationService
 from wenyi_core.pipeline.prepare.epub_objects import refresh_epub_objects
 from wenyi_core.pipeline.prepare.input_preparation import ingest_config, load_parsed_document
 from wenyi_core.pipeline.run.runtime import PipelineRuntime
 from wenyi_core.pipeline.translate.translation_batch import BatchPlan, TranslationBatchExecutor
+from wenyi_core.steps.agents.annotation_aligner import target_digest
+from wenyi_core.steps.agents.precision import PrecisionAgent, PrecisionInputs
 from wenyi_core.storage.file import FileStorage
+from wenyi_core.text.alignment import AlignmentUnit, unresolved_alignment
+from wenyi_core.text.alignment.objects import marked_sources
+from wenyi_core.text.ruby import strip_ruby_markers
 
 HTML = (
     '<html><body><p>Let <math xmlns="http://www.w3.org/1998/Math/MathML">'

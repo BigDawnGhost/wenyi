@@ -10,8 +10,8 @@ from wenyi_backend.context import BackendStorage, current_context, use_context
 from wenyi_backend.execution import operations
 from wenyi_backend.execution.bindings import operation_services
 from wenyi_backend.execution.contracts import ExecutionRequest
-from wenyi_core.assemble.epub_package import EpubChapter, EpubTocEntry, write_epub
 from wenyi_core.config import Config
+from wenyi_core.formats.assemble.epub_package import EpubChapter, EpubTocEntry, write_epub
 from wenyi_core.llm.providers.fake import FakeClient
 from wenyi_core.storage.file import FileStorage
 
@@ -44,7 +44,7 @@ def test_worker_conversion_resolves_execution_credentials_only(
         seen.append(api_token)
         _write_sample(output, title, lang)
 
-    monkeypatch.setattr("wenyi_core.ingest.pdf_reader.convert_pdf_to_epub", convert)
+    monkeypatch.setattr("wenyi_core.formats.ingest.pdf_reader.convert_pdf_to_epub", convert)
     config = Config.from_dict(
         {
             "language": {"source": "en", "target": "zh"},
@@ -97,7 +97,7 @@ def test_pdf_resolvers_remain_context_local(backend_context, monkeypatch, tmp_pa
         seen[current_context().data_dir] = api_token
         _write_sample(output, title, lang)
 
-    monkeypatch.setattr("wenyi_core.ingest.pdf_reader.convert_pdf_to_epub", convert)
+    monkeypatch.setattr("wenyi_core.formats.ingest.pdf_reader.convert_pdf_to_epub", convert)
 
     def parse(index):
         context = replace(

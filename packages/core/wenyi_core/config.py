@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator, model_validator
@@ -11,8 +12,28 @@ from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator,
 from .i18n.genres import DEFAULT_GENRE, Genre, require_genre
 from .i18n.languages import require_language
 from .i18n.policy.models import Phase, PolicyContext, PolicyPlan, content_hash
+from .i18n.policy.overrides import PromptOverride, apply_overrides
 from .i18n.policy.resolver import resolve_policy
 from .llm.configuration import LLMConfig
+
+# Prompts whose requests contain source text with the pronunciation printed above its words.
+READING_TEMPLATES = (
+    "translator_system",
+    "precision_generation_system",
+    "reviewer_system",
+    "review_agent_system",
+    "review_fixer_system",
+)
+
+
+class ReadingsPolicy(Protocol):
+    """How readings are shown to the model, and what it is told about them."""
+
+    @property
+    def show(self) -> Callable[[str], str]: ...
+
+    @property
+    def instructions(self) -> str: ...
 
 
 def parse_config_yaml(text: str) -> Any:
@@ -238,6 +259,8 @@ class Config(BaseModel):
     target_lang: str = "zh"
     _language_plans: dict[str, PolicyPlan] = PrivateAttr(default_factory=dict)
     _prompt_genre: Genre = PrivateAttr(default=DEFAULT_GENRE)
+    _prompt_overrides: dict[str, PromptOverride] = PrivateAttr(default_factory=dict)
+    _show_reading: Callable[[str], str] | None = PrivateAttr(default=None)
     llm: LLMConfig = Field(default_factory=LLMConfig)
     segment: SegmentConfig = Field(default_factory=SegmentConfig)
     pipeline: PipelineConfig = Field(default_factory=PipelineConfig)
@@ -258,6 +281,32 @@ class Config(BaseModel):
         """Select a runtime prompt family before constructing agents; keep Core YAML unchanged."""
         self._prompt_genre = require_genre(genre)
         self._language_plans.clear()
+
+    def customize(
+        self, prompts: Mapping[str, PromptOverride], readings: ReadingsPolicy | None = None
+    ) -> None:
+        """Change prompt wording for this process only; Core YAML has no such settings.
+
+        The wording becomes part of every plan, so caches and saved policies identify it.
+        """
+        overrides = dict(prompts)
+        if readings is not None:
+            notice = PromptOverride((readings.instructions,))
+            for name in READING_TEMPLATES:
+                overrides[name] = overrides.get(name, PromptOverride()).merged(notice)
+        self._prompt_overrides = overrides
+        self._show_reading = None if readings is None else readings.show
+        self._language_plans.clear()
+
+    def replaces_prompt(self, template: str) -> bool:
+        """Return True when a caller's own system prompt stands in for this template."""
+        override = self._prompt_overrides.get(template)
+        return override is not None and override.system is not None
+
+    @property
+    def show_reading(self) -> Callable[[str], str] | None:
+        """Return how readings are shown to the model, or None for the marked hints."""
+        return self._show_reading
 
     def set_experimental_prompt_genre(self, genre: str) -> None:
         """Keep the original experimental API as an alias for existing callers."""
@@ -289,7 +338,7 @@ class Config(BaseModel):
             about_page=self.output.about_page,
             genre=self._prompt_genre,
         )
-        return resolve_policy(context)
+        return apply_overrides(resolve_policy(context), self._prompt_overrides)
 
     def _policy_tasks(self, phase: Phase) -> tuple[str, ...]:
         if phase == "analysis":

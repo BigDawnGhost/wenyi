@@ -13,20 +13,20 @@ from xml.etree import ElementTree as ET
 from zipfile import ZIP_STORED, ZipFile
 
 import pytest
-from wenyi_core.assemble.about import AboutPage
-from wenyi_core.assemble.epub_package import (
+from wenyi_core.files.io_path import plain_path
+from wenyi_core.formats.assemble.about import AboutPage
+from wenyi_core.formats.assemble.epub_package import (
     EpubChapter,
     EpubResource,
     EpubTocEntry,
     write_epub,
 )
-from wenyi_core.assemble.writer import assemble
+from wenyi_core.formats.assemble.writer import assemble
+from wenyi_core.formats.ingest.segmenter import load_document
+from wenyi_core.formats.markup import _epub_native
 from wenyi_core.i18n.policy.models import PolicyContext
 from wenyi_core.i18n.policy.resolver import resolve_policy
-from wenyi_core.ingest.segmenter import load_document
-from wenyi_core.markup import _epub_native
 from wenyi_core.storage.file import FileStorage
-from wenyi_core.storage.io_path import plain_path
 
 NS = {
     "container": "urn:oasis:names:tc:opendocument:xmlns:container",
@@ -120,7 +120,7 @@ def test_about_page_is_written_in_the_only_epub_archive(tmp_path, monkeypatch, f
             publishes.append(Path(plain_path(temporary)))
         original_replace(temporary, target)
 
-    monkeypatch.setattr("wenyi_core.atomicio.os.replace", track_replace)
+    monkeypatch.setattr("wenyi_core.files.publish.os.replace", track_replace)
     plan = resolve_policy(
         PolicyContext("en", "zh", phase="export", format="epub", bilingual=True, about_page=enabled)
     )
@@ -247,7 +247,7 @@ def test_about_template_failure_does_not_publish_partial_export(tmp_path, monkey
     def missing_template(_):
         raise FileNotFoundError("missing about template")
 
-    monkeypatch.setattr("wenyi_core.assemble.about.read_text", missing_template)
+    monkeypatch.setattr("wenyi_core.formats.assemble.about.read_text", missing_template)
     with pytest.raises(FileNotFoundError, match="missing about template"):
         assemble(store, str(source), str(output))
     assert output.read_bytes() == b"previous export"
@@ -494,7 +494,9 @@ def test_write_failure_preserves_existing_export_and_cleans_temporary_file(tmp_p
         temporary.write_bytes(b"incomplete native output")
         raise OSError("disk full")
 
-    monkeypatch.setattr("wenyi_core.assemble.epub_package._epub_native.generate", failing_write)
+    monkeypatch.setattr(
+        "wenyi_core.formats.assemble.epub_package._epub_native.generate", failing_write
+    )
     with pytest.raises(OSError, match="disk full"):
         _write(output)
     assert output.read_bytes() == b"previous export"
@@ -512,7 +514,7 @@ def test_replacement_failure_keeps_previous_export_and_closes_archive(tmp_path, 
             assert "EPUB/content.opf" in archive.namelist()
         raise OSError("replace failed")
 
-    monkeypatch.setattr("wenyi_core.atomicio.os.replace", failing_replace)
+    monkeypatch.setattr("wenyi_core.files.publish.os.replace", failing_replace)
     with pytest.raises(OSError, match="replace failed"):
         _write(output)
     assert output.read_bytes() == b"previous export"

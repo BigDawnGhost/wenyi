@@ -6,16 +6,17 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 
-from ...agents.review_fixer import ProvisionalPatch
-from ...config import Config
-from ...events import ProgressFn
-from ...llm.base import LLMClient
-from ...models.document import Chapter
-from ...models.glossary import GlossaryTerm
-from ...review.autofix_models import AutofixCandidates
-from ...review.evidence import BookEvidenceIndex
-from ...review.models import ReviewOutcome, integer_index
-from ...review.run_store import ReviewRunStore
+from wenyi_core import ProvisionalPatch
+from wenyi_core.config import Config
+from wenyi_core.events import ProgressFn
+from wenyi_core.llm.base import LLMClient
+from wenyi_core.models import Chapter, GlossaryTerm
+from wenyi_core.review import ReviewOutcome
+from wenyi_core.review.autofix_models import AutofixCandidates
+from wenyi_core.review.evidence import BookEvidenceIndex
+from wenyi_core.review.models import integer_index
+from wenyi_core.review.run_store import ReviewRunStore
+
 from .autofix_verification import AutofixVerification
 
 

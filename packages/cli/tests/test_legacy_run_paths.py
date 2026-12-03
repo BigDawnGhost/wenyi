@@ -7,9 +7,9 @@ import pytest
 from typer.testing import CliRunner
 from wenyi_cli.cli import app
 from wenyi_cli.commands.inspection import describe_last_failure
-from wenyi_core.ingest.source_hash import source_sha256
+from wenyi_core.files.io_path import to_io_path
+from wenyi_core.files.source_hash import source_sha256
 from wenyi_core.llm.providers.fake import FakeProvider
-from wenyi_core.storage.io_path import to_io_path
 from wenyi_core.storage.run_store import translation_run_dir
 
 

@@ -4,10 +4,10 @@ import json
 from dataclasses import replace
 
 import pytest
-from wenyi_core.agents.precision import PrecisionAgent, PrecisionError, PrecisionInputs
 from wenyi_core.config import Config
 from wenyi_core.llm.providers.fake import FakeClient
 from wenyi_core.llm.retrying import ProviderRequestError, TruncatedResponseError
+from wenyi_core.steps.agents.precision import PrecisionAgent, PrecisionError, PrecisionInputs
 
 
 def inputs(*sources, allow_empty=False):

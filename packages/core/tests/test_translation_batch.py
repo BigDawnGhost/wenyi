@@ -7,8 +7,7 @@ import unittest
 from unittest.mock import patch
 
 import pytest
-from wenyi_core.agents.polisher import Polisher
-from wenyi_core.agents.translator import Translator
+import wenyi_core as steps
 from wenyi_core.config import Config
 from wenyi_core.glossary.store import GlossaryStore
 from wenyi_core.i18n.resources import read_text
@@ -55,7 +54,9 @@ def test_batch_polish_preserves_filtered_positions_and_fallback(invalid_continua
     config = Config.from_dict({"llm": {"preset": "fake"}})
     config.set_prompt_genre(genre)
     client = FakeClient(handler=handler)
-    executor = TranslationBatchExecutor(Translator(client, config), Polisher(client, config))
+    executor = TranslationBatchExecutor(
+        steps.Translator.from_config(client, config), steps.Polisher.from_config(client, config)
+    )
     plan = _plan(["alpha", "123", "beta"])
     result = executor.execute(plan, polish=True)
 
@@ -79,7 +80,9 @@ def test_batch_polish_preserves_filtered_positions_and_fallback(invalid_continua
 def test_batch_passes_mineru_blank_allowance_to_translator():
     config = Config.from_dict({"llm": {"preset": "fake"}})
     client = FakeClient(handler=lambda *_: '{"translations": [""]}')
-    executor = TranslationBatchExecutor(Translator(client, config), Polisher(client, config))
+    executor = TranslationBatchExecutor(
+        steps.Translator.from_config(client, config), steps.Polisher.from_config(client, config)
+    )
     result = executor.execute(_plan(["OCR artifact"], allow_empty=True), polish=False)
     assert result.targets == ("",)
     assert result.before_polish == (None,)
@@ -90,8 +93,8 @@ def test_batch_passes_mineru_blank_allowance_to_translator():
 def test_chapter_service_limits_blank_allowance_and_resumes_without_retranslation(
     tmp_path, backend
 ):
-    from wenyi_core.agents.translator import AlignmentError
     from wenyi_core.pipeline.orchestrator import Orchestrator
+    from wenyi_core.steps.agents.translator import AlignmentError
     from wenyi_core.storage.run_store import STATUS_PENDING
 
     from tests.fake_llm import routing_handler

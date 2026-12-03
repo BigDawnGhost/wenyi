@@ -5,7 +5,7 @@ from __future__ import annotations
 import threading
 from copy import deepcopy
 
-from wenyi_core.assemble.export_view import ExportViewStore
+from wenyi_core.formats.assemble.export_view import ExportViewStore
 from wenyi_core.models.document import Chapter, Segment
 from wenyi_core.storage.run_store import ExportSnapshotStore
 

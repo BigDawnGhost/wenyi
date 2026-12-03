@@ -6,10 +6,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from wenyi_core.ingest.encoding import decode_source
-from wenyi_core.ingest.errors import IngestError
-from wenyi_core.ingest.fb2_reader import peek_fb2_title, read_fb2, read_fb2_binaries
-from wenyi_core.ingest.text_reader import read_text
+from wenyi_core.formats.ingest.encoding import decode_source
+from wenyi_core.formats.ingest.fb2_reader import peek_fb2_title, read_fb2, read_fb2_binaries
+from wenyi_core.formats.ingest.text_reader import read_text
+from wenyi_core.models import IngestError
 
 
 class TestDecodeSource(unittest.TestCase):

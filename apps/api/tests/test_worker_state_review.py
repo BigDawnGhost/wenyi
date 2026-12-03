@@ -381,7 +381,7 @@ def test_export_render_uses_enqueued_config_snapshot(pg_storage, pg_pool, monkey
     from pathlib import Path
 
     from wenyi_backend.project_service import config_document
-    from wenyi_core.assemble import writer
+    from wenyi_core.formats.assemble import writer
 
     initialize(pg_storage, tmp_path)
     pid = pg_storage.project_id

@@ -144,7 +144,7 @@ jobs:
                   raise SystemExit(f"Unexpected CLI dependency: {module}")
 
           from wenyi_core.i18n.resources import read_text
-          from wenyi_core.markup._epub_native import (
+          from wenyi_core.formats.markup._epub_native import (
               append_about, export, generate, html_present, ingest, parse_docx,
               pdf_write_spreads, render_html_bodies, write_docx,
           )
@@ -227,10 +227,10 @@ jobs:
           CIBW_ENVIRONMENT_MACOS: 'MACOSX_DEPLOYMENT_TARGET="13.0"'
           CIBW_TEST_COMMAND: >-
             python -c "from pathlib import Path; from tempfile import TemporaryDirectory;
-            from wenyi_core.markup._epub_native import
+            from wenyi_core.formats.markup._epub_native import
             append_about, export, html_present, parse_docx, pdf_write_spreads, render_html_bodies, write_docx;
-            from wenyi_core.assemble.epub_package import EpubChapter, EpubTocEntry, write_epub;
-            from wenyi_core.ingest.epub_reader import read_epub;
+            from wenyi_core.formats.assemble.epub_package import EpubChapter, EpubTocEntry, write_epub;
+            from wenyi_core.formats.ingest.epub_reader import read_epub;
             tmp = TemporaryDirectory(); path = Path(tmp.name) / 'native.epub';
             write_epub(path, title='Native EPUB', lang='en', resources=[],
             chapters=[EpubChapter('chapter.xhtml', 'Chapter', '<html><body><p>Native text</p></body></html>')],

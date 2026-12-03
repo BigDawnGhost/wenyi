@@ -11,7 +11,7 @@ from pathlib import Path
 from threading import Lock
 from typing import BinaryIO, Callable, Iterator, cast
 
-from wenyi_core.storage.io_path import to_io_path
+from wenyi_core.files.io_path import to_io_path
 
 
 class ExportLease(BufferedReader):
@@ -218,7 +218,7 @@ def html_document(file: Path) -> BinaryIO:
     Reuse the pinned-directory inventory so conversion cannot read unrelated files,
     symlinks or resources swapped outside the published export.
     """
-    from wenyi_core.assemble.html_resources import _embed_html_resources
+    from wenyi_core.formats.assemble.html_resources import _embed_html_resources
 
     output = tempfile.TemporaryFile()
     try:

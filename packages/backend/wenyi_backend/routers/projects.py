@@ -8,7 +8,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from pydantic import Json
-from wenyi_core.assemble.writer_common import output_formats
+from wenyi_core.formats.assemble.writer_common import output_formats
 
 from ..config_documents import project_document
 from ..context import current_context

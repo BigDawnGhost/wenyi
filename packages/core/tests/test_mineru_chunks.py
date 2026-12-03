@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import NameObject, TextStringObject
-from wenyi_core.ingest import mineru_api
+from wenyi_core.formats.ingest import mineru_api
 from wenyi_core.models.errors import MinerUError
 
 from tests.pdf_fixtures import pdf_bytes

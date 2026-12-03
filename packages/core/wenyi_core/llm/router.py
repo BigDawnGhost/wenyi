@@ -6,7 +6,7 @@ import json
 import logging
 from collections.abc import Iterable, Mapping
 from contextlib import contextmanager
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from threading import Lock
 from typing import Any
 from uuid import uuid4
@@ -28,9 +28,19 @@ class RoutedLLMClient(LLMClient):
     """Freeze one routing plan per invocation; adapters never own cumulative usage."""
 
     def __init__(
-        self, config: LLMConfig, *, credentials: Mapping[str, str | None] | None = None
+        self,
+        config: LLMConfig,
+        *,
+        credentials: Mapping[str, str | None] | None = None,
+        adapters: Mapping[str, ProviderAdapter] | None = None,
+        custom_steps_like: str | None = None,
     ) -> None:
+        """Route registered operations; unregistered ones are errors unless
+        ``custom_steps_like`` names the operation whose model serves a caller's own steps.
+        ``adapters`` supplies connections that configuration alone cannot construct.
+        """
         super().__init__()
+        self._custom_steps_like = custom_steps_like
         self.config = LLMConfig.model_validate(config.model_dump())
         self._credentials = dict(credentials) if credentials is not None else None
         self._redact = None
@@ -40,7 +50,7 @@ class RoutedLLMClient(LLMClient):
             self._redact = CredentialRedactor(self._credentials.values())
         self.routes = resolve_routes(self.config)
         self.limits = RequestLimits(self.config)
-        self._adapters: dict[str, ProviderAdapter] = {}
+        self._adapters: dict[str, ProviderAdapter] = dict(adapters or {})
         self._adapter_lock = Lock()
 
     def _log_event_sink_error(self, event: str) -> None:
@@ -78,6 +88,14 @@ class RoutedLLMClient(LLMClient):
 
     def cancel(self) -> None:
         self.limits.cancel()
+
+    def model_names(self) -> dict[str, str]:
+        """Return the ``connection/model`` behind each identity in the usage summary."""
+        operation = next(iter(self.routes))
+        return {
+            model_route(self.config, operation, name, origin="name").model_identity: name
+            for name in self.config.models
+        }
 
     def probe_profiles(
         self, profiles: Iterable[str] | None = None, *, timeout: float | None = None
@@ -129,6 +147,15 @@ class RoutedLLMClient(LLMClient):
         json_mode: bool = False,
         max_tokens: int | None = None,
     ) -> str:
+        if self._custom_steps_like is not None and operation not in self.routes:
+            # A caller's own label: same model, its own line in the usage report.
+            route = (
+                self.routes[self._custom_steps_like]
+                if max_tokens is None
+                else operation_route(self.config, self._custom_steps_like, output_hint=max_tokens)
+            )
+            primary = replace(route, operation=operation, origin="custom step", fallbacks=())
+            return self._complete(messages, primary, json_mode=json_mode)
         require_operation(operation)
         primary = self.routes[operation]
         return self._complete(messages, primary, json_mode=json_mode, max_tokens=max_tokens)

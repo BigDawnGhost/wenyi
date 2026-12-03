@@ -27,7 +27,7 @@ def windows_paths(monkeypatch):
     # to_io_path lives in its own module and reads *its* os, so patching only the
     # artifacts module would leave the real platform in place and make these
     # Windows-shaped expectations fail wherever the host is not Windows.
-    import wenyi_core.storage.io_path as io_path
+    import wenyi_core.files.io_path as io_path
 
     windows_os = SimpleNamespace(name="nt", path=ntpath, sep="\\")
     monkeypatch.setattr(artifacts, "os", windows_os)
@@ -179,7 +179,7 @@ def test_atomic_writer_skips_temporary_names_already_in_use(tmp_path, monkeypatc
     storage.write_artifact(existing, {"target": "keep"})
     nonces = iter("abc")
     monkeypatch.setattr(
-        "wenyi_core.storage.atomic_write.uuid4", lambda: SimpleNamespace(hex=next(nonces) * 32)
+        "wenyi_core.files.atomic_write.uuid4", lambda: SimpleNamespace(hex=next(nonces) * 32)
     )
     real_replace = os.replace
 
@@ -302,14 +302,14 @@ def test_corrupt_artifact_raises_instead_of_reading_as_missing(tmp_path):
 )
 def test_plain_path_reports_the_spelling_a_person_recognises(path, expected):
     """A path shown to a person must not carry the opening-time prefix."""
-    from wenyi_core.storage.io_path import plain_path
+    from wenyi_core.files.io_path import plain_path
 
     assert plain_path(path) == expected
 
 
 def test_plain_path_undoes_the_prefix_this_platform_adds():
     """The two spellings are inverses, so reporting never drifts from opening."""
-    from wenyi_core.storage.io_path import plain_path, to_io_path
+    from wenyi_core.files.io_path import plain_path, to_io_path
 
     assert plain_path(to_io_path(r"C:\state\run")) == r"C:\state\run"
 
@@ -321,7 +321,7 @@ def test_sqlite_paths_are_length_checked_instead_of_prefixed():
     reads that as an authority: the connection fails with "unable to open
     database file" and says nothing about the length.
     """
-    from wenyi_core.storage.io_path import SQLITE_PATH_LIMIT, require_sqlite_path
+    from wenyi_core.files.io_path import SQLITE_PATH_LIMIT, require_sqlite_path
 
     # The returned spelling is the plain one it was given: the length is measured
     # against the resolved form, but nothing is rewritten on the way out. Comparing

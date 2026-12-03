@@ -39,7 +39,7 @@ def verify_bundle(directory: Path) -> None:
     assert expected
     for resource in expected:
         assert (internal / "wenyi_core/i18n/data" / resource).is_file(), resource
-    assert any((internal / "wenyi_core/markup").glob("_epub_native.*")), (
+    assert any((internal / "wenyi_core/formats/markup").glob("_epub_native.*")), (
         "Missing bundled EPUB extension"
     )
     assert (internal / "wenyi_core/_licenses/rust-std/COPYRIGHT-library.html").is_file(), (
@@ -272,7 +272,7 @@ def build() -> None:
     assert not cache.exists(), "Expected a clean build vocabulary cache"
     os.environ["TIKTOKEN_CACHE_DIR"] = str(cache)
     import tiktoken
-    from wenyi_core.ingest.tokens import ENCODING_NAME
+    from wenyi_core.text.tokens import ENCODING_NAME
 
     tiktoken.get_encoding(ENCODING_NAME)
     subprocess.run(
@@ -303,6 +303,9 @@ def build() -> None:
             "latex2mathml",
             "--collect-submodules",
             "wenyi_core.llm.providers",
+            # ``from wenyi_core import Translator`` resolves the step when it is first used.
+            "--collect-submodules",
+            "wenyi_core.steps",
             "--collect-submodules",
             "uvicorn",
             "--collect-submodules",

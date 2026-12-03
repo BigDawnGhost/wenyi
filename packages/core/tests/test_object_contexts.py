@@ -8,23 +8,23 @@ from copy import deepcopy
 from unittest.mock import patch
 
 import pytest
-from wenyi_core.agents import prompts
-from wenyi_core.agents.precision import PrecisionAgent, PrecisionInputs
-from wenyi_core.alignment.objects import marked_sources, object_marker
-from wenyi_core.ingest.epub_contexts import _build_epub_annotation_contexts
+from wenyi_core.formats.ingest.epub_contexts import _build_epub_annotation_contexts
+from wenyi_core.formats.markup.segments import annotate_epub_resource
 from wenyi_core.llm.providers.fake import FakeClient
-from wenyi_core.markup.contexts import (
+from wenyi_core.models.contexts import (
     annotation_contexts_for_segments,
     object_contexts_for_segments,
     reference_source,
 )
-from wenyi_core.markup.segments import annotate_epub_resource
 from wenyi_core.models.document import Chapter, Segment
 from wenyi_core.pipeline.orchestrator import Orchestrator
 from wenyi_core.pipeline.run.runtime import PipelineRuntime
 from wenyi_core.pipeline.translate.translation_batch import BatchPlan, TranslationBatchExecutor
 from wenyi_core.review.evidence import BookEvidenceIndex
 from wenyi_core.review.run_store import ReviewRunStore
+from wenyi_core.steps.agents import prompts
+from wenyi_core.steps.agents.precision import PrecisionAgent, PrecisionInputs
+from wenyi_core.text.alignment.objects import marked_sources, object_marker
 
 from tests.review_fixtures import autofix_config, autofix_store, fix_json, review_json
 

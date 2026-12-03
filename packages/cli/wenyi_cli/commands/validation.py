@@ -10,7 +10,7 @@ from rich.console import Console
 
 if TYPE_CHECKING:
     from wenyi_core.config import Config
-    from wenyi_core.export_paths import NumberedOutput
+    from wenyi_core.files.export_paths import NumberedOutput
     from wenyi_core.storage.run_store import RunStore
 
 
@@ -87,7 +87,7 @@ def resolve_export_out_path(
     if out_path is None or overwrite:
         return out_path
 
-    from wenyi_core.export_paths import NumberedOutput
+    from wenyi_core.files.export_paths import NumberedOutput
 
     def renamed(requested: str, actual: str) -> None:
         console.print(f"Output exists: {requested}; wrote {actual} instead", markup=False)

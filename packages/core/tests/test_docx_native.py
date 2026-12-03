@@ -14,9 +14,9 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Pt
 from docx.styles.style import ParagraphStyle
-from wenyi_core.assemble.writer import assemble
-from wenyi_core.ingest.docx_reader import read_docx
-from wenyi_core.markup import _epub_native
+from wenyi_core.formats.assemble.writer import assemble
+from wenyi_core.formats.ingest.docx_reader import read_docx
+from wenyi_core.formats.markup import _epub_native
 from wenyi_core.storage.file import FileStorage
 
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"

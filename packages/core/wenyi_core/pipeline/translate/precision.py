@@ -8,17 +8,17 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, replace
 from typing import Any
 
-from ...agents import prompts
-from ...agents.precision import PrecisionAgent, PrecisionError, PrecisionInputs
-from ...config import Config
-from ...glossary.notes import guidance
-from ...glossary.store import GlossaryStore
-from ...llm.base import LLMClient
-from ...llm.routing import identity, inference_snapshot
-from ...markup.ruby import strip_ruby_markers
-from ...models.document import Chapter
-from ...storage.precision_archive import PrecisionArchive
-from ...storage.protocol import Storage
+from wenyi_core import PrecisionError, PrecisionInputs, PrecisionTranslator
+from wenyi_core.config import Config
+from wenyi_core.glossary import GlossaryStore
+from wenyi_core.glossary.notes import guidance
+from wenyi_core.llm.base import LLMClient
+from wenyi_core.llm.routing import identity, inference_snapshot
+from wenyi_core.models import Chapter
+from wenyi_core.storage import Storage
+from wenyi_core.storage.precision_archive import PrecisionArchive
+from wenyi_core.text.ruby import strip_ruby_markers
+
 from .precision_records import PrecisionRecords
 from .translation_batch import BatchPlan, BatchResult
 
@@ -185,7 +185,7 @@ class _PrecisionRun:
         }
         if config.pipeline.glossary_note_workers:
             self.binding["incremental_note_view"] = 1
-        object_guidance = prompts.protected_object_guidance(
+        object_guidance = PrecisionTranslator.object_guidance(
             [item.get("marker", "") for group in plan.annotation_contexts for item in group]
         )
         if object_guidance:
@@ -198,11 +198,11 @@ class _PrecisionRun:
         self.archive = PrecisionArchive(store, source_lang=config.source_lang)
         self.records: PrecisionRecords | None = None
 
-    def agent(self, stage: str) -> PrecisionAgent:
+    def step(self, stage: str) -> PrecisionTranslator:
         if self.records is None:
             raise PrecisionError("Precision replay metadata was not prepared")
         records = self.records
-        return PrecisionAgent(
+        return PrecisionTranslator.from_config(
             self.client,
             self.config,
             recorder=lambda op, messages, invoke, validate: records.record(
@@ -242,9 +242,9 @@ class _PrecisionRun:
                     recovered = self.records.completed("synthesis") if self.records else None
                 if recovered is None:
                     self.notify("synthesis", "Combining and polishing three drafts")
-                    agent = self.agent("synthesis")
-                    targets = self.targets(agent.synthesize(self.inputs, drafts))
-                    call_ref = agent.last_call_ref
+                    step = self.step("synthesis")
+                    targets = self.targets(step.synthesize(self.inputs, drafts))
+                    call_ref = step.last_call
                 else:
                     targets, call_ref = recovered
                 payload = self.references(self.targets(targets), drafts[0], call_ref)
@@ -336,7 +336,9 @@ class _PrecisionRun:
             or any(not isinstance(text, str) for text in value)
         ):
             raise PrecisionError("Invalid precision output structure")
-        return PrecisionAgent._targets(self.inputs, [strip_ruby_markers(text) for text in value])
+        return PrecisionTranslator.validate(
+            self.inputs, [strip_ruby_markers(text) for text in value]
+        )
 
     def read(self, stage: str) -> dict[str, Any] | None:
         record = self.store.read_artifact(f"{self.key}/{stage}.json")
@@ -414,12 +416,12 @@ class _PrecisionRun:
             self.notify("drafts", "Generating three translations")
 
             def compute(candidate: str) -> dict[str, Any]:
-                agent = self.agent(f"drafts/{candidate}")
-                targets = self.targets(agent.translate(self.inputs))
+                step = self.step(f"drafts/{candidate}")
+                targets = self.targets(step.draft(self.inputs))
                 with self.store.state_lock():
                     return {
                         "targets_ref": self.archive.put(targets),
-                        "call_ref": agent.last_call_ref,
+                        "call_ref": step.last_call,
                     }
 
             failures: list[Exception] = []

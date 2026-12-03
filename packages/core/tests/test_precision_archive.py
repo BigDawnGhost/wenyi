@@ -5,7 +5,7 @@ import json
 from dataclasses import asdict, replace
 
 import pytest
-from wenyi_core.agents import prompts
+from wenyi_core.glossary import rendering
 from wenyi_core.models.glossary import GlossaryTerm
 from wenyi_core.storage.precision_archive import PrecisionArchive, safe_model_snapshot
 
@@ -74,7 +74,7 @@ def test_glossary_delta_exact_metadata_order_and_history(monkeypatch):
     assert archive.load_glossary(reordered) == (b, updated_a)
     assert archive.glossary((a,)) == first
     text = archive.glossary_text(added)
-    monkeypatch.setattr(prompts, "render_glossary", lambda terms: "NEW RENDERER")
+    monkeypatch.setattr(rendering, "render_glossary", lambda terms: "NEW RENDERER")
     assert archive.glossary_text(added) == text
     assert archive.load_glossary(first) == (a,)
     store.data[added]["changed"]["b"] = store.data[first]["base"][0]
@@ -124,7 +124,7 @@ def test_plan_and_messages_exact_replay_without_large_glossary_duplicates(monkey
         isinstance(record.get("value"), str) and glossary in record["value"]
         for record in store.data.values()
     )
-    monkeypatch.setattr(prompts, "render_glossary", lambda terms: "changed")
+    monkeypatch.setattr(rendering, "render_glossary", lambda terms: "changed")
     for recipe, original in zip(recipes, originals):
         assert archive.load_messages(recipe) == original
     unusual = [{"role": "user", "content": '{"glossary" : ' + json.dumps(glossary) + "}"}]

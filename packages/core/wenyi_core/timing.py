@@ -14,8 +14,8 @@ from types import TracebackType
 from typing import Any, Protocol
 from uuid import uuid4
 
-from .storage.atomic_write import write_text_atomic
-from .storage.io_path import to_io_path
+from .files.atomic_write import write_text_atomic
+from .files.io_path import to_io_path
 
 _observer: ContextVar[Callable[[RunTimer], None] | None] = ContextVar(
     "timing_observer", default=None

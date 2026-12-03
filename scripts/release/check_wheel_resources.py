@@ -67,7 +67,7 @@ def verify_wheel(wheel: Path, package: str) -> None:
             return
         if not expected or not expected <= members:
             raise ValueError(f"{wheel.name}: missing Core language resources")
-        native = "wenyi_core/markup/_epub_native"
+        native = "wenyi_core/formats/markup/_epub_native"
         known = {native + ".abi3.so", native + ".pyd"} & members
         if len(known) != 1:
             raise ValueError(f"{wheel.name} is missing the EPUB extension")

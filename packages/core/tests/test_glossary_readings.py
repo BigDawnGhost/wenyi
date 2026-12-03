@@ -5,9 +5,7 @@ import json
 from dataclasses import asdict
 
 import pytest
-from wenyi_core.agents.glossary_extractor import GlossaryExtractor
-from wenyi_core.agents.review_fixer import ReviewFixer
-from wenyi_core.agents.translator import Translator
+from wenyi_core import Unit
 from wenyi_core.config import Config
 from wenyi_core.llm.providers.fake import FakeClient
 from wenyi_core.models.document import Chapter, Segment
@@ -18,6 +16,10 @@ from wenyi_core.pipeline.translate.precision_records import load_precision_call
 from wenyi_core.pipeline.translate.title_translation import TitleTranslationService
 from wenyi_core.pipeline.translate.translation_batch import BatchPlan
 from wenyi_core.review.evidence import BookEvidenceIndex
+from wenyi_core.steps.agents.glossary_extractor import GlossaryExtractor
+from wenyi_core.steps.agents.review_fixer import ReviewFixer
+from wenyi_core.steps.agents.translator import Translator
+from wenyi_core.steps.translator import Draft
 from wenyi_core.storage.file import FileStorage
 from wenyi_core.storage.precision_archive import PrecisionArchive
 
@@ -100,10 +102,10 @@ def test_runtime_requests_and_precision_replay_use_resolved_source(tmp_path, sou
     client = FakeClient(handler=handler)
     runtime = PipelineRuntime(cfg, client)
     runtime.apply_language(resolved)
-    runtime.translator.translate_batch(["Name appears"], glossary_terms=[term])
-    runtime.polisher.polish(["Translated text"], glossary_terms=[term])
-    runtime.reviewer.review(["Name appears"], ["Translated text"], [term])
-    runtime.extractor.extract("Name appears", "Translated text", [term])
+    runtime.translator.draft(["Name appears"], glossary=[term])
+    runtime.polisher.refine(Draft(("Translated text",)), ["Name appears"], glossary=[term])
+    runtime.reviewer.scan(["Name appears"], ["Translated text"], [term])
+    runtime.extractor.extract([Unit("Name appears", target="Translated text")], known=[term])
     store = FileStorage(str(tmp_path / "book"))
     store.save_chapter(Chapter(index=0, segments=[Segment(index=0, source="Name appears")]))
     store.save_manifest(
@@ -116,7 +118,7 @@ def test_runtime_requests_and_precision_replay_use_resolved_source(tmp_path, sou
         }
     )
     store.upsert_term(term)
-    TitleTranslationService(runtime.title_translator).run(store, store)
+    TitleTranslationService(runtime.translator).run(store, store)
     plan = BatchPlan.capture(
         0, 0, store.load_chapter(0).text_segments, [term], "", "", "", "", [[]], ""
     )

@@ -2,7 +2,7 @@
 
 import unittest
 
-from wenyi_core.markup.contexts import annotation_contexts_for_segments
+from wenyi_core.models.contexts import annotation_contexts_for_segments
 from wenyi_core.models.document import Segment
 
 

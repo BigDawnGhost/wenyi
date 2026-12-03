@@ -9,8 +9,8 @@ from api_test_support import initialize
 from bs4 import BeautifulSoup
 from tests.sample_data import write_nested_toc_epub
 from wenyi_api import dal
-from wenyi_core.assemble.writer import assemble
-from wenyi_core.ingest.segmenter import load_document
+from wenyi_core.formats.assemble.writer import assemble
+from wenyi_core.formats.ingest.segmenter import load_document
 from wenyi_core.pipeline.translate.title_translation import plan_titles
 
 

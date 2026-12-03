@@ -36,7 +36,7 @@ def invoke(source, destination, *args, command="assemble"):
 
 @pytest.mark.parametrize("command", ["assemble", "translate"])
 def test_late_destination_collision_preserves_other_writer(tmp_path, monkeypatch, book, command):
-    from wenyi_core.assemble import text_writer
+    from wenyi_core.formats.assemble import text_writer
 
     destination = tmp_path / "edition.txt"
     render = text_writer._epub_native.write_text
@@ -66,7 +66,7 @@ def test_late_destination_collision_preserves_other_writer(tmp_path, monkeypatch
 
 
 def test_collision_at_atomic_install_advances_to_next_number(book, tmp_path, monkeypatch):
-    from wenyi_core import export_paths
+    from wenyi_core.files import export_paths
 
     dest = tmp_path / "edition.txt"
     dest.write_bytes(b"existing")
@@ -120,7 +120,7 @@ def test_source_destination_is_still_rejected(book):
 
 
 def test_failed_render_does_not_claim_output_or_leave_staging(book, tmp_path, monkeypatch):
-    from wenyi_core.assemble import text_writer
+    from wenyi_core.formats.assemble import text_writer
 
     def fail(*args):
         raise OSError("synthetic disk failure")
@@ -133,7 +133,7 @@ def test_failed_render_does_not_claim_output_or_leave_staging(book, tmp_path, mo
 
 
 def test_numbered_epub_keeps_warnings_with_the_actual_edition(book, tmp_path, monkeypatch):
-    from wenyi_core.assemble import writer
+    from wenyi_core.formats.assemble import writer
 
     dest = tmp_path / "book.epub"
     previous = tmp_path / "book.epub.warnings.json"

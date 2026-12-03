@@ -5,8 +5,6 @@ from __future__ import annotations
 import json
 
 import pytest
-from wenyi_core.alignment import target_digest
-from wenyi_core.alignment.objects import object_marker
 from wenyi_core.config import Config
 from wenyi_core.llm.providers.fake import FakeClient
 from wenyi_core.models.document import Chapter, Segment
@@ -14,6 +12,8 @@ from wenyi_core.pipeline.annotate.annotations import AnnotationService
 from wenyi_core.pipeline.run.runtime import PipelineRuntime
 from wenyi_core.storage.file import FileStorage
 from wenyi_core.storage.sqlite import SqliteStorage
+from wenyi_core.text.alignment import target_digest
+from wenyi_core.text.alignment.objects import object_marker
 
 
 @pytest.mark.parametrize("storage", [FileStorage, SqliteStorage])
@@ -147,7 +147,7 @@ def test_failed_repair_is_recorded_and_resumable_without_charging_again(tmp_path
         assert saved.segments[0].target == "令为正数。"
         AnnotationService(PipelineRuntime(config, client)).repair_fallbacks(store)
         assert len(client.calls) == 1
-        from wenyi_core.ingest.pdf_babeldoc import _fillback_text, annotations_from_store
+        from wenyi_core.formats.ingest.pdf_babeldoc import _fillback_text, annotations_from_store
 
         assert _fillback_text(saved.segments[0]) == "令为正数。"
         payload = annotations_from_store(store, {"0:0": "令为正数。"})["0:0"]
@@ -158,7 +158,7 @@ def test_failed_repair_is_recorded_and_resumable_without_charging_again(tmp_path
 
 
 def test_marker_scanning_preserves_ambiguous_prose_and_literal_tokens():
-    from wenyi_core.alignment.objects import ObjectAnchor, resolve_objects
+    from wenyi_core.text.alignment.objects import ObjectAnchor, resolve_objects
 
     source = "Literal 〘object:literal〙 and object ."
     anchor = ObjectAnchor("math", object_marker("math", source), len(source) - 1)
@@ -172,7 +172,7 @@ def test_marker_scanning_preserves_ambiguous_prose_and_literal_tokens():
 
 
 def test_cross_slice_unclosed_marker_and_unknown_token_have_mechanical_diagnostics():
-    from wenyi_core.alignment.objects import ObjectAnchor, resolve_objects
+    from wenyi_core.text.alignment.objects import ObjectAnchor, resolve_objects
 
     anchor = ObjectAnchor("math", object_marker("math", "Let ."), 4)
     result = resolve_objects(["令〘obj", "ect:math", "为正〘object:unknown〙。"], [anchor], "Let .")
@@ -235,7 +235,7 @@ def test_stale_note_in_object_paragraph_is_refreshed_with_object_repair(tmp_path
 
 
 def test_pdf_directory_rows_forward_omissions_and_shift_valid_sibling(tmp_path):
-    from wenyi_core.ingest.pdf_babeldoc import annotations_from_store
+    from wenyi_core.formats.ingest.pdf_babeldoc import annotations_from_store
 
     store = FileStorage(str(tmp_path / "book"))
     store.save_manifest({"chapters": [{"index": 0, "status": "done"}]})

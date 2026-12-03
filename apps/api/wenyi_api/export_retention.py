@@ -10,7 +10,7 @@ from typing import BinaryIO, Iterator
 from psycopg import Connection
 from psycopg_pool import ConnectionPool
 from wenyi_backend.export_paths import EXPORT_LIMIT, export_path, log
-from wenyi_core.storage.io_path import to_io_path
+from wenyi_core.files.io_path import to_io_path
 
 
 def export_history_lock(connection: Connection, pid: str, *, shared: bool = False) -> None:

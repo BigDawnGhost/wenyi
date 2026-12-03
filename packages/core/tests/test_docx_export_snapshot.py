@@ -10,9 +10,9 @@ from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
 import pytest
-from wenyi_core.assemble.docx_writer import _assemble_docx
-from wenyi_core.assemble.writer import assemble
-from wenyi_core.document_styles.docx import proportional_range_placements
+from wenyi_core.formats.assemble.docx_writer import _assemble_docx
+from wenyi_core.formats.assemble.writer import assemble
+from wenyi_core.formats.markup.docx_styles import proportional_range_placements
 from wenyi_core.models.document import Chapter, Document, Segment
 from wenyi_core.storage.file import FileStorage
 
@@ -271,7 +271,7 @@ import sys
 from contextlib import closing
 
 sys.modules["docx"] = None
-from wenyi_core.assemble.writer import assemble
+from wenyi_core.formats.assemble.writer import assemble
 from wenyi_core.storage.file import FileStorage
 
 with closing(FileStorage(sys.argv[1])) as store:

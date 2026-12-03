@@ -15,9 +15,9 @@ from unittest.mock import patch
 import pytest
 from typer.testing import CliRunner
 from wenyi_cli.cli import app
-from wenyi_core.assemble.writer import assemble
-from wenyi_core.assemble.writer_common import _epub_lang
 from wenyi_core.config import Config
+from wenyi_core.formats.assemble.writer import assemble
+from wenyi_core.formats.assemble.writer_common import _epub_lang
 from wenyi_core.i18n.languages import (
     honorific_rule,
     normalize_language,

@@ -3,12 +3,12 @@
 import json
 
 import pytest
-from wenyi_core.agents.glossary_extractor import GlossaryExtractor, TranslatedSegmentEvidence
-from wenyi_core.agents.glossary_note import GlossaryNoteAgent, NoteWindow
 from wenyi_core.config import Config
 from wenyi_core.glossary.notes import Fact, NoteJournal, guidance, note_page
 from wenyi_core.llm.providers.fake import FakeClient
 from wenyi_core.models.glossary import GlossaryTerm
+from wenyi_core.steps.agents.glossary_extractor import GlossaryExtractor, TranslatedSegmentEvidence
+from wenyi_core.steps.agents.glossary_note import GlossaryNoteAgent, NoteWindow
 
 
 def config():

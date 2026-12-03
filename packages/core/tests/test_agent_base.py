@@ -1,9 +1,9 @@
 """Contract tests for the shared JSON agent request helper."""
 
 import pytest
-from wenyi_core.agents.base import Agent
 from wenyi_core.llm.json_parser import JsonParseError
 from wenyi_core.llm.providers.fake import FakeClient
+from wenyi_core.steps.agents.base import Agent
 
 from tests.pipeline_fixtures import fake_agent_config
 

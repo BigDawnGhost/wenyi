@@ -2,5 +2,5 @@
 !wenyi_core/i18n/data/
 !wenyi_core/i18n/data/**
 /rust/target/
-/wenyi_core/markup/_epub_native.abi3.so
-/wenyi_core/markup/_epub_native.pyd
+/wenyi_core/formats/markup/_epub_native.abi3.so
+/wenyi_core/formats/markup/_epub_native.pyd

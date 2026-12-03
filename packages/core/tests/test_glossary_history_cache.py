@@ -4,10 +4,10 @@ import json
 from dataclasses import replace
 
 import pytest
-from wenyi_core.agents.glossary_extractor import GlossaryExtractor, TranslatedSegmentEvidence
 from wenyi_core.config import Config
 from wenyi_core.llm.providers.fake import FakeClient
 from wenyi_core.models.glossary import GlossaryTerm
+from wenyi_core.steps.agents.glossary_extractor import GlossaryExtractor, TranslatedSegmentEvidence
 
 from tests.glossary_fixtures import book_store
 

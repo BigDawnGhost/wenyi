@@ -93,7 +93,7 @@ class CustomBuildHook(BuildHookInterface):
         }.get(platform.system(), ("lib_epub_native.so", ".abi3.so"))
         name = "_epub_native" + extension
         binary = target / "release" / library
-        module = f"wenyi_core/markup/{name}"
+        module = f"wenyi_core/formats/markup/{name}"
         if version == "editable":
             shutil.copyfile(binary, root / module)
         else:

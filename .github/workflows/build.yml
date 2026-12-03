@@ -24,7 +24,7 @@ on:
       - scripts/release/check_backend_packages.py
       - scripts/release/check_wheel_resources.py
       - scripts/release/check_mineru_cli.py
-      - packages/core/wenyi_core/ingest/mineru_epub.py
+      - packages/core/wenyi_core/formats/ingest/mineru_epub.py
       - packages/cli/wenyi_cli/commands/workflows.py
       - scripts/dev/cli_entry.py
       - packages/core/tests/test_release_packaging.py

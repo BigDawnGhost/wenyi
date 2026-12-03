@@ -15,8 +15,8 @@ from typing import TYPE_CHECKING, cast
 
 import httpx
 from fastapi import HTTPException
-from wenyi_core.pdf_bridge.client import BabeldocBridgeError
-from wenyi_core.pdf_bridge.connection import BridgeConnection
+from wenyi_core.formats.pdf_bridge.client import BabeldocBridgeError
+from wenyi_core.formats.pdf_bridge.connection import BridgeConnection
 
 from . import paths
 from . import plugin_packages as packages

@@ -13,7 +13,7 @@ from typing import TextIO, cast
 from wenyi_backend.context import BackendContext, use_context
 from wenyi_backend.execution import process, runner
 from wenyi_backend.execution.bindings import workflow_dependencies
-from wenyi_core.pdf_bridge.connection import BridgeConnection, use_bridge_connection
+from wenyi_core.formats.pdf_bridge.connection import BridgeConnection, use_bridge_connection
 
 from .babeldoc_plugin import DEFAULT_BRIDGE
 from .diagnostics import Reporter, scope
@@ -150,7 +150,7 @@ def workflow_supervisor(context: BackendContext, diagnostics: Reporter | None):
 
 
 def _bridge_snapshot(services: DesktopServices) -> dict | None:
-    from wenyi_core.pdf_bridge.client import BabeldocBridgeError
+    from wenyi_core.formats.pdf_bridge.client import BabeldocBridgeError
 
     try:
         return asdict(services.babeldoc.connection(DEFAULT_BRIDGE))

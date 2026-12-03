@@ -10,17 +10,19 @@ import os
 from collections.abc import Callable
 from typing import Any
 
-from ...assemble.writer_common import validate_pdf_source_format
-from ...config import Config
-from ...events import ProgressFn
-from ...ingest.epub_reader import peek_epub_title
-from ...ingest.fb2_reader import peek_fb2_title
-from ...ingest.pdf_reader import cached_epub_source
-from ...ingest.segmenter import load_document
-from ...markup.objects import OBJECT_SCHEMA_VERSION
-from ...models.document import MINERU_EPUB_DIGEST, Document, uses_epub_template
-from ...storage.protocol import Storage
-from ...storage.run_store import resolve_file_run_dir, source_sha256
+from wenyi_core.config import Config
+from wenyi_core.events import ProgressFn
+from wenyi_core.files.source_hash import source_sha256
+from wenyi_core.formats.assemble.writer_common import validate_pdf_source_format
+from wenyi_core.formats.ingest.epub_reader import peek_epub_title
+from wenyi_core.formats.ingest.fb2_reader import peek_fb2_title
+from wenyi_core.formats.ingest.pdf_reader import cached_epub_source
+from wenyi_core.formats.ingest.segmenter import load_document
+from wenyi_core.formats.markup.objects import OBJECT_SCHEMA_VERSION
+from wenyi_core.models import Document
+from wenyi_core.models.document import MINERU_EPUB_DIGEST, uses_epub_template
+from wenyi_core.storage import Storage
+from wenyi_core.storage.run_store import resolve_file_run_dir
 
 
 def ingest_config(config: Config) -> dict[str, Any]:

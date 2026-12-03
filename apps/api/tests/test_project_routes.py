@@ -501,7 +501,7 @@ def test_duplicate_export_requests_share_one_task(api):
 
 
 def test_export_after_edit_does_not_reuse_a_running_snapshot(api, monkeypatch):
-    from wenyi_core.assemble import writer
+    from wenyi_core.formats.assemble import writer
 
     client, _ = api
     pid = new_project(api)

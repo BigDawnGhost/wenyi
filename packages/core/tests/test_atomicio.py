@@ -7,9 +7,9 @@ import threading
 import unittest
 from pathlib import Path
 
-from wenyi_core.atomicio import PublishError, publish_bytes, publish_target
-from wenyi_core.export_paths import NumberedOutput
-from wenyi_core.storage.io_path import plain_path, to_io_path
+from wenyi_core.files.export_paths import NumberedOutput
+from wenyi_core.files.io_path import plain_path, to_io_path
+from wenyi_core.files.publish import PublishError, publish_bytes, publish_target
 
 
 def test_numbered_output_does_not_replace_a_late_file_at_a_long_path(tmp_path, monkeypatch):

@@ -10,7 +10,7 @@ license = "GPL-3.0-only"
 [workspace]
 
 [lib]
-# Preserve the wenyi_core.markup._epub_native Python import path.
+# Preserve the wenyi_core.formats.markup._epub_native Python import path.
 name = "_epub_native"
 crate-type = ["cdylib"]
 

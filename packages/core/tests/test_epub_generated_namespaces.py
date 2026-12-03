@@ -4,9 +4,9 @@ from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
 import pytest
-from wenyi_core.assemble.epub_package import EpubChapter, EpubTocEntry, write_epub
-from wenyi_core.assemble.writer import assemble
-from wenyi_core.ingest.segmenter import load_document
+from wenyi_core.formats.assemble.epub_package import EpubChapter, EpubTocEntry, write_epub
+from wenyi_core.formats.assemble.writer import assemble
+from wenyi_core.formats.ingest.segmenter import load_document
 from wenyi_core.storage.file import FileStorage
 
 XHTML = "http://www.w3.org/1999/xhtml"

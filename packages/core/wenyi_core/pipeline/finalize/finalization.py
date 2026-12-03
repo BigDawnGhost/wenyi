@@ -11,11 +11,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from ...events import ProgressFn
-from ...export_paths import NumberedOutput, bilingual_out_path
-from ...models.errors import ExportPartialError, ExportProductOutcome
-from ...storage.protocol import Storage
-from ...storage.run_store import source_sha256
+from wenyi_core.events import ProgressFn
+from wenyi_core.files.export_paths import NumberedOutput, bilingual_out_path
+from wenyi_core.files.source_hash import source_sha256
+from wenyi_core.models.errors import ExportPartialError, ExportProductOutcome
+from wenyi_core.storage import Storage
+
 from ..run.language_policies import persist_plan
 
 if TYPE_CHECKING:
@@ -44,8 +45,8 @@ class AssemblyService:
         product fails, ``ExportPartialError`` carries the per-product manifest so
         callers can report which outputs succeeded and which failed.
         """
-        from ...assemble.policy import export_plan
-        from ...assemble.writer import assemble, validate_output_path
+        from wenyi_core.formats.assemble.policy import export_plan
+        from wenyi_core.formats.assemble.writer import assemble, validate_output_path
 
         if progress:
             progress(0, 0, "progress.stage.assembling")
@@ -133,7 +134,7 @@ class AssemblyService:
         """Export under the book run lock, adding the assembly lock to serialize output
         writers.
         """
-        from ...assemble.writer_common import default_output_format
+        from wenyi_core.formats.assemble.writer_common import default_output_format
 
         with store.assemble_lock():
             # Export rereads the source template; validate before and after to detect replacement during the run.
@@ -164,7 +165,7 @@ class AssemblyService:
         """Capture an immutable snapshot under the assembly lock and validate source hashes
         around rendering.
         """
-        from ...assemble.writer_common import default_output_format
+        from wenyi_core.formats.assemble.writer_common import default_output_format
 
         with store.assemble_lock():
             snapshot = store.create_export_snapshot(actual_sha256=source_sha256(input_path))

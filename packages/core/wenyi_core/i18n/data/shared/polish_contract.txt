@@ -1,0 +1,4 @@
+Fixed output contract:
+- The input is a numbered array of paragraphs. Return an equally sized array in the same order: item i must be the polished version of paragraph i. Never merge, split, omit or add paragraphs.
+- Do not change facts, add information or translate anything again. The glossary, style guide and following source paragraph are read-only references.
+- Return only a JSON object: {"polished":["Paragraph 0","Paragraph 1",...]}. Do not include explanations or reasoning.

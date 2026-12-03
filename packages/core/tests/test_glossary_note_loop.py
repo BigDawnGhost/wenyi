@@ -4,8 +4,6 @@ import json
 from threading import Barrier, get_ident
 
 import pytest
-from wenyi_core.agents.glossary_note import GlossaryNoteAgent, NoteResult, NoteWindow
-from wenyi_core.agents.translator import Translator
 from wenyi_core.config import Config
 from wenyi_core.glossary.notes import guidance
 from wenyi_core.llm.operations import configured_operations
@@ -16,6 +14,9 @@ from wenyi_core.pipeline.orchestrator import Orchestrator
 from wenyi_core.pipeline.translate.glossary_notes import GlossaryNotes
 from wenyi_core.pipeline.translate.precision import _PrecisionRun
 from wenyi_core.pipeline.translate.translation_batch import BatchPlan
+from wenyi_core.steps.agents.glossary_note import GlossaryNoteAgent, NoteResult, NoteWindow
+from wenyi_core.steps.agents.translator import Translator
+from wenyi_core.steps.terms import TermNotes
 
 from tests.fake_llm import routing_handler
 from tests.glossary_fixtures import book_store, inputs
@@ -40,7 +41,7 @@ def test_unusable_response_is_checkpointed_without_losing_future_evidence(tmp_pa
     store, _ = book_store(tmp_path)
     store.upsert_term(GlossaryTerm("May", "梅", note="editor"))
     client = FakeClient(lambda *_: "not JSON")
-    service = GlossaryNotes(GlossaryNoteAgent(client, config()), store)
+    service = GlossaryNotes(TermNotes.from_config(client, config()), store)
     segments = [Segment(index=0, source="May arrived.", target="梅到了。")]
     service.maintain(0, 0, segments)
     assert len(client.calls) == 2
@@ -67,7 +68,7 @@ def test_provider_failure_during_repair_leaves_the_term_retryable(tmp_path):
         raise ValueError("provider credentials")
 
     client = FakeClient(fail_on_repair)
-    service = GlossaryNotes(GlossaryNoteAgent(client, config()), store)
+    service = GlossaryNotes(TermNotes.from_config(client, config()), store)
     with pytest.raises(ValueError, match="provider credentials"):
         service.maintain(0, 0, segments)
     assert store.list_artifacts("glossary/notes/") == []
@@ -91,7 +92,7 @@ def test_parallel_workers_publish_on_caller_only_and_resume_prepared(tmp_path, m
         return update(packet["first_evidence"]["ref"])
 
     client = FakeClient(handler)
-    service = GlossaryNotes(GlossaryNoteAgent(client, config()), store)
+    service = GlossaryNotes(TermNotes.from_config(client, config()), store)
     publish = store.upsert_term
 
     def interrupted(term, chapter=None):
@@ -232,8 +233,8 @@ def test_incremental_pipeline_resumes_after_note_failure_and_uses_guidance(tmp_p
 def test_edited_note_wins_while_proposal_is_pending(tmp_path, monkeypatch):
     store, _ = book_store(tmp_path)
     store.upsert_term(GlossaryTerm("May", "梅"))
-    agent = GlossaryNoteAgent(FakeClient(), config())
-    service = GlossaryNotes(agent, store)
+    step = TermNotes.from_config(FakeClient(), config())
+    service = GlossaryNotes(step, store)
     original_publish = service._publish
 
     def edited(key, source, record):
@@ -242,7 +243,7 @@ def test_edited_note_wins_while_proposal_is_pending(tmp_path, monkeypatch):
 
     monkeypatch.setattr(service, "_publish", edited)
     monkeypatch.setattr(
-        agent, "update", lambda *args: NoteResult(lines=["[guidance c0:s0:0-3] draft"])
+        step, "propose", lambda *args: NoteResult(lines=["[guidance c0:s0:0-3] draft"])
     )
     service.maintain(0, 0, [Segment(index=0, source="May", target="梅")])
     assert require_value(store.get_term("May")).note == "editor chose this"

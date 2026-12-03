@@ -14,8 +14,8 @@ import weakref
 from unittest.mock import Mock
 
 import pytest
-from wenyi_core.ingest import pdf_babeldoc
-from wenyi_core.ingest.pdf_babeldoc import read_pdf_babeldoc
+from wenyi_core.formats.ingest import pdf_babeldoc
+from wenyi_core.formats.ingest.pdf_babeldoc import read_pdf_babeldoc
 
 from tests.pdf_fixtures import pdf_bytes
 

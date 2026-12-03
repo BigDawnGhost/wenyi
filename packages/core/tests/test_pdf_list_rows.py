@@ -3,13 +3,13 @@
 import hashlib
 
 import pytest
-from wenyi_core.ingest.models import Document
-from wenyi_core.ingest.pdf_babeldoc import (
+from wenyi_core.formats.ingest.pdf_babeldoc import (
     _chapters_from_paragraphs,
     annotations_from_store,
     rows_from_store,
     translations_from_store,
 )
+from wenyi_core.models import Document
 
 
 def list_paragraph():

@@ -6,9 +6,9 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
-from ...models.document import Chapter
-from ...review.run_store import ReviewRunStore
-from ...review.session import ReviewRoundResult, ReviewSessionState
+from wenyi_core.models import Chapter
+from wenyi_core.review.run_store import ReviewRunStore
+from wenyi_core.review.session import ReviewRoundResult, ReviewSessionState
 
 
 class ReviewTraceStore:

@@ -21,11 +21,11 @@ from pathlib import Path
 from typing import Any, Iterable, Literal
 
 from ..errors import ArtifactCorrupt, SchemaTooNew, WenyiError
+from ..files.io_path import require_sqlite_path
 from ..glossary.store import GlossaryStore, GlossaryTerm
 from ..models.document import Chapter, Document
 from .artifact_keys import validate_artifact_key
 from .chapter_reading import ChapterDigestRow, ChapterNotFound
-from .io_path import require_sqlite_path
 from .locks import (
     ASSEMBLE_LOCK,
     EXPORT_HISTORY_LOCK,

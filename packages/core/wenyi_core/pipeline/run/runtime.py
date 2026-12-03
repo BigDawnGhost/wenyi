@@ -1,7 +1,7 @@
-"""Shared runtime owning Config, LLMClient and every agent for one Orchestrator.
+"""Shared runtime owning Config, LLMClient and every model step for one Orchestrator.
 This is neither a global singleton nor a guarantee of concurrent reuse across books.
 Centralize construction to avoid duplicate clients/accounting or lost language state.
-Restore manifest languages into config and all agents.
+Restore manifest languages into config and all steps.
 Compose one usage coordinator; own event sinks, language restoration and source hashes.
 """
 
@@ -11,28 +11,23 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
 
-from ...agents.analyzer import Analyzer
-from ...agents.annotation_aligner import AnnotationAligner
-from ...agents.glossary_extractor import GlossaryExtractor
-from ...agents.polisher import Polisher
-from ...agents.reviewer import Reviewer
-from ...agents.synopsis import Synopsizer
-from ...agents.title_translator import TitleTranslator
-from ...agents.translator import Translator
-from ...config import Config
-from ...i18n.languages import require_language, validate_run_languages
-from ...llm.base import LLMClient
-from ...llm.factory import build_client
-from ...llm.routing import resolve_routes
-from ...llm.usage import validate_usage
-from ...storage.protocol import Storage
-from ...storage.run_store import source_sha256
-from ...timing import RunTimer
+from wenyi_core import Aligner, Analyst, Polisher, Reviewer, TermExtractor, Translator
+from wenyi_core.config import Config
+from wenyi_core.files.source_hash import source_sha256
+from wenyi_core.i18n.languages import require_language, validate_run_languages
+from wenyi_core.llm.base import LLMClient
+from wenyi_core.llm.factory import build_client
+from wenyi_core.llm.routing import resolve_routes
+from wenyi_core.llm.usage import validate_usage
+from wenyi_core.storage import Storage
+from wenyi_core.timing import RunTimer
+
+from ..customization import BookCustomization
 from .runtime_usage import UsageCoordinator
 
 
 class PipelineRuntime:
-    """Shared pipeline clients, agents, accounting, languages and source identity."""
+    """Shared pipeline clients, model steps, accounting, languages and source identity."""
 
     def __init__(
         self,
@@ -41,15 +36,19 @@ class PipelineRuntime:
         storage: Storage | None = None,
         *,
         allow_glossary_notes: bool = False,
+        customization: BookCustomization | None = None,
     ):
-        """Initialize the shared LLM client, usage checkpoint and pipeline agents."""
+        """Initialize the shared LLM client, usage checkpoint and model steps."""
         self.storage = storage
         self.config = config
+        self.customization = customization or BookCustomization()
+        if customization is not None:
+            customization.apply(config)
         self._allow_glossary_notes = allow_glossary_notes
-        from ...assemble.policy import WRITER_OPERATIONS
-        from ...i18n.policy.registry import validate_implementations
-        from ...i18n.prompts import PROMPT_OPERATIONS
-        from ...llm.operations import OPERATIONS
+        from wenyi_core.formats.assemble.policy import WRITER_OPERATIONS
+        from wenyi_core.i18n.policy.registry import validate_implementations
+        from wenyi_core.i18n.prompts import PROMPT_OPERATIONS
+        from wenyi_core.llm.operations import OPERATIONS
 
         validate_implementations(
             {
@@ -62,14 +61,14 @@ class PipelineRuntime:
         self.client = client or build_client(config)
         self._timer: RunTimer | None = None
         self.usage = UsageCoordinator(self.client)
-        self.analyzer = Analyzer(self.client, config)
-        self.synopsizer = Synopsizer(self.client, config)
-        self.translator = Translator(self.client, config)
-        self.title_translator = TitleTranslator(self.client, config)
-        self.reviewer = Reviewer(self.client, config)
-        self.polisher = Polisher(self.client, config)
-        self.extractor = GlossaryExtractor(self.client, config)
-        self.annotation_aligner = AnnotationAligner(self.client, config)
+        # The same steps an outside workflow would use, sharing one configuration.
+        step = self.customization.step
+        self.analyst: Analyst = step(Analyst).from_config(self.client, config)
+        self.translator: Translator = step(Translator).from_config(self.client, config)
+        self.reviewer: Reviewer = step(Reviewer).from_config(self.client, config)
+        self.polisher: Polisher = step(Polisher).from_config(self.client, config)
+        self.extractor: TermExtractor = step(TermExtractor).from_config(self.client, config)
+        self.aligner: Aligner = step(Aligner).from_config(self.client, config)
 
     def require_glossary_note_access(self) -> None:
         """Check generation permission, independently of consuming saved glossary notes."""
@@ -80,7 +79,7 @@ class PipelineRuntime:
         """Bind injected Web storage or construct CLI file storage at the boundary."""
         if self.storage is not None:
             return self.storage
-        from ...storage.file import FileStorage
+        from wenyi_core.storage.file import FileStorage
 
         return FileStorage(run_dir, create=create)
 
@@ -134,7 +133,7 @@ class PipelineRuntime:
 
     # Language resolution.
     def apply_language(self, lang: str, *, source_identity: str = "") -> None:
-        """Apply detected source language to config and all agents after auto detection."""
+        """Apply detected source language to config and all steps after auto detection."""
         resolved = lang or self.config.source_lang
         source = require_language(resolved)
         target = require_language(self.config.target_lang)
@@ -146,22 +145,18 @@ class PipelineRuntime:
         self.config.source_lang = source
         self.config.target_lang = target
         self.config.freeze_language_policies(source_identity)
-        for ag in (
-            self.analyzer,
-            self.synopsizer,
+        for step in (
+            self.analyst,
             self.translator,
-            self.title_translator,
             self.reviewer,
             self.polisher,
             self.extractor,
-            self.annotation_aligner,
+            self.aligner,
         ):
-            ag.src = source
-            ag.tgt = self.config.target_lang
-            ag.language_policy = self.config.language_policy(ag.policy_phase)
+            step.refresh_languages()
 
     def apply_manifest_languages(self, manifest: dict[str, Any]) -> None:
-        """Restore saved source/target languages and propagate them to all agents."""
+        """Restore saved source/target languages and propagate them to all steps."""
         validate_run_languages(manifest, self.config.source_lang, self.config.target_lang)
         self.apply_language(
             manifest["source_lang"], source_identity=manifest.get("source_sha256", "")

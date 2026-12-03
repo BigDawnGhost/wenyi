@@ -10,14 +10,14 @@ import unittest
 from unittest.mock import patch
 
 import pytest
-from wenyi_core.agents.polisher import Polisher
-from wenyi_core.agents.reviewer import Reviewer, ReviewOutputError
 from wenyi_core.glossary.store import GlossaryStore, GlossaryTerm
 from wenyi_core.llm.providers.fake import FakeClient
 from wenyi_core.llm.retrying import TruncatedResponseError, safe_provider_error
 from wenyi_core.models.document import Segment
 from wenyi_core.pipeline.orchestrator import Orchestrator
 from wenyi_core.review.run_store import ReviewRunStore
+from wenyi_core.steps.agents.polisher import Polisher
+from wenyi_core.steps.agents.reviewer import Reviewer, ReviewOutputError
 
 from tests.pipeline_fixtures import fake_agent_config as _cfg
 
@@ -489,9 +489,7 @@ class TestReviewer(unittest.TestCase):
                         patch.object(
                             GlossaryStore, "terms_in", wraps=GlossaryStore.terms_in
                         ) as matching,
-                        patch.object(
-                            reviewer, "review_result", wraps=reviewer.review_result
-                        ) as reviewing,
+                        patch.object(reviewer, "scan", wraps=reviewer.scan) as reviewing,
                     ):
                         issues = orch._review._chunks.review_chapter(
                             segments,
@@ -547,7 +545,7 @@ class TestPolisher(unittest.TestCase):
                 {"polished": [None, "润色乙", 3]}, ensure_ascii=False
             )
         )
-        with self.assertLogs("wenyi_core.agents.base", level="WARNING") as captured:
+        with self.assertLogs("wenyi_core.steps.agents.base", level="WARNING") as captured:
             out = Polisher(client, _cfg()).polish(["甲", "乙", "丙"])
         self.assertEqual(out, ["甲", "乙", "丙"])
         self.assertTrue(any("invalid item types" in line for line in captured.output))
@@ -570,7 +568,7 @@ class TestPolisher(unittest.TestCase):
     def test_polish_transport_failure_logs_warning(self):
         # The centralized fallback must stay observable (audit A-2).
         client = FakeClient(handler=lambda m, t, j: (_ for _ in ()).throw(RuntimeError("boom")))
-        with self.assertLogs("wenyi_core.agents.base", level="WARNING") as captured:
+        with self.assertLogs("wenyi_core.steps.agents.base", level="WARNING") as captured:
             out = Polisher(client, _cfg()).polish(["甲"])
         self.assertEqual(out, ["甲"])
         self.assertTrue(any("returning fallback" in line for line in captured.output))

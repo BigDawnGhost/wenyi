@@ -286,7 +286,7 @@ def test_required_prescan_failure_prevents_style_and_manifest_commit(tmp_path):
 
 class TestSampleText(unittest.TestCase):
     def _long_doc(self, d):
-        from wenyi_core.ingest.segmenter import load_document
+        from wenyi_core.formats.ingest.segmenter import load_document
 
         txt = os.path.join(d, "long.txt")
         chapters = []
@@ -314,7 +314,7 @@ class TestSampleText(unittest.TestCase):
     def test_sample_text_short_book_dedup(self):
         """Deduplicate all three sampling positions for a one-chapter book."""
         with tempfile.TemporaryDirectory() as d:
-            from wenyi_core.ingest.segmenter import load_document
+            from wenyi_core.formats.ingest.segmenter import load_document
 
             txt = os.path.join(d, "short.txt")
             with open(txt, "w", encoding="utf-8") as f:

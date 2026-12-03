@@ -15,17 +15,17 @@ import os
 from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
 
-from ...agents.prompts import readonly_object_context
-from ...events import ProgressFn
-from ...llm.retrying import is_resumable_provider_interrupt
-from ...markup.contexts import object_contexts_for_segments
-from ...models.glossary import GlossaryTerm
-from ...review.evidence import BookEvidenceIndex
-from ...review.models import ReviewOutcome
-from ...review.run_store import ReviewRunStore
-from ...review.session import ReviewPolicy, content_digest, review_overlay_digest
-from ...storage.protocol import Storage
-from ...storage.run_store import STATUS_DONE
+from wenyi_core import Reviewer
+from wenyi_core.events import ProgressFn
+from wenyi_core.llm.retrying import is_resumable_provider_interrupt
+from wenyi_core.models import GlossaryTerm
+from wenyi_core.models.contexts import object_contexts_for_segments
+from wenyi_core.review import ReviewOutcome
+from wenyi_core.review.evidence import BookEvidenceIndex
+from wenyi_core.review.run_store import ReviewRunStore
+from wenyi_core.review.session import ReviewPolicy, content_digest, review_overlay_digest
+from wenyi_core.storage import STATUS_DONE, Storage
+
 from ..run.language_policies import persist_plan
 from . import review_results
 from .review_checkpoint import ReviewCheckpoint, ReviewInputs
@@ -44,7 +44,7 @@ class ReviewService:
         self._workflow_run_id = workflow_run_id
         self._chunks = ReviewChunkService(runtime.config, runtime.client, runtime.reviewer)
         self._rounds = ReviewRoundService(
-            runtime.config, runtime.client, runtime.analyzer.style_brief, self._chunks
+            runtime.config, runtime.client, runtime.analyst.style_brief, self._chunks
         )
 
     def session_terms(self, store: Storage) -> list[GlossaryTerm]:
@@ -53,8 +53,8 @@ class ReviewService:
 
     def _review_config_snapshot(self) -> dict[str, Any]:
         """Snapshot review configuration for persisted metadata and reuse checks."""
-        from ...llm.operations import configured_operations
-        from ...llm.routing import inference_snapshot
+        from wenyi_core.llm.operations import configured_operations
+        from wenyi_core.llm.routing import inference_snapshot
 
         return {
             "source_lang": self._runtime.config.source_lang,
@@ -157,7 +157,7 @@ class ReviewService:
         config_snapshot = self._review_config_snapshot()
         # Bind the whole run (including round-scoped fixer traces) to effective guidance.
         config_snapshot["guidance"] = {
-            "style": self._runtime.analyzer.style_brief(analysis),
+            "style": self._runtime.analyst.style_brief(analysis),
             "book_synopsis": str(analysis.get("book_synopsis", "") or ""),
             "chapter_digests": {
                 str(chapter.index): str(chapter.meta.get("source_digest", "") or "")
@@ -170,7 +170,7 @@ class ReviewService:
             (chapter.index, prompt)
             for chapter in loaded
             if (
-                prompt := readonly_object_context(
+                prompt := Reviewer.reference_prompt(
                     object_contexts_for_segments(chapter.text_segments, annotation_context_registry)
                 )
             )
@@ -206,7 +206,7 @@ class ReviewService:
             storage=store,
         )
         if debug is not None:
-            from ...llm.usage import validate_usage
+            from wenyi_core.llm.usage import validate_usage
 
             validate_usage(debug.load_usage())
             debug.log_event("review_resumed_from_checkpoint", review_id=debug.review_id)
@@ -256,7 +256,7 @@ class ReviewService:
 
         def save_review_usage() -> dict[str, Any]:
             """Persist this review's usage delta and merge it into cumulative book usage."""
-            from ...llm.usage import empty_usage
+            from wenyi_core.llm.usage import empty_usage
 
             self._runtime.usage.flush(store, scope="review", review=debug)
             return debug.load_usage() or empty_usage()

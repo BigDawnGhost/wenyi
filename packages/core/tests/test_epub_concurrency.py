@@ -13,11 +13,11 @@ from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
-from wenyi_core.assemble import epub_native
-from wenyi_core.assemble.epub_presentation import _rewrite_html_document
-from wenyi_core.assemble.writer import assemble
-from wenyi_core.ingest.epub_reader import read_epub
-from wenyi_core.markup.contracts import ANNOTATION_META_KEY
+from wenyi_core.formats.assemble import epub_native
+from wenyi_core.formats.assemble.epub_presentation import _rewrite_html_document
+from wenyi_core.formats.assemble.writer import assemble
+from wenyi_core.formats.ingest.epub_reader import read_epub
+from wenyi_core.formats.markup.contracts import ANNOTATION_META_KEY
 from wenyi_core.storage.file import FileStorage
 
 
@@ -174,7 +174,7 @@ def test_fused_presentation_is_identical_to_final_writer_rewrite(tmp_path):
 
     plain = render()
     fused = render(target_lang="zh-Hans", horizontal=True)
-    from wenyi_core.assemble.epub_navigation import _is_nav, _rewrite_toc
+    from wenyi_core.formats.assemble.epub_navigation import _is_nav, _rewrite_toc
 
     for href, html in plain.items():
         data = html.encode()

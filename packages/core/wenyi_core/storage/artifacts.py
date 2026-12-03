@@ -12,9 +12,9 @@ from threading import RLock
 from typing import Any
 
 from ..errors import ArtifactCorrupt
+from ..files.atomic_write import write_text_atomic
+from ..files.io_path import to_io_path
 from .artifact_keys import validate_artifact_key
-from .atomic_write import write_text_atomic
-from .io_path import to_io_path
 from .jsonl import append_jsonl_record, iter_jsonl_records
 
 

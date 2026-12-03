@@ -111,7 +111,7 @@ def test_missing_identity_rebuilds_analysis_and_failed_rebuild_is_resumable(
     client = FakeClient(handler=routing_handler)
     resumed = Orchestrator(config, client=client, storage=store)
     monkeypatch.setattr(
-        resumed._runtime.analyzer,
+        resumed._runtime.analyst,
         "analyze",
         lambda sample: (_ for _ in ()).throw(KeyboardInterrupt()),
     )

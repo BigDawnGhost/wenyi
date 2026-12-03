@@ -20,7 +20,7 @@ from wenyi_backend.execution.contracts import ExportRequest
 from wenyi_backend.routers.dependencies import start_job
 from wenyi_backend.workers import tasks
 from wenyi_core.config import Config
-from wenyi_core.ingest.segmenter import load_document
+from wenyi_core.formats.ingest.segmenter import load_document
 from wenyi_core.storage.run_store import ExportSnapshotStore, source_sha256
 
 
@@ -167,7 +167,7 @@ def test_bilingual_epub_export_keeps_untranslated_ruby_once(
         current_context().exports, "publish_export", lambda pid, eid, path: published.append(path)
     )
     if source_changes:
-        from wenyi_core.assemble import writer
+        from wenyi_core.formats.assemble import writer
 
         original_assemble = writer.assemble
 

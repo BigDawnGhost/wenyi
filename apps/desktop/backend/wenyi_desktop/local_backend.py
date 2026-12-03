@@ -24,7 +24,7 @@ from wenyi_backend.context import ExportAdmission
 from wenyi_backend.errors import PROJECT_BUSY, PROJECT_NOT_FOUND, ApiError
 from wenyi_core.config import Config
 from wenyi_core.errors import SchemaTooNew
-from wenyi_core.storage.io_path import plain_path, to_io_path
+from wenyi_core.files.io_path import plain_path, to_io_path
 
 from . import catalog, library_location, paths
 

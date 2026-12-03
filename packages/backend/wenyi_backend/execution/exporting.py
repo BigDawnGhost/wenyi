@@ -49,8 +49,8 @@ def render_export(
     preserve_source_style: bool = False,
 ) -> str:
     """Return a complete private output; only the coordinator may publish it."""
-    from wenyi_core.assemble.policy import export_plan
-    from wenyi_core.assemble.writer import assemble
+    from wenyi_core.formats.assemble.policy import export_plan
+    from wenyi_core.formats.assemble.writer import assemble
     from wenyi_core.pipeline.prepare.input_preparation import load_parsed_document
     from wenyi_core.storage.language_policies import persist_plan
     from wenyi_core.storage.run_store import ExportSnapshotStore, source_sha256

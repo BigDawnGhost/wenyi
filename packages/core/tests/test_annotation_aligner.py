@@ -9,15 +9,19 @@ from dataclasses import replace
 import pytest
 from bs4 import BeautifulSoup
 from bs4.element import Tag
-from wenyi_core.agents.annotation_aligner import AnnotationAligner, AnnotationUnit, target_digest
-from wenyi_core.assemble.html_renderer import _render_segments_html
 from wenyi_core.config import Config
+from wenyi_core.formats.assemble.html_renderer import _render_segments_html
+from wenyi_core.formats.markup.segments import annotate_epub_resource
 from wenyi_core.llm.providers.fake import FakeClient
-from wenyi_core.markup.segments import annotate_epub_resource
 from wenyi_core.models.document import Chapter, Segment
 from wenyi_core.pipeline.annotate.annotations import AnnotationService
 from wenyi_core.pipeline.annotate.docx_styles import DocxStyleService
 from wenyi_core.pipeline.run.runtime import PipelineRuntime
+from wenyi_core.steps.agents.annotation_aligner import (
+    AnnotationAligner,
+    AnnotationUnit,
+    target_digest,
+)
 from wenyi_core.storage.file import FileStorage
 
 

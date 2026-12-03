@@ -6,16 +6,17 @@ import json
 from collections.abc import Callable
 from typing import Any
 
-from ...agents.prompts import readonly_object_context
-from ...agents.review_fixer import ProvisionalPatch, ReviewFixer
-from ...agents.review_loop import ReviewAgentLoop
-from ...config import Config
-from ...glossary.store import GlossaryStore, GlossaryTerm
-from ...llm.base import LLMClient
-from ...llm.retrying import is_resumable_provider_interrupt
-from ...review.evidence import BookEvidenceIndex
-from ...review.models import ReviewOutcome, review_candidate_id, text_hash
-from ...review.run_store import ReviewRunStore
+from wenyi_core import EvidenceReviewer, ProvisionalPatch, Reviewer, Reviser
+from wenyi_core.config import Config
+from wenyi_core.glossary import GlossaryStore
+from wenyi_core.llm.base import LLMClient
+from wenyi_core.llm.retrying import is_resumable_provider_interrupt
+from wenyi_core.models import GlossaryTerm
+from wenyi_core.review import ReviewOutcome, review_candidate_id
+from wenyi_core.review.evidence import BookEvidenceIndex
+from wenyi_core.review.models import text_hash
+from wenyi_core.review.run_store import ReviewRunStore
+
 from ..review.review_checkpoint import ReviewTraceStore
 
 
@@ -34,14 +35,8 @@ class AutofixVerification:
         self.evidence = evidence
         self.debug = debug
         self.all_terms = all_terms
-        self.review_agent = ReviewAgentLoop(
-            client,
-            config,
-            evidence,
-            ReviewTraceStore(debug),
-            operation="autofix.verify",
-        )
-        self.fixer = ReviewFixer(client, config, operation="autofix.fix")
+        self.reviewer = EvidenceReviewer.from_config(client, config, operation="autofix.verify")
+        self.fixer = Reviser.from_config(client, config, operation="autofix.fix")
         # The opt-in note channel replaces legacy global character guidance only when enabled.
         self.style = style_brief(analysis)
         self.book_synopsis = str(analysis.get("book_synopsis", "") or "")
@@ -72,7 +67,9 @@ class AutofixVerification:
             review_candidate_id(location[0], location[1], ordinal, self.fixer_round): issue
             for ordinal, issue in enumerate(location_issues)
         }
-        loop_outcome = self.review_agent.review_chunk(
+        loop_outcome = self.reviewer.review_chunk(
+            self.evidence,
+            ReviewTraceStore(self.debug),
             chapter=location[0],
             chunk_base=location[1],
             sources=[segment.source],
@@ -176,7 +173,7 @@ class AutofixVerification:
             context_source or segment.source,
         )
         object_contexts = self.evidence.object_contexts(*location)
-        reference_prompt = readonly_object_context(object_contexts)
+        reference_prompt = Reviewer.reference_prompt(object_contexts)
         reference_digest = text_hash(reference_prompt) if reference_prompt else None
         trace_path = f"autofix/fixers/ch{location[0]}-text{location[1]}.json"
         existing_trace = self.debug.load_json(trace_path)

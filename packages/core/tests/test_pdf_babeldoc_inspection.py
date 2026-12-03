@@ -15,9 +15,9 @@ from pypdf.generic import (
     RectangleObject,
     TextStringObject,
 )
-from wenyi_core.ingest import pdf_babeldoc as ingest
-from wenyi_core.markup import _epub_native
-from wenyi_core.pdf_bridge import BabeldocBridgeError
+from wenyi_core.formats.ingest import pdf_babeldoc as ingest
+from wenyi_core.formats.markup import _epub_native
+from wenyi_core.formats.pdf_bridge import BabeldocBridgeError
 
 from tests.pdf_fixtures import pdf_dictionary
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from functools import wraps
 
-from wenyi_core.pdf_bridge.connection import use_bridge_connection
+from wenyi_core.formats.pdf_bridge.connection import use_bridge_connection
 
 from ..context import current_context, use_context
 from ..execution import exporting, runner

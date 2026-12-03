@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from ...config import Config
-from ...storage.language_policies import persist_plan, verify_plan_artifact
-from ...storage.protocol import Storage
+from wenyi_core.config import Config
+from wenyi_core.storage import Storage
+from wenyi_core.storage.language_policies import persist_plan, verify_plan_artifact
 
 CHECKPOINT = "language-policies/checkpoint.json"
 

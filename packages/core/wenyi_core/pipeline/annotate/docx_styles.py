@@ -4,14 +4,15 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from ...alignment import AlignmentUnit, target_digest
-from ...document_styles.docx import (
+from wenyi_core.formats.markup.docx_styles import (
     merge_align_results,
     needs_alignment,
     proportional_range_placements,
 )
-from ...models.document import Chapter, Segment
-from ...storage.protocol import Storage
+from wenyi_core.models import Chapter, Segment
+from wenyi_core.storage import Storage
+from wenyi_core.text.alignment import AlignmentUnit, target_digest
+
 from .annotations import AnnotationService
 
 if TYPE_CHECKING:
@@ -81,7 +82,7 @@ class DocxStyleService:
         ):
             return
 
-        # The model locates positions only; AnnotationAligner splits multiple spans into individual requests.
+        # The model locates positions only; the Aligner splits multiple spans into individual requests.
         align_items = []
         for item in items:
             item_id = item.get("id")
@@ -110,7 +111,7 @@ class DocxStyleService:
         )
 
         try:
-            result = self._runtime.annotation_aligner.align_unit(unit)
+            result = self._runtime.aligner.align_unit(unit)
             raw_placements = [dict(row) for row in result.placements]
             # Keep successful model positions with source styles and proportionally map only failed spans.
             merged, any_fallback = merge_align_results(source, target, items, raw_placements)

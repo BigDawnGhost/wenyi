@@ -1,1 +1,166 @@
-"""Wenyi: multilingual long-form fiction translation with cooperating agents."""
+"""Wenyi's translation engine: building blocks for your own translation workflow.
+
+An Engine knows the models and the languages, a project file remembers finished work, and
+everything in between is ordinary Python::
+
+    import wenyi_core as wy
+
+    engine = wy.Engine("deepseek", "en", "zh")
+    project = engine.open("book.wenyi", "book.epub")
+    for batch in project.pending("translate"):
+        batch.save(engine.translate(batch))
+    project.write("book.zh.epub")
+
+The engine only sees units of text. ``read`` and ``write`` cover the formats Wenyi knows; units
+of your own work the same way for any other.
+
+The names exported here are experimental and may still change.
+"""
+
+from __future__ import annotations
+
+from importlib import import_module
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from .concurrency import parallel
+    from .engine import Engine
+    from .formats.documents import read, write
+    from .llm.connection import Model, Reply
+    from .pipeline.workflow import BookResult, BookWorkflow
+    from .project import Batch, Project
+    from .steps.aligner import Aligner
+    from .steps.analyst import Analyst, detect_language
+    from .steps.base import ModelStep
+    from .steps.customization import Prompt, Readings
+    from .steps.polisher import Polisher
+    from .steps.precision import PrecisionError, PrecisionInputs, PrecisionTranslator
+    from .steps.reviewer import (
+        EvidenceReviewer,
+        Issue,
+        ProvisionalPatch,
+        Reviewer,
+        ReviewFixerProtocolError,
+        ReviewOutputError,
+        Reviser,
+    )
+    from .steps.terms import (
+        Glossary,
+        NoteWindow,
+        Term,
+        TermExtractor,
+        TermNotes,
+        TranslatedSegmentEvidence,
+    )
+    from .steps.translator import Draft, TitleOutputError, TranslationError, Translator
+    from .text.richtext import OBJECT_CHAR, Placeholder, RichText, RichTextBuilder, Span, protect
+    from .text.units import Unit
+
+__all__ = [
+    "Aligner",
+    "Analyst",
+    "Batch",
+    "BookResult",
+    "BookWorkflow",
+    "Draft",
+    "Engine",
+    "EvidenceReviewer",
+    "Glossary",
+    "Issue",
+    "Model",
+    "ModelStep",
+    "NoteWindow",
+    "OBJECT_CHAR",
+    "Placeholder",
+    "Polisher",
+    "PrecisionError",
+    "PrecisionInputs",
+    "PrecisionTranslator",
+    "Project",
+    "Prompt",
+    "ProvisionalPatch",
+    "Readings",
+    "Reply",
+    "ReviewFixerProtocolError",
+    "ReviewOutputError",
+    "Reviewer",
+    "Reviser",
+    "RichText",
+    "RichTextBuilder",
+    "Span",
+    "Term",
+    "TermExtractor",
+    "TermNotes",
+    "TitleOutputError",
+    "TranslatedSegmentEvidence",
+    "TranslationError",
+    "Translator",
+    "Unit",
+    "detect_language",
+    "parallel",
+    "protect",
+    "read",
+    "write",
+]
+
+# Importing any submodule runs this file first. Resolving names on demand keeps commands
+# that use only a few of them from loading model clients at startup.
+_EXPORTS = {
+    "Aligner": "steps.aligner",
+    "Analyst": "steps.analyst",
+    "Batch": "project",
+    "BookResult": "pipeline.workflow",
+    "BookWorkflow": "pipeline.workflow",
+    "Draft": "steps.translator",
+    "Engine": "engine",
+    "EvidenceReviewer": "steps.reviewer",
+    "Glossary": "steps.terms",
+    "Issue": "steps.reviewer",
+    "Model": "llm.connection",
+    "ModelStep": "steps.base",
+    "NoteWindow": "steps.terms",
+    "OBJECT_CHAR": "text.richtext",
+    "Placeholder": "text.richtext",
+    "Polisher": "steps.polisher",
+    "PrecisionError": "steps.precision",
+    "PrecisionInputs": "steps.precision",
+    "PrecisionTranslator": "steps.precision",
+    "Project": "project",
+    "Prompt": "steps.customization",
+    "ProvisionalPatch": "steps.reviewer",
+    "Readings": "steps.customization",
+    "Reply": "llm.connection",
+    "ReviewFixerProtocolError": "steps.reviewer",
+    "ReviewOutputError": "steps.reviewer",
+    "Reviewer": "steps.reviewer",
+    "Reviser": "steps.reviewer",
+    "RichText": "text.richtext",
+    "RichTextBuilder": "text.richtext",
+    "Span": "text.richtext",
+    "Term": "steps.terms",
+    "TermExtractor": "steps.terms",
+    "TermNotes": "steps.terms",
+    "TitleOutputError": "steps.translator",
+    "TranslatedSegmentEvidence": "steps.terms",
+    "TranslationError": "steps.translator",
+    "Translator": "steps.translator",
+    "Unit": "text.units",
+    "detect_language": "steps.analyst",
+    "parallel": "concurrency",
+    "protect": "text.richtext",
+    "read": "formats.documents",
+    "write": "formats.documents",
+}
+
+
+def __getattr__(name: str) -> Any:
+    module = _EXPORTS.get(name)
+    if module is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    value = getattr(import_module(f"{__name__}.{module}"), name)
+    globals()[name] = value
+    return value
+
+
+def __dir__() -> list[str]:
+    return sorted({*globals(), *__all__})

@@ -7,15 +7,15 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from threading import Lock
 from typing import Any
 
-from ...agents.review_loop import ReviewAgentLoop
-from ...agents.reviewer import Reviewer, ReviewOutputError
-from ...config import Config
-from ...ingest.tokens import count_tokens
-from ...llm.base import LLMClient
-from ...models.glossary import GlossaryTerm
-from ...review.evidence import BookEvidenceIndex
-from ...review.models import integer_index
-from ...review.run_store import ReviewRunStore
+from wenyi_core import EvidenceReviewer, Reviewer, ReviewOutputError
+from wenyi_core.config import Config
+from wenyi_core.llm.base import LLMClient
+from wenyi_core.models import GlossaryTerm
+from wenyi_core.review.evidence import BookEvidenceIndex
+from wenyi_core.review.models import integer_index
+from wenyi_core.review.run_store import ReviewRunStore
+from wenyi_core.text.tokens import count_tokens
+
 from .review_checkpoint import ReviewTraceStore
 
 # Events a chunk emits while producing its result, ordered relative to each other.
@@ -241,7 +241,7 @@ class ReviewChunkService:
                         if evidence is not None and chapter_index is not None
                         else []
                     )
-                    review_result = self._reviewer.review_result(
+                    review_result = self._reviewer.scan(
                         srcs,
                         tgts,
                         terms,
@@ -300,12 +300,9 @@ class ReviewChunkService:
                 and self._config.pipeline.review_agent_loop
                 and chapter_index is not None
             ):
-                outcome = ReviewAgentLoop(
-                    self._client,
-                    self._config,
+                outcome = EvidenceReviewer.from_config(self._client, self._config).review_chunk(
                     evidence,
                     ReviewTraceStore(debug),
-                ).review_chunk(
                     chapter=chapter_index,
                     chunk_base=chunk_base,
                     sources=srcs,

@@ -13,7 +13,7 @@ from threading import Event, Thread
 from types import SimpleNamespace
 
 import pytest
-from wenyi_core.atomicio import publish_target
+from wenyi_core.files.publish import publish_target
 from wenyi_core.glossary.store import GlossaryStore, GlossaryTerm
 from wenyi_core.llm.usage import UsageSample, UsageTracker
 from wenyi_core.models.document import Chapter, Segment
@@ -123,8 +123,8 @@ def test_initialization_marker_without_manifest_survives_for_recovery(tmp_path):
     ],
 )
 def test_windows_runstore_json_uses_valid_io_paths(monkeypatch, directory, io_directory):
-    import wenyi_core.storage.atomic_write as atomic_write
-    import wenyi_core.storage.io_path as io_path_module
+    import wenyi_core.files.atomic_write as atomic_write
+    import wenyi_core.files.io_path as io_path_module
     import wenyi_core.storage.run_store as run_store
 
     calls = []
@@ -463,7 +463,7 @@ def test_replacement_retries_while_another_process_holds_the_target(tmp_path):
 )
 def test_replacement_reports_a_target_that_stays_locked(tmp_path, monkeypatch):
     """The retry is bounded: a permanent holder is reported instead of hung on."""
-    import wenyi_core.storage.atomic_write as atomic_write
+    import wenyi_core.files.atomic_write as atomic_write
 
     monkeypatch.setattr(atomic_write, "REPLACE_DELAY", 0.01)
     target = tmp_path / "manifest.json"
@@ -876,7 +876,7 @@ def test_runstore_reaches_the_filesystem_only_through_the_extended_length_form()
 
 def test_atomic_write_reaches_the_filesystem_through_the_extended_length_form():
     """The writer every run file shares must not open a bare path."""
-    module = Path(__file__).resolve().parents[1] / "wenyi_core" / "storage" / "atomic_write.py"
+    module = Path(__file__).resolve().parents[1] / "wenyi_core" / "files" / "atomic_write.py"
     assert _naked_calls(module, _FILESYSTEM_CALLS) == []
 
 

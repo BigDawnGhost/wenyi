@@ -6,17 +6,17 @@ import json
 from dataclasses import replace
 
 import pytest
-from wenyi_core.agents.annotation_aligner import AnnotationAligner
-from wenyi_core.alignment import AlignmentUnit, coincident_point_order, unresolved_alignment
-from wenyi_core.alignment.objects import (
+from wenyi_core.config import Config
+from wenyi_core.llm.providers.fake import FakeClient
+from wenyi_core.steps.agents.annotation_aligner import AnnotationAligner
+from wenyi_core.text.alignment import AlignmentUnit, coincident_point_order, unresolved_alignment
+from wenyi_core.text.alignment.objects import (
     ObjectAnchor,
     clean_object_markers,
     marked_sources,
     object_marker,
     resolve_objects,
 )
-from wenyi_core.config import Config
-from wenyi_core.llm.providers.fake import FakeClient
 
 
 def anchors():

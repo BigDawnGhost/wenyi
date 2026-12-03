@@ -10,18 +10,19 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING
 
-from ...alignment import AlignmentUnit, TextAligner, target_digest, unresolved_alignment
-from ...alignment.object_repair import repair_object_markers
-from ...alignment.objects import clean_object_markers, resolve_objects
-from ...events import ProgressFn, emit_progress
-from ...markup.contexts import annotation_metadata, reference_source
-from ...markup.objects import (
-    OBJECT_RELATION,
-    annotation_placements,
-    object_anchors,
+from wenyi_core.events import ProgressFn, emit_progress
+from wenyi_core.formats.markup.objects import annotation_placements, object_anchors
+from wenyi_core.models import Chapter, Segment
+from wenyi_core.models.contexts import OBJECT_RELATION, annotation_metadata, reference_source
+from wenyi_core.storage import Storage
+from wenyi_core.text.alignment import (
+    AlignmentUnit,
+    TextAligner,
+    target_digest,
+    unresolved_alignment,
 )
-from ...models.document import Chapter, Segment
-from ...storage.protocol import Storage
+from wenyi_core.text.alignment.object_repair import repair_object_markers
+from wenyi_core.text.alignment.objects import clean_object_markers, resolve_objects
 
 if TYPE_CHECKING:
     from ..run.runtime import PipelineRuntime
@@ -229,7 +230,7 @@ class AnnotationService:
             result = unresolved_alignment(unit)
         else:
             try:
-                aligner = self._aligner or self._runtime.annotation_aligner
+                aligner = self._aligner or self._runtime.aligner
                 result = (
                     repair_object_markers(unit, aligner) if objects else aligner.align_unit(unit)
                 )

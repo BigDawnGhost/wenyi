@@ -15,12 +15,12 @@ from pathlib import Path
 
 import pytest
 from bs4 import BeautifulSoup, Tag
-from wenyi_core.assemble.epub_navigation import _rewrite_opf_metadata, _rewrite_toc
-from wenyi_core.assemble.html_resources import _load_html_resource
-from wenyi_core.assemble.writer import assemble
 from wenyi_core.config import Config
-from wenyi_core.ingest.models import KIND_TEXT  # noqa: F401 - documents segment kinds used below
+from wenyi_core.formats.assemble.epub_navigation import _rewrite_opf_metadata, _rewrite_toc
+from wenyi_core.formats.assemble.html_resources import _load_html_resource
+from wenyi_core.formats.assemble.writer import assemble
 from wenyi_core.llm.providers.fake import FakeClient
+from wenyi_core.models import KIND_TEXT  # noqa: F401 - documents segment kinds used below
 from wenyi_core.pipeline.orchestrator import Orchestrator
 
 from tests.fake_llm import routing_handler

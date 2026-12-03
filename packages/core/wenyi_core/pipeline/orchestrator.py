@@ -15,12 +15,14 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from ..config import Config
-from ..events import ProgressFn
-from ..export_paths import NumberedOutput
-from ..storage.protocol import Storage
+from wenyi_core.config import Config
+from wenyi_core.events import ProgressFn
+from wenyi_core.files.export_paths import NumberedOutput
+from wenyi_core.storage import Storage
+
 from .annotate.annotations import AnnotationService
 from .autofix.review_autofix import ReviewAutofixService
+from .customization import BookCustomization
 from .finalize.finalization import AssemblyService
 from .prepare.preparation import PreparationService
 from .review.review_workflow import ReviewService
@@ -43,6 +45,7 @@ class Orchestrator:
         allow_glossary_notes: bool = False,
         mineru_token_resolver: Callable[[], str | None] | None = None,
         workflow_run_id: str | None = None,
+        customization: BookCustomization | None = None,
     ):
         """Assemble shared runtime and domain services without domain I/O."""
         self.config = config
@@ -51,6 +54,7 @@ class Orchestrator:
             client=client,
             storage=storage,
             allow_glossary_notes=allow_glossary_notes,
+            customization=customization,
         )
         self.client = self._runtime.client
         self._preparation = PreparationService(

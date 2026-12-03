@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from ...events import ProgressFn
-from ...review.models import ReviewOutcome, integer_index, text_hash
-from ...review.run_store import ReviewRunStore
-from ...storage.protocol import Storage
+from wenyi_core.events import ProgressFn
+from wenyi_core.review import ReviewOutcome
+from wenyi_core.review.models import integer_index, text_hash
+from wenyi_core.review.run_store import ReviewRunStore
+from wenyi_core.storage import Storage
 
 if TYPE_CHECKING:
     from ..annotate.annotations import AnnotationService

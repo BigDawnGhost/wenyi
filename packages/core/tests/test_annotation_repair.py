@@ -5,15 +5,15 @@ from __future__ import annotations
 import json
 
 import pytest
-from wenyi_core.alignment import AlignmentUnit, unresolved_alignment
 from wenyi_core.config import Config
+from wenyi_core.formats.markup.objects import annotation_placements
 from wenyi_core.llm.providers.fake import FakeClient
 from wenyi_core.llm.retrying import ProviderRequestError
-from wenyi_core.markup.objects import annotation_placements
 from wenyi_core.models.document import Chapter, Segment
 from wenyi_core.pipeline.orchestrator import Orchestrator
 from wenyi_core.storage.file import FileStorage
 from wenyi_core.storage.sqlite import SqliteStorage
+from wenyi_core.text.alignment import AlignmentUnit, unresolved_alignment
 
 from tests.fake_llm import MeteredFakeClient
 

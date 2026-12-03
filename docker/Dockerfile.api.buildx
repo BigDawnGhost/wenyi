@@ -47,7 +47,7 @@ RUN --mount=type=cache,id=wenyi-uv-cache,target=/root/.cache/uv,sharing=locked \
       --reinstall-package wenyi-core --reinstall-package wenyi-backend --reinstall-package wenyi-api \
     && uvicorn --version \
     && arq --version \
-    && python -c "import tiktoken; from wenyi_core.ingest.tokens import ENCODING_NAME; tiktoken.get_encoding(ENCODING_NAME)" \
+    && python -c "import tiktoken; from wenyi_core.text.tokens import ENCODING_NAME; tiktoken.get_encoding(ENCODING_NAME)" \
     && python -c "import wenyi_api, wenyi_backend, wenyi_core; from importlib.util import find_spec; assert all(find_spec(name) is None for name in ('wenyi_desktop', 'wenyi_cli', 'keyring', 'PyInstaller'))"
 
 FROM python:3.12-slim AS base

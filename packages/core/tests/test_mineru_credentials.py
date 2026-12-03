@@ -4,9 +4,9 @@ import os
 import traceback
 
 import pytest
-from wenyi_core.assemble.epub_package import EpubChapter, EpubTocEntry, write_epub
 from wenyi_core.config import Config
-from wenyi_core.ingest.segmenter import load_document
+from wenyi_core.formats.assemble.epub_package import EpubChapter, EpubTocEntry, write_epub
+from wenyi_core.formats.ingest.segmenter import load_document
 from wenyi_core.llm.providers.fake import FakeClient
 from wenyi_core.models.errors import MinerUError
 from wenyi_core.pipeline.orchestrator import Orchestrator
@@ -32,7 +32,7 @@ def _conversion(monkeypatch, seen):
             resources=[],
         )
 
-    monkeypatch.setattr("wenyi_core.ingest.pdf_reader.convert_pdf_to_epub", convert)
+    monkeypatch.setattr("wenyi_core.formats.ingest.pdf_reader.convert_pdf_to_epub", convert)
 
 
 def test_load_document_resolves_only_uncached_pdf(monkeypatch, tmp_path):
@@ -109,7 +109,7 @@ def test_non_pdf_does_not_resolve_mineru(tmp_path):
 
 @pytest.mark.parametrize("explicit_token", [None, ""])
 def test_missing_token_fails_safely_before_conversion(monkeypatch, tmp_path, explicit_token):
-    from wenyi_core.ingest.pdf_reader import read_pdf
+    from wenyi_core.formats.ingest.pdf_reader import read_pdf
 
     if explicit_token is None:
         monkeypatch.delenv("MINERU_API_KEY", raising=False)
@@ -119,7 +119,7 @@ def test_missing_token_fails_safely_before_conversion(monkeypatch, tmp_path, exp
     def convert(*args, **kwargs):
         pytest.fail("Missing credentials must not invoke conversion")
 
-    monkeypatch.setattr("wenyi_core.ingest.pdf_reader.convert_pdf_to_epub", convert)
+    monkeypatch.setattr("wenyi_core.formats.ingest.pdf_reader.convert_pdf_to_epub", convert)
     source = tmp_path / "book.pdf"
     source.write_bytes(b"fake pdf")
     with pytest.raises(MinerUError, match="API token not provided and MINERU_API_KEY not set"):
@@ -151,8 +151,8 @@ def test_conversion_errors_never_expose_credentials(
             raise error_type("Extraction failed for book.pdf: server refused the task")
         raise error_type(f"Illegal header value: {reflected}")
 
-    monkeypatch.setattr("wenyi_core.ingest.pdf_reader.convert_pdf_to_epub", convert)
-    from wenyi_core.ingest.pdf_reader import read_pdf
+    monkeypatch.setattr("wenyi_core.formats.ingest.pdf_reader.convert_pdf_to_epub", convert)
+    from wenyi_core.formats.ingest.pdf_reader import read_pdf
 
     kwargs = {}
     if credential_source == "resolver":

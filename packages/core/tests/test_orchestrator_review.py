@@ -10,11 +10,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-from wenyi_core.agents.reviewer import ReviewOutputError
 from wenyi_core.glossary.store import GlossaryStore
 from wenyi_core.llm.providers.fake import FakeClient
 from wenyi_core.llm.usage import UsageSample
 from wenyi_core.pipeline.orchestrator import Orchestrator
+from wenyi_core.steps.agents.reviewer import ReviewOutputError
 
 from tests.fake_llm import MeteredFakeClient, routing_handler
 from tests.pipeline_fixtures import fake_pipeline_config as _config
@@ -855,7 +855,7 @@ class TestReviewReporting(unittest.TestCase):
                     }
                 ]
 
-            def fake_arbitrate(arbiter, conflict):
+            def fake_arbitrate(reviewer, evidence, trace, conflict):
                 issue_ids = [issue["issue_id"] for issue in conflict["issues"]]
                 return {
                     "conflict_id": conflict["conflict_id"],
@@ -872,7 +872,7 @@ class TestReviewReporting(unittest.TestCase):
             with (
                 patch.object(orch._review._chunks, "review_chapter", side_effect=fake_review),
                 patch(
-                    "wenyi_core.pipeline.review.review_rounds.ReviewConflictArbiter.arbitrate",
+                    "wenyi_core.pipeline.review.review_rounds.EvidenceReviewer.arbitrate",
                     new=fake_arbitrate,
                 ),
             ):

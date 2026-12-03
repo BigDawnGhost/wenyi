@@ -6,21 +6,22 @@ from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 
-from ...agents.review_arbiter import ReviewConflictArbiter
-from ...agents.review_fixer import ProvisionalPatch, ReviewFixer, ReviewFixerProtocolError
-from ...config import Config
-from ...events import ProgressFn
-from ...glossary.store import GlossaryStore, GlossaryTerm
-from ...llm.base import LLMClient
-from ...llm.retrying import is_resumable_provider_interrupt
-from ...review.conflicts import (
+from wenyi_core import EvidenceReviewer, ProvisionalPatch, ReviewFixerProtocolError, Reviser
+from wenyi_core.config import Config
+from wenyi_core.events import ProgressFn
+from wenyi_core.glossary import GlossaryStore
+from wenyi_core.llm.base import LLMClient
+from wenyi_core.llm.retrying import is_resumable_provider_interrupt
+from wenyi_core.models import GlossaryTerm
+from wenyi_core.review.conflicts import (
     apply_review_arbitrations,
     build_conflict_groups,
     normalize_review_issues,
 )
-from ...review.evidence import BookEvidenceIndex
-from ...review.run_store import ReviewRunStore
-from ...review.session import ReviewRoundResult
+from wenyi_core.review.evidence import BookEvidenceIndex
+from wenyi_core.review.run_store import ReviewRunStore
+from wenyi_core.review.session import ReviewRoundResult
+
 from . import review_results
 from .review_checkpoint import ReviewTraceStore
 from .review_chunks import ReviewChunkService
@@ -113,12 +114,9 @@ class ReviewRoundService:
             )
 
             def arbitrate(group: dict[str, Any]) -> dict[str, Any]:
-                return ReviewConflictArbiter(
-                    self._client,
-                    self._config,
-                    evidence,
-                    ReviewTraceStore(debug),
-                ).arbitrate(group)
+                return EvidenceReviewer.from_config(self._client, self._config).arbitrate(
+                    evidence, ReviewTraceStore(debug), group
+                )
 
             if workers == 1:
                 for done_count, group in enumerate(conflict_groups, start=1):
@@ -274,7 +272,7 @@ class ReviewRoundService:
             progress(0, fix_total, fix_label)
         style = self._style_brief(analysis)
         book_synopsis = str(analysis.get("book_synopsis", "") or "")
-        fixer = ReviewFixer(self._client, self._config)
+        fixer = Reviser.from_config(self._client, self._config)
 
         def propose(
             job: tuple[tuple[int, int], list[dict[str, Any]]],
@@ -327,7 +325,7 @@ class ReviewRoundService:
                         and saved_patch.segment_ref == segment.ref
                         and (saved_patch.chapter, saved_patch.index) == (chapter, index)
                         and saved_patch.before == segment.target
-                        and saved_patch.before_hash == ReviewFixer.target_hash(segment.target)
+                        and saved_patch.before_hash == Reviser.target_hash(segment.target)
                         and all(isinstance(issue_id, str) for issue_id in saved_patch.issue_ids)
                         and set(saved_patch.issue_ids) == {issue["issue_id"] for issue in issues}
                         and isinstance(saved_patch.after, str)
