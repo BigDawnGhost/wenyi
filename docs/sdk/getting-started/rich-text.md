@@ -1,10 +1,9 @@
 # Variables and italics
 
-Text often contains things that are not words. In the game line
-`The ferry costs {price} coins.` the model must move `{price}` but never translate it. In
-`Did you read <i>The Lighthouse</i>?` the tag belongs to certain words, and after translation
-those words may be somewhere else. Until now, the model has seen such tags as ordinary text
-and could change or drop them.
+Text often contains things that are not words. In the game line `The ferry costs {price} coins.` the
+model may move `{price}` but must never translate it. In `Did you read <i>The Lighthouse</i>?` the
+tag belongs to certain words, and after translation those words may be somewhere else. Until now, the
+model has seen both as ordinary text and could change or drop them.
 
 The engine has one idea for each:
 
@@ -62,14 +61,13 @@ text = json.dumps(scenes, ensure_ascii=False, indent=2)
 Path("game.zh.json").write_text(text + "\n", encoding="utf-8")
 ```
 
-- `wy.protect(line, r"\{\w+\}")` turns everything that looks like `{name}` into a placeholder.
-  The second argument is a [regular expression](https://docs.python.org/3/howto/regex.html).
-- `group=scene` keeps scenes apart. A batch never contains two of them, and one scene does
-  not become the context of another.
-- `engine.translate` puts back a variable that the model has dropped, with one more small request.
-  If nothing was dropped, it costs nothing.
-- `with_fallback()` is the last resort: a variable that still has no place goes to the end of
-  the line, because a missing `{price}` breaks the game. `render()` returns ordinary text.
+- `wy.protect` turns everything that looks like `{name}` into a placeholder. The second argument is a
+  [regular expression](https://docs.python.org/3/howto/regex.html).
+- `group=scene` keeps scenes apart. A batch never contains two of them, and one scene does not become
+  the context of another.
+- If the model drops a variable, `engine.translate` puts it back with one more small request.
+- `with_fallback()` is the last resort: a variable that still has no place goes to the end of the
+  line, because a missing `{price}` breaks the game. `render()` returns ordinary text.
 
 ## Italics
 
@@ -118,19 +116,16 @@ for unit in project.units():
 Path("italics.srt").write_text("\n\n".join(blocks), encoding="utf-8")
 ```
 
-`wy.RichTextBuilder` assembles the text in reading order. `open` starts a span and `close` ends
-it. What you give to `open` is yours; here it is the name of the tag.
+- `wy.RichTextBuilder` assembles the text in reading order. `open` starts a span and `close` ends it.
+  What you give to `open` is yours; here it is the name of the tag.
+- After the translation, the engine looks for the same words. This costs one small request for each
+  span, unless it covers the whole line.
+- The engine does not guess. A span without a reliable place is left out by `with_fallback()`. A
+  missing italic does no harm.
+- `render` calls `add_tag` for each span, with the words inside and the name of the tag.
 
-After the translation, the engine looks for the same words. This costs one small request
-for each span, unless it covers the whole line. It does not guess: a span without a reliable
-place is left out by `with_fallback()`. A missing italic does no harm.
-
-`render` calls `add_tag` for each span, with the words inside and the name of the tag.
-
-## One loop for every format
-
-Compare the two programs. They read and write very different files, but the loop in the
-middle is the same, letter for letter. That is true for every format you will ever write.
-The manual has a [checklist](../manual/formats.md) for your own.
+The two programs read and write very different files, but the loop in the middle is the same, letter
+for letter. That is true for every format you will ever write. The manual has a
+[checklist](../manual/formats.md) for your own.
 
 Next: [translate a whole book](first-book.md).

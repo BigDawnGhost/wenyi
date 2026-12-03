@@ -107,14 +107,16 @@ engine.revise(
 ## 理解
 
 ```python
-engine.extract_terms(units, known=None, history=())  # -> list[Term]
+engine.extract_terms(
+    units, targets=None, known=None, history=()
+)  # -> list[Term]
 engine.summarize(units)  # -> str
 engine.describe_style(units)  # -> str
 ```
 
 | 方法 | 结果 |
 |---|---|
-| `extract_terms` | 人名和固定说法，以及这些单元实际使用的译法。批次要先保存。它不存储任何内容：接受哪些，由你加进术语表。`known` 是给模型看的已有术语，对批次来说就是项目的术语。用 `history` 传入前面的单元时，新术语以首次出现处的译法为准。 |
+| `extract_terms` | 人名和固定说法，以及这些单元实际使用的译法。`targets` 是 `translate` 返回的译文，先提取、再保存，中断后就不会漏掉这一批的术语；不传时使用已保存的译文。它不存储任何内容：接受哪些，由你加进术语表。`known` 是给模型看的已有术语，对批次来说就是项目的术语。用 `history` 传入前面的单元时，新术语以首次出现处的译法为准。 |
 | `summarize` | 原文的概要，或空文字。传入项目，或单元列表。 |
 | `describe_style` | 根据原文开头归纳的文风指导 |
 

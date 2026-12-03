@@ -110,14 +110,16 @@ engine.revise(
 ## Understand
 
 ```python
-engine.extract_terms(units, known=None, history=())  # -> list[Term]
+engine.extract_terms(
+    units, targets=None, known=None, history=()
+)  # -> list[Term]
 engine.summarize(units)  # -> str
 engine.describe_style(units)  # -> str
 ```
 
 | Method | Result |
 |---|---|
-| `extract_terms` | Names and fixed expressions, with the translations these units use. Save the batch first. Nothing is stored: add what you accept to your glossary. `known` terms are shown to the model; for a batch, these are those of the project. With `history`, a list of earlier units, a new term takes its translation from its first appearance. |
+| `extract_terms` | Names and fixed expressions, with the translations these units use. `targets` is what `translate` returned: extract first and save afterwards, and an interruption cannot lose the terms of a batch. Without it, the saved translations are used. Nothing is stored: add what you accept to your glossary. `known` terms are shown to the model; for a batch, these are those of the project. With `history`, a list of earlier units, a new term takes its translation from its first appearance. |
 | `summarize` | A synopsis of the source text, or an empty text. Pass the project, or a list of units. |
 | `describe_style` | A style guide, from the beginning of the source text |
 

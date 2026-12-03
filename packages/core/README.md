@@ -30,7 +30,7 @@ your own prompts, other models or a provider of your own, and units of any forma
 This API is experimental and may change between releases.
 
 - [Getting started](https://github.com/BigDawnGhost/wenyi/blob/main/docs/sdk/getting-started/key-concepts.md):
-  from five subtitles to a whole book
+  from a short film scene to a whole book
 - [Manual and reference](https://github.com/BigDawnGhost/wenyi/blob/main/docs/sdk/index.md)
 
 ## More

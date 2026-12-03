@@ -10,12 +10,11 @@ targets = engine.translate(batch, glossary=names)
 每个项目还有自己的术语表 `project.glossary`。翻译、润色或审校一个批次时，
 引擎会使用其中出现在本批的术语。
 
-如果想让模型来建，就得决定什么时候建。下面两个程序演示了两种主张。
-它们翻译一个文本文件，随便找一篇英文故事存成 `story.txt` 即可。
+如果想让模型来建，就得决定什么时候建：翻译之前，或者边译边建。
 
 ## 先通读，再翻译
 
-这件事没有现成的方法，所以程序自己写了提示词：
+这件事没有现成的方法，所以程序自己写了提示词。随便找一篇英文故事存成 `story.txt` 即可运行：
 
 ```python
 # terms_first.py
@@ -49,22 +48,14 @@ project.write("terms_first.txt")
 
 ## 从刚译完的内容里学
 
-`engine.extract_terms` 对照原文和译文，返回其中实际使用的术语：
+[入门](../getting-started/consistent-names.md)里的程序就是这样做的：
 
 ```python
-# terms_along.py
-import wenyi_core as wy
-
-engine = wy.Engine("deepseek", "en", "zh")
-project = engine.open("terms_along.wenyi", "story.txt")
-
 for batch in project.pending("translate"):
-    batch.save(engine.translate(batch))
-    # Learn names from what was just translated.
-    for term in engine.extract_terms(batch):
+    targets = engine.translate(batch)
+    for term in engine.extract_terms(batch, targets):
         project.glossary.add(term)
-
-project.write("terms_along.txt")
+    batch.save(targets)
 ```
 
 <a id="which-one"></a>
@@ -97,7 +88,7 @@ for term in engine.extract_terms(chapter, known=glossary):
 也可以交给人来判断：
 
 ```python
-for term in engine.extract_terms(batch):
+for term in engine.extract_terms(batch, targets):
     known = glossary.get(term.source)
     if known is not None and known.target != term.target:
         print(f"{term.source}: {known.target} or {term.target}?")
@@ -105,3 +96,5 @@ for term in engine.extract_terms(batch):
 ```
 
 `extract_terms` 的译法取自你传入的单元。想以作品中首次出现处为准，就把前面的单元作为 `history=` 传入。
+
+术语还可以写明别名、性别和称呼，例子见[日文：读音与称呼](japanese.md)。

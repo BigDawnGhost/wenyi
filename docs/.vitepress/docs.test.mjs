@@ -76,6 +76,24 @@ for (const [locale, prefix] of [['root', ''], ['zh', 'zh/']]) {
   })
 }
 
+test('line breaks in the source leave no space in Chinese text', () => {
+  const rendered = (source) => markdown.renderInline(source)
+  for (const [source, expected] of [
+    ['名字多得列不完，\n有些要读到才知道', '名字多得列不完，有些要读到才知道'],
+    ['翻译\n一批', '翻译一批'],
+    ['先建\n**术语表**\n再译', '先建<strong>术语表</strong>再译'],
+    ['见\n[术语表](#a)', '见<a href="#a">术语表</a>'],
+    ['他说\n“你好”', '他说“你好”'],
+    ['使用\nPython', '使用\nPython'],
+    ['调用\n`add`', '调用\n<code>add</code>'],
+    ['如下：\n`add`', '如下：<code>add</code>'],
+    ['two\nwords', 'two\nwords'],
+    ['quoted “one”\n“two”', 'quoted “one”\n“two”'],
+  ]) {
+    assert.equal(rendered(source).replace(/<code[^>]*>/g, '<code>'), expected, source)
+  }
+})
+
 const anchorCache = new Map()
 
 async function anchors(page) {

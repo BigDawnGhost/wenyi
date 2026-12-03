@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping, MutableMapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from os import PathLike, fspath
 from typing import Any, TypeVar, cast
@@ -292,19 +292,26 @@ class Engine:
     def extract_terms(
         self,
         units: Iterable[Unit],
+        targets: Iterable[RichText | str] | None = None,
         *,
         known: TermsLike | None = None,
         history: Sequence[Unit] = (),
     ) -> list[Term]:
         """Return names and fixed expressions with the translations these units use.
 
-        A batch must be saved first. Nothing is stored: add what you accept to your glossary.
-        ``history`` holds earlier translated units; a new term then takes its translation from
-        its first appearance.
+        Pass the ``targets`` that ``translate`` returned, and save the batch afterwards: if the
+        program stops in between, the batch is repeated and its names are not lost. Without
+        ``targets``, the translations that were saved are used.
+
+        Nothing is stored: add what you accept to your glossary. ``history`` holds earlier
+        translated units; a new term then takes its translation from its first appearance.
         """
         if isinstance(units, Batch):
             known = units._project.glossary if known is None else known
-            units = units.saved()
+            units = units.units if targets is not None else units.saved()
+        if targets is not None:
+            pairs = zip(unit_list(units), unit_list(targets), strict=True)
+            units = [replace(unit, target=target) for unit, target in pairs]
         return self._step("extract_terms", TermExtractor).extract(
             units, known=known or (), history=history
         )

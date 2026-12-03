@@ -1,9 +1,8 @@
 # 变量与斜体
 
-文本里常有不是文字的东西。在游戏台词 `The ferry costs {price} coins.` 里，
-模型应该移动 `{price}`，但绝不能翻译它。在 `Did you read <i>The Lighthouse</i>?` 中，
-标签属于某几个词，翻译之后这几个词可能换了位置。到目前为止，模型把这些标签当成普通文字，
-有可能改动或者弄丢它们。
+文本里常有不是文字的东西。游戏台词 `The ferry costs {price} coins.` 里的 `{price}` 可以移动，
+但绝不能翻译。`Did you read <i>The Lighthouse</i>?` 里的标签属于某几个词，翻译之后这几个词可能换了位置。
+到目前为止，模型把它们当成普通文字，有可能改动或者弄丢。
 
 引擎为这两种情况各准备了一个概念：
 
@@ -61,10 +60,10 @@ text = json.dumps(scenes, ensure_ascii=False, indent=2)
 Path("game.zh.json").write_text(text + "\n", encoding="utf-8")
 ```
 
-- `wy.protect(line, r"\{\w+\}")` 把所有形如 `{name}` 的内容变成占位符。第二个参数是
+- `wy.protect` 把所有形如 `{name}` 的内容变成占位符。第二个参数是
   [正则表达式](https://docs.python.org/zh-cn/3/howto/regex.html)。
 - `group=scene` 把场景分开：一个批次不会同时包含两个场景，一个场景也不会成为另一个场景的上下文。
-- `engine.translate` 会用一次小请求，把模型弄丢的变量放回去。什么都没丢就不花钱。
+- 模型弄丢了变量时，`engine.translate` 会多发一次小请求把它放回去。
 - `with_fallback()` 是最后的保险：仍然找不到位置的变量补到句末，因为少了 `{price}` 游戏会出错。
   `render()` 返回普通文字。
 
@@ -115,17 +114,13 @@ for unit in project.units():
 Path("italics.srt").write_text("\n\n".join(blocks), encoding="utf-8")
 ```
 
-`wy.RichTextBuilder` 按阅读顺序拼出文本：`open` 开始一个区间，`close` 结束它。
-传给 `open` 的内容由你决定，这里是标签的名字。
+- `wy.RichTextBuilder` 按阅读顺序拼出文本：`open` 开始一个区间，`close` 结束它。
+  传给 `open` 的内容由你决定，这里是标签的名字。
+- 译完之后，引擎去译文里找同样的词。每个区间需要一次小请求，除非它覆盖整行。
+- 引擎不会瞎猜。没有可靠位置的区间，`with_fallback()` 会放弃，少一处斜体并无大碍。
+- `render` 对每个区间调用 `add_tag`，传入其中的文字和标签的名字。
 
-译完之后，引擎去译文里找同样的词。每个区间需要一次小请求，除非它覆盖整行。
-它不会瞎猜：没有可靠位置的区间，`with_fallback()` 会放弃，少一处斜体并无大碍。
-
-`render` 会对每个区间调用 `add_tag`，传入其中的文字和标签的名字。
-
-## 一个循环，适用所有格式
-
-比较这两个程序：它们读写的文件完全不同，中间的循环却一字不差。你以后写的每一种格式都是如此。
+两个程序读写的文件完全不同，中间的循环却一字不差，你以后写的每一种格式也是如此。
 写自己的格式时，可以对照手册里的[清单](../manual/formats.md)。
 
 下一步：[翻译第一本书](first-book.md)。

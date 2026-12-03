@@ -90,7 +90,8 @@ already have, such as `polish`, log a warning and keep it. The
 
 One gap is worth knowing about. Saving a batch and what you do after it are two separate
 moments. If the program stops between them, the batch counts as finished and will not be
-visited again.
+visited again. So do what every batch needs before you save it, such as
+[extracting terms](../getting-started/consistent-names.md).
 
 ## One file, one purpose
 
