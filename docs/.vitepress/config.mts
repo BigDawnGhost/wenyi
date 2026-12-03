@@ -80,7 +80,6 @@ function navigation(locale: 'en' | 'zh') {
         { text: zh ? '概览' : 'Overview', link: sdk },
         {
           text: zh ? '入门' : 'Getting started',
-          collapsed: false,
           items: [
             { text: zh ? '核心概念' : 'Key concepts', link: `${start}key-concepts` },
             { text: zh ? '安装与准备' : 'Set up', link: `${start}setup` },
@@ -93,7 +92,6 @@ function navigation(locale: 'en' | 'zh') {
         },
         {
           text: zh ? '手册' : 'Manual',
-          collapsed: false,
           items: [
             { text: zh ? '选择模型' : 'Choose models', link: `${manual}models` },
             { text: zh ? '提示词与上下文' : 'Prompts and context', link: `${manual}prompts` },
@@ -109,7 +107,6 @@ function navigation(locale: 'en' | 'zh') {
         },
         {
           text: zh ? '参考' : 'Reference',
-          collapsed: false,
           items: [
             { text: zh ? '全部名称' : 'All names', link: api },
             { text: zh ? '引擎' : 'Engine', link: `${api}engine` },
