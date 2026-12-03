@@ -5,12 +5,12 @@ import json
 import pytest
 from typer.testing import CliRunner
 from wenyi_cli.cli import app
-from wenyi_core.agents.analyzer import Analyzer
 from wenyi_core.config import Config
 from wenyi_core.glossary.store import GlossaryStore, GlossaryTerm, term_match_sources
 from wenyi_core.i18n.languages import supported_languages
 from wenyi_core.i18n.prompts import render
 from wenyi_core.llm.providers.fake import FakeClient
+from wenyi_core.steps.agents.analyzer import Analyzer
 
 
 @pytest.mark.parametrize("source", [*supported_languages(), "auto"])

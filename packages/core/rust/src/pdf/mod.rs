@@ -29,7 +29,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(pdf_write_spreads, m)?)
 }
 
-#[pyclass(frozen, module = "wenyi_core.markup._epub_native")]
+#[pyclass(frozen, module = "wenyi_core.formats.markup._epub_native")]
 struct PdfSpreadSource(Input);
 
 #[pymethods]

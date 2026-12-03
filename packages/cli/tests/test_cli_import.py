@@ -12,7 +12,7 @@ HEAVY = (
     "lxml",
     "soupsieve",
     "openai",
-    "wenyi_core.ingest",
+    "wenyi_core.formats.ingest",
 )
 
 

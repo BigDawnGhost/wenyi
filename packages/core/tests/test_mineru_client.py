@@ -17,14 +17,14 @@ import httpx
 import pytest
 from pypdf import PdfWriter
 from wenyi_core.config import Config
-from wenyi_core.ingest import mineru_api, pdf_reader
-from wenyi_core.ingest.mineru_api import (
+from wenyi_core.formats.ingest import mineru_api, pdf_reader
+from wenyi_core.formats.ingest.mineru_api import (
     MinerUApi,
     MinerUError,
     MinerUTimeoutError,
     _request_with_retry,
 )
-from wenyi_core.ingest.mineru_epub import render_mineru_results
+from wenyi_core.formats.ingest.mineru_epub import render_mineru_results
 from wenyi_core.llm.providers.fake import FakeClient as FakeLLMClient
 from wenyi_core.pipeline.orchestrator import Orchestrator
 from wenyi_core.storage.file import FileStorage
@@ -831,7 +831,7 @@ def test_render_opens_at_most_one_result_zip_at_a_time(tmp_path, monkeypatch, co
                     raise RuntimeError("interrupted image read")
             return data
 
-    monkeypatch.setattr("wenyi_core.ingest.mineru_epub.ZipFile", TrackedArchive)
+    monkeypatch.setattr("wenyi_core.formats.ingest.mineru_epub.ZipFile", TrackedArchive)
     output = tmp_path / "source.epub"
 
     def render():
@@ -869,7 +869,7 @@ def test_interrupted_conversion_leaves_no_reusable_cache(fake_http, tmp_path, mo
         output.write_bytes(b"partial derived EPUB")
         raise MinerUError("conversion interrupted")
 
-    monkeypatch.setattr("wenyi_core.ingest.mineru_epub.render_mineru_results", interrupted)
+    monkeypatch.setattr("wenyi_core.formats.ingest.mineru_epub.render_mineru_results", interrupted)
     with pytest.raises(MinerUError, match="conversion interrupted"):
         pdf_reader.read_pdf(str(source), "en", "zh", cache_dir=str(cache), api_token=_TOKEN)
 

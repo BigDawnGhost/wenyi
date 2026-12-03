@@ -8,10 +8,10 @@ from hashlib import sha256
 from threading import Lock
 from typing import Any
 
-from ..agent_tools import REVIEW_TOOLS, BoundTools, ToolError
 from ..glossary.notes import NoteJournal
 from ..glossary.store import GlossaryTerm, source_matches_text, term_match_sources
-from ..markup.contexts import object_contexts_for_segments
+from ..models.agent_tools import REVIEW_TOOLS, BoundTools, ToolError
+from ..models.contexts import object_contexts_for_segments
 from ..models.document import Chapter
 from .models import SegmentRef, normalize_value
 

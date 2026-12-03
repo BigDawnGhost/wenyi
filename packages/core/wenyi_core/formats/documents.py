@@ -1,0 +1,356 @@
+"""Read and write the document formats Wenyi already supports, as engine units.
+
+This is a format like any other: ``read`` extracts ordered units, ``write`` puts their
+translations back into a fresh parse of the original file. It exchanges nothing else with
+the engine, so a workflow never depends on which format it is translating.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+from collections.abc import Collection, Iterable, Iterator
+from os import PathLike, fspath
+from typing import Any
+
+from ..files.source_hash import source_sha256
+from ..i18n.languages import require_language
+from ..models.contexts import OBJECT_RELATION, annotation_metadata, reference_source
+from ..models.document import KIND_HEADING, Chapter, Document, Segment, uses_epub_template
+from ..storage.run_store import ExportSnapshotStore
+from ..text.alignment import AlignmentResult, target_digest
+from ..text.richtext import OBJECT_CHAR, Placeholder, RichText, Span
+from ..text.ruby import strip_ruby_markers
+from ..text.units import Unit
+from .assemble.writer import assemble
+from .ingest.segmenter import load_document
+from .markup.contracts import HTML_ATTRIBUTE_META_KEY
+from .markup.docx_styles import merge_align_results, needs_alignment
+from .markup.objects import annotation_placements
+
+_LITERAL = "literal"  # Key prefix of object characters that belong to the original text.
+_OUTPUT_FORMATS = {
+    ".docx": "docx",
+    ".epub": "epub",
+    ".htm": "html",
+    ".html": "html",
+    ".markdown": "markdown",
+    ".md": "markdown",
+    ".txt": "txt",
+}
+
+
+def read(path: str | PathLike[str], *, cache: str | PathLike[str] | None = None) -> list[Unit]:
+    """Extract the translatable text of an EPUB, DOCX, HTML, FB2, PDF, Markdown or text file.
+
+    Notes, formulas and images become placeholders; links and character styles become
+    spans. Each chapter is one ``group``, headings have the role ``title``. ``meta`` tells
+    you where a unit comes from: ``{"chapter": 0, "chapter_title": "One", "segment": 3}``.
+    Table-of-contents and book titles that no heading repeats follow at the end, in the
+    group ``titles``. The text of footnotes has the role ``note``.
+
+    A PDF is first converted to an EPUB by the MinerU service, which reads its token from ``MINERU_API_KEY``.
+    ``cache`` names the folder that keeps the converted book, so it is paid for only once.
+    """
+    document = _load(fspath(path), "auto", "zh", cache)
+    registry = document.meta.get("epub_annotation_contexts")
+    notes = note_anchors(document.chapters, registry)
+    units = [
+        paragraph_unit(chapter, segment, registry, notes)
+        for chapter in document.chapters
+        for segment in chapter.text_segments
+    ]
+    headings = {_flat(_plain(unit.text)) for unit in units if unit.role == "title"}
+    units += [
+        Unit(title, {"title": title}, group="titles", role="title")
+        for title in dict.fromkeys(_titles(document))
+        if title not in headings
+    ]
+    return units
+
+
+def write(
+    units: Iterable[Unit],
+    destination: str | PathLike[str],
+    *,
+    original: str | PathLike[str],
+    target: str,
+    source: str = "auto",
+    bilingual: bool = False,
+    source_first: bool = False,
+    cache: str | PathLike[str] | None = None,
+) -> None:
+    """Write ``units`` from :func:`read` into a copy of the original document.
+
+    The destination's extension selects the format, which may differ from the original's:
+    an EPUB keeps its layout as EPUB and is rebuilt for the others. A unit without a
+    translation keeps its source text. An item still ``unresolved`` follows the format's
+    own fallback: notes move to the end of the paragraph, styles are placed
+    proportionally or dropped, and a formula or image is omitted with a logged warning.
+    For a PDF original, pass the same ``cache`` as to ``read``; PDF is not an output format.
+    """
+    out, path = fspath(destination), fspath(original)
+    extension = os.path.splitext(out)[1].lower()
+    if extension not in _OUTPUT_FORMATS:
+        supported = ", ".join(sorted(_OUTPUT_FORMATS))
+        raise ValueError(f"Cannot write {extension or 'a file without extension'}: use {supported}")
+    if bilingual and source == "auto":
+        raise ValueError("Bilingual output labels the original text; pass source, such as 'en'")
+    document = _load(path, source, require_language(target), cache)
+    titles = _fill(document, units)
+    run_dir = os.path.dirname(os.path.abspath(out)) if cache is None else fspath(cache)
+    store = ExportSnapshotStore.from_parsed_document(run_dir, document, source_sha256(path))
+    manifest = store.load_manifest()
+    _fill_titles(manifest, titles)
+    assemble(
+        ExportSnapshotStore(
+            run_dir, manifest, {chapter.index: chapter for chapter in document.chapters}
+        ),
+        path,
+        out,
+        _OUTPUT_FORMATS[extension],
+        bilingual=bilingual,
+        order="source_first" if source_first else "target_first",
+        about_page=False,
+    )
+
+
+def _load(path: str, source: str, target: str, cache: str | PathLike[str] | None) -> Document:
+    if cache is None and os.path.splitext(path)[1].lower() == ".pdf":
+        raise ValueError(
+            "Converting a PDF is slow and uses the MinerU service. Pass cache='some folder' to "
+            "read() and write(), so the converted book is kept."
+        )
+    # The engine splits oversized text itself, so a unit always is one whole paragraph.
+    return load_document(
+        path,
+        source,
+        target,
+        # The layout the writers expect below a run directory.
+        cache_dir=None if cache is None else os.path.join(fspath(cache), "source"),
+    )
+
+
+def paragraph_unit(
+    chapter: Chapter, segment: Segment, registry: dict[str, Any] | None, notes: Collection[str]
+) -> Unit:
+    """Describe one paragraph of a parsed document the way ``read`` returns it.
+
+    ``notes`` are the paragraphs ``note_anchors`` found in the same document.
+    """
+    if HTML_ATTRIBUTE_META_KEY in segment.meta:
+        role = "attribute"  # Such as an image's alternative text: not prose, not context.
+    elif segment.anchor in notes:
+        role = "note"
+    else:
+        role = "title" if segment.kind == KIND_HEADING else "body"
+    return Unit(
+        _rich(segment, registry),
+        {"chapter": chapter.index, "chapter_title": chapter.title, "segment": segment.index},
+        group=f"chapter {chapter.index}",
+        role=role,
+    )
+
+
+def note_anchors(chapters: Iterable[Chapter], registry: dict[str, Any] | None) -> set[str]:
+    """Find the paragraphs that are the text of a footnote or endnote."""
+    contexts = (registry or {}).get("contexts", {})
+    return {
+        anchor
+        for chapter in chapters
+        for segment in chapter.segments
+        for item in _items(segment)
+        if item.get("relation") == "noteref"
+        for anchor in contexts.get(item.get("target_key"), {}).get("segment_anchors", ())
+    }
+
+
+def _items(segment: Segment) -> list[dict[str, Any]]:
+    """Return the positioned items a format recorded, whichever of the two ways it uses."""
+    styles = segment.meta.get("docx_styles")
+    if isinstance(styles, dict):
+        return [item for item in styles.get("items", []) if needs_alignment(item)]
+    return (annotation_metadata(segment) or {}).get("items", [])
+
+
+def _rich(segment: Segment, registry: dict[str, Any] | None) -> RichText:
+    """Insert an object character at every point item and shift the ranges accordingly."""
+    points = sorted(
+        (item for item in _items(segment) if item["mode"] == "point"),
+        key=lambda item: item["source_start"],
+    )
+    offsets = [item["source_start"] for item in points]
+
+    def span(item: dict[str, Any]) -> Span:
+        start, end = item["source_start"], item["source_end"]
+        if start == 0 and end == len(segment.source):
+            last = end + len(offsets)  # A paragraph-wide link includes the images at its edges.
+        else:
+            start += sum(offset <= start for offset in offsets)
+            last = end + sum(offset < end for offset in offsets)
+        return Span(start, last, _data(item), item["id"])
+
+    pieces = []
+    start = 0
+    for offset in offsets:
+        pieces += [segment.source[start:offset], OBJECT_CHAR]
+        start = offset
+    objects = [
+        (
+            offset + inserted,
+            Placeholder(
+                _data(item),
+                reference_source(item, registry),
+                item["id"],
+                note=item.get("relation") != OBJECT_RELATION,
+            ),
+        )
+        for inserted, (offset, item) in enumerate(zip(offsets, points, strict=True))
+    ]
+    # Some files contain the object character itself; carry it along like any other object.
+    objects += [
+        (
+            match.start() + sum(offset <= match.start() for offset in offsets),
+            Placeholder({"kind": "character"}, "A symbol", f"{_LITERAL}{number}"),
+        )
+        for number, match in enumerate(re.finditer(OBJECT_CHAR, segment.source))
+    ]
+    return RichText(
+        "".join((*pieces, segment.source[start:])),
+        tuple(item for _, item in sorted(objects, key=lambda row: row[0])),
+        tuple(
+            span(item)
+            for item in _items(segment)
+            if item["mode"] == "range" and item["source_start"] < item["source_end"]
+        ),
+        # Only markup can print pronunciation above a word; elsewhere 〘〙 is punctuation.
+        readings=segment.anchor is not None
+        and strip_ruby_markers(segment.source) != segment.source,
+    )
+
+
+def _data(item: dict[str, Any]) -> dict[str, Any]:
+    """Describe an item for code that filters or inspects units; writing only needs its key."""
+    kind = item.get("object_tag") or item.get("html_tag") or item.get("relation") or "style"
+    data = {"kind": kind}
+    if href := item.get("raw_href"):
+        data["href"] = href
+    return data
+
+
+def _fill(document: Document, units: Iterable[Unit]) -> dict[str, str]:
+    """Store translations in the parsed document and return the translated titles."""
+    registry = document.meta.get("epub_annotation_contexts")
+    segments = {
+        (chapter.index, segment.index): (segment, _rich(segment, registry))
+        for chapter in document.chapters
+        for segment in chapter.text_segments
+    }
+    headings: dict[str, str] = {}
+    titles: dict[str, str] = {}
+    for unit in units:
+        meta = unit.meta if isinstance(unit.meta, dict) else {}
+        if "title" in meta:
+            if unit.target is not None:
+                titles[_flat(meta["title"])] = _plain(unit.target)
+            continue
+        position: Any = (meta.get("chapter"), meta.get("segment"))
+        segment, source = segments.get(position, (None, None))
+        if segment is None or source != unit.text:
+            raise ValueError(
+                f"The original document does not contain this unit: {unit.text.text[:60]!r}. "
+                "Pass the file the units were read from, unchanged."
+            )
+        if unit.target is None:
+            continue
+        segment.target = _plain(unit.target)
+        _place(segment, unit.target)
+        if unit.role == "title":
+            headings.setdefault(_flat(segment.source), segment.target)
+    return titles | headings
+
+
+def _plain(text: RichText) -> str:
+    return _flatten(text)[0]
+
+
+def _flatten(text: RichText) -> tuple[str, list[int]]:
+    """Return the text a document stores and, for every position, its offset in that text."""
+    pieces = []
+    offsets = [0]
+    objects = iter(text.placeholders)
+    for char in text.text:
+        keep = char != OBJECT_CHAR or next(objects).key.startswith(_LITERAL)
+        pieces.append(char if keep else "")
+        offsets.append(offsets[-1] + keep)
+    return "".join(pieces), offsets
+
+
+def _place(segment: Segment, target: RichText) -> None:
+    """Record positions in the translated text the way the writers expect them."""
+    items = _items(segment)
+    if not items:
+        return
+    plain, offsets = _flatten(target)
+    known = {item["id"] for item in items}
+    rows = []
+    objects = iter(target.placeholders)
+    for position, char in enumerate(target.text):
+        if char == OBJECT_CHAR:
+            rows.append((next(objects).key, "point", position, position))
+    rows += [(span.key, "range", span.start, span.end) for span in target.spans]
+    placements = tuple(
+        {
+            "id": key,
+            "mode": mode,
+            "target_start": offsets[start],
+            "target_end": offsets[end],
+            "target_order": order,
+            "status": "aligned",
+            "method": "engine",
+        }
+        for order, (key, mode, start, end) in enumerate(rows)
+        if key in known
+    )
+    styles = segment.meta.get("docx_styles")
+    if isinstance(styles, dict):
+        placed, _ = merge_align_results(segment.source, plain, items, list(placements))
+        styles.update(target_digest=target_digest(plain), placements=placed)
+        return
+    metadata = annotation_metadata(segment)
+    if metadata is not None:
+        result = AlignmentResult("unit", target_digest(plain), placements)
+        metadata.update(
+            target_digest=result.target_digest,
+            placements=annotation_placements(result, tuple(items), plain),
+        )
+
+
+def _flat(value: object) -> str:
+    return " ".join(str(value or "").replace(OBJECT_CHAR, "").split())
+
+
+def _titles(document: Document) -> Iterator[str]:
+    """Yield every title shown outside the body text."""
+    candidates = [chapter.title for chapter in document.chapters]
+    if uses_epub_template(document.fmt, document.meta):
+        candidates += [entry.get("title") for entry in document.meta.get("toc_entries", [])]
+        candidates += [document.title, *document.meta.get("epub_subjects", [])]
+    else:
+        # Readers name untitled chapters after the file, which is not text to translate.
+        candidates = [title for title in candidates if title != document.title]
+    yield from filter(None, map(_flat, candidates))
+
+
+def _fill_titles(manifest: dict[str, Any], titles: dict[str, str]) -> None:
+    meta = manifest["meta"]
+    for record in (*manifest["chapters"], *meta.get("toc_entries", [])):
+        if translated := titles.get(_flat(record.get("title")), "").strip():
+            record["title_translated"] = translated
+    if manifest["fmt"] == "epub":
+        if translated := titles.get(_flat(manifest["title"]), "").strip():
+            meta["book_title_translated"] = translated
+        if subjects := meta.get("epub_subjects"):
+            meta["epub_subjects_translated"] = [
+                titles.get(_flat(subject)) or subject for subject in subjects
+            ]

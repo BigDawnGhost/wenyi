@@ -8,9 +8,9 @@ from tempfile import TemporaryDirectory
 
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
-from wenyi_core.assemble.writer import assemble
-from wenyi_core.ingest.segmenter import load_document
-from wenyi_core.markup import _epub_native
+from wenyi_core.formats.assemble.writer import assemble
+from wenyi_core.formats.ingest.segmenter import load_document
+from wenyi_core.formats.markup import _epub_native
 from wenyi_core.storage.file import FileStorage
 
 

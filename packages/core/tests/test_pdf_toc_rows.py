@@ -5,12 +5,12 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import pytest
-from wenyi_core.ingest.pdf_babeldoc import (
+from wenyi_core.formats.ingest.pdf_babeldoc import (
     _chapters_from_paragraphs,
     annotations_from_store,
     translations_from_store,
 )
-from wenyi_core.pdf_bridge.client import BabeldocBridgeClient, BabeldocBridgeError
+from wenyi_core.formats.pdf_bridge.client import BabeldocBridgeClient, BabeldocBridgeError
 
 
 def directory_paragraph():
@@ -84,7 +84,7 @@ def test_directory_rows_are_segments_without_renumbering_parent_ids():
 
 
 def test_fillback_reassembles_rows_and_offsets_annotations_after_resume():
-    from wenyi_core.ingest.pdf_babeldoc import rows_from_store
+    from wenyi_core.formats.ingest.pdf_babeldoc import rows_from_store
 
     store, chapter = row_store()
     first, second, third = chapter.segments
@@ -121,8 +121,8 @@ def test_fillback_reassembles_rows_and_offsets_annotations_after_resume():
 
 
 def test_pdf_export_projects_fillback_payload_from_one_chapter_read(tmp_path):
-    from wenyi_core.assemble.pdf_writer import _assemble_pdf
-    from wenyi_core.ingest.pdf_babeldoc import rows_from_store
+    from wenyi_core.formats.assemble.pdf_writer import _assemble_pdf
+    from wenyi_core.formats.ingest.pdf_babeldoc import rows_from_store
     from wenyi_core.storage.run_store import ExportSnapshotStore
 
     saved, chapter = row_store()
@@ -164,7 +164,7 @@ def test_missing_or_duplicate_saved_rows_are_not_silently_overwritten(corruption
 
 @pytest.mark.parametrize("adapter", ["file", "sqlite"])
 def test_row_identity_survives_storage_reload_and_export_only_fallback(tmp_path, adapter):
-    from wenyi_core.ingest.models import Document
+    from wenyi_core.models import Document
     from wenyi_core.storage.file import FileStorage
     from wenyi_core.storage.sqlite import SqliteStorage
 
@@ -206,7 +206,7 @@ def test_http_client_requires_row_capability_and_forwards_ranges(tmp_path):
     response.iter_bytes.return_value = [b"%PDF"]
     with (
         patch.object(client, "health", return_value={"capabilities": ["toc-rows-v1"]}),
-        patch("wenyi_core.pdf_bridge.client.httpx.stream") as stream,
+        patch("wenyi_core.formats.pdf_bridge.client.httpx.stream") as stream,
     ):
         stream.return_value.__enter__.return_value = response
         client.fillback("session", {"0:11": "text"}, out_path=tmp_path / "out.pdf", rows=rows)

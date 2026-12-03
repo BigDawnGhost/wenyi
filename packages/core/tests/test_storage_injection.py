@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 from wenyi_core.config import Config
-from wenyi_core.ingest.segmenter import load_document
+from wenyi_core.formats.ingest.segmenter import load_document
 from wenyi_core.pipeline.orchestrator import Orchestrator
 from wenyi_core.pipeline.prepare.input_preparation import ingest_config, load_parsed_document
 from wenyi_core.review.run_store import ReviewRunStore

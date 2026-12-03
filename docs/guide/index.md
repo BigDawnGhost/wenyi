@@ -37,4 +37,6 @@ Translation sends book text to your configured model provider unless you use a l
 model. PDF parsing can also use an external service. Check the provider's privacy
 terms and your rights to the text before sending a book.
 
-Developing or packaging Wenyi? Use the separate [development documentation](../development/index.md).
+Do you want to write your own translation program, or support another file format? Use the
+[Python SDK](../sdk/index.md). Developing or packaging Wenyi itself? Use the
+[development documentation](../development/index.md).

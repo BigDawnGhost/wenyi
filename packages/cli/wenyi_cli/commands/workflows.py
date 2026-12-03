@@ -41,7 +41,7 @@ def register_workflows_commands(app: typer.Typer, context: ContextAccessor) -> N
         lang: str = typer.Option("en", help="Source language tag"),
     ) -> None:
         """Convert a local MinerU result to a source EPUB without uploading or translating."""
-        from wenyi_core.ingest.mineru_epub import convert_json
+        from wenyi_core.formats.ingest.mineru_epub import convert_json
 
         try:
             convert_json(source, output, title=title, lang=lang)

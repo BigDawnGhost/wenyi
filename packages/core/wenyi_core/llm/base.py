@@ -123,6 +123,19 @@ class LLMClient(ABC):
         finally:
             signal.signal(signal.SIGINT, previous)
 
+    def ask(self, prompt: str, *, system: str = "", label: str = "custom.step") -> str:
+        """Send your own prompt and return the reply. ``label`` names the step in usage."""
+        return self.complete(self._prompt(prompt, system), operation=label)
+
+    def ask_json(self, prompt: str, *, system: str = "", label: str = "custom.step") -> Any:
+        """Send your own prompt, which must describe the JSON you expect, and parse the reply."""
+        return self.complete_json(self._prompt(prompt, system), operation=label)
+
+    @staticmethod
+    def _prompt(prompt: str, system: str) -> Messages:
+        messages = [{"role": "system", "content": system}] if system else []
+        return [*messages, {"role": "user", "content": prompt}]
+
     @abstractmethod
     def complete(
         self,
@@ -132,7 +145,7 @@ class LLMClient(ABC):
         json_mode: bool = False,
         max_tokens: int | None = None,
     ) -> str:
-        """Return model text using the registered operation route."""
+        """Return model text using the route of ``operation``."""
         raise NotImplementedError
 
     def complete_json(

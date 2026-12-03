@@ -5,7 +5,9 @@ from dataclasses import replace
 from os.path import commonprefix
 
 import pytest
-from wenyi_core.agent_tools import (
+from wenyi_core.config import Config
+from wenyi_core.llm.providers.fake import FakeClient
+from wenyi_core.models.agent_tools import (
     BODY_TOOLS,
     NOTE_TOOLS,
     REVIEW_TOOLS,
@@ -13,11 +15,9 @@ from wenyi_core.agent_tools import (
     ToolError,
     describe,
 )
-from wenyi_core.agents.glossary_note import GlossaryNoteAgent, NoteWindow
-from wenyi_core.agents.note_tools import batch_note_tools
-from wenyi_core.config import Config
-from wenyi_core.llm.providers.fake import FakeClient
 from wenyi_core.models.glossary import GlossaryTerm
+from wenyi_core.steps.agents.glossary_note import GlossaryNoteAgent, NoteWindow
+from wenyi_core.steps.agents.note_tools import batch_note_tools
 
 
 def test_two_workers_share_evidence_prefix_without_padding():

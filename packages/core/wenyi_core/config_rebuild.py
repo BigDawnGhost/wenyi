@@ -17,8 +17,8 @@ from typing import Any
 import yaml
 from pydantic import BaseModel, ValidationError
 
-from .atomicio import publish_target
 from .config import CONFIG_SECTIONS, Config, parse_config_yaml
+from .files.publish import publish_target
 from .llm.configuration import ProviderConfig, merge_llm_settings
 
 logger = logging.getLogger(__name__)

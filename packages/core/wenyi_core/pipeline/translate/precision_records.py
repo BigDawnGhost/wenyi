@@ -12,11 +12,11 @@ from time import perf_counter
 from typing import Any
 from uuid import uuid4
 
-from ...llm.base import LLMClient, Messages
-from ...llm.errors import describe_provider_failure
-from ...llm.routing import identity
-from ...storage.precision_archive import PrecisionArchive, safe_model_snapshot
-from ...storage.protocol import Storage
+from wenyi_core.llm.base import LLMClient, Messages
+from wenyi_core.llm.errors import describe_provider_failure
+from wenyi_core.llm.routing import identity
+from wenyi_core.storage import Storage
+from wenyi_core.storage.precision_archive import PrecisionArchive, safe_model_snapshot
 
 _LOGGER = logging.getLogger(__name__)
 

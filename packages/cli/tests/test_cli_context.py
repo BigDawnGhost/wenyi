@@ -9,7 +9,7 @@ from rich.console import Console
 from typer.testing import CliRunner
 from wenyi_cli.cli import create_app, main
 from wenyi_cli.commands.context import current_context
-from wenyi_core.atomicio import PublishError
+from wenyi_core.files.publish import PublishError
 
 
 def test_help_paths_and_overrides_do_not_leak_between_invocations(tmp_path, monkeypatch):

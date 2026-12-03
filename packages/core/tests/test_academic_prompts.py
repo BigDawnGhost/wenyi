@@ -8,11 +8,11 @@ from pathlib import Path
 from string import Template
 
 import pytest
-from wenyi_core.agents.analyzer import Analyzer
 from wenyi_core.config import Config
 from wenyi_core.i18n.genres import compose
 from wenyi_core.i18n.resources import read_json, read_text
 from wenyi_core.llm.providers.fake import FakeClient
+from wenyi_core.steps.agents.analyzer import Analyzer
 
 DATA = Path(__file__).resolve().parents[1] / "wenyi_core/i18n/data"
 RESOURCES = tuple(

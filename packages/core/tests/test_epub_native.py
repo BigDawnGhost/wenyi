@@ -10,14 +10,14 @@ from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
 import pytest
 from bs4 import BeautifulSoup, UnicodeDammit
-from wenyi_core.assemble import epub_native
-from wenyi_core.assemble.about import append_about_page
-from wenyi_core.assemble.writer import assemble
-from wenyi_core.ingest.epub_reader import read_epub
-from wenyi_core.markup import epub_dom
-from wenyi_core.markup.anchors import fragment_anchor_map
-from wenyi_core.markup.contracts import INLINE_META_KEY
-from wenyi_core.markup.segments import annotate_epub_resource
+from wenyi_core.formats.assemble import epub_native
+from wenyi_core.formats.assemble.about import append_about_page
+from wenyi_core.formats.assemble.writer import assemble
+from wenyi_core.formats.ingest.epub_reader import read_epub
+from wenyi_core.formats.markup import epub_dom
+from wenyi_core.formats.markup.anchors import fragment_anchor_map
+from wenyi_core.formats.markup.contracts import INLINE_META_KEY
+from wenyi_core.formats.markup.segments import annotate_epub_resource
 from wenyi_core.models.document import Chapter, Document
 from wenyi_core.storage.file import FileStorage
 

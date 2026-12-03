@@ -26,9 +26,9 @@ from typing import (
 
 from fastapi import WebSocket
 from wenyi_core.config import Config
+from wenyi_core.formats.pdf_bridge.connection import BridgeResolver
 from wenyi_core.llm.base import LLMClient
 from wenyi_core.models.document import Chapter
-from wenyi_core.pdf_bridge.connection import BridgeResolver
 from wenyi_core.storage.chapter_reading import ChapterDigestRow
 from wenyi_core.storage.protocol import Storage
 

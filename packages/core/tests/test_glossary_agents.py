@@ -7,14 +7,14 @@ import os
 import tempfile
 import unittest
 
-from wenyi_core.agents.analyzer import Analyzer
-from wenyi_core.agents.base import Agent
-from wenyi_core.agents.glossary_extractor import (
+from wenyi_core.glossary.store import GlossaryStore, GlossaryTerm
+from wenyi_core.llm.providers.fake import FakeClient
+from wenyi_core.steps.agents.analyzer import Analyzer
+from wenyi_core.steps.agents.base import Agent
+from wenyi_core.steps.agents.glossary_extractor import (
     GlossaryExtractor,
     TranslatedSegmentEvidence,
 )
-from wenyi_core.glossary.store import GlossaryStore, GlossaryTerm
-from wenyi_core.llm.providers.fake import FakeClient
 
 from tests.pipeline_fixtures import fake_agent_config as _cfg
 
@@ -33,7 +33,7 @@ class TestAgentCollectionNormalization(unittest.TestCase):
             {"private model text": 1},
         ):
             with self.subTest(value=value):
-                with self.assertLogs("wenyi_core.agents.base", level="WARNING") as logs:
+                with self.assertLogs("wenyi_core.steps.agents.base", level="WARNING") as logs:
                     result = Agent.dict_items(value, operation="glossary.extract", field="terms")
 
                 self.assertEqual(result, [])
@@ -45,13 +45,13 @@ class TestAgentCollectionNormalization(unittest.TestCase):
                 self.assertNotIn("private model text", message)
 
     def test_missing_and_valid_collections_do_not_log(self):
-        with self.assertNoLogs("wenyi_core.agents.base", level="WARNING"):
+        with self.assertNoLogs("wenyi_core.steps.agents.base", level="WARNING"):
             for value in (None, [], [{"source": "a", "target": "b"}]):
                 self.assertEqual(Agent.dict_items(value), value or [])
 
     def test_filtered_members_log_one_count_without_response_content(self):
         valid = {"source": "private source", "target": "private translation"}
-        with self.assertLogs("wenyi_core.agents.base", level="WARNING") as logs:
+        with self.assertLogs("wenyi_core.steps.agents.base", level="WARNING") as logs:
             result = Agent.dict_items(
                 ["private model text", 1, valid], operation="glossary.extract", field="terms"
             )
@@ -149,7 +149,7 @@ class TestAnalyzer(unittest.TestCase):
         }
         client = FakeClient(handler=lambda m, t, j: json.dumps(analysis))
 
-        with self.assertLogs("wenyi_core.agents.base", level="WARNING") as logs:
+        with self.assertLogs("wenyi_core.steps.agents.base", level="WARNING") as logs:
             result = Analyzer(client, _cfg()).analyze("sample")
 
         self.assertEqual(result["characters"], [])
@@ -171,7 +171,7 @@ class TestExtractor(unittest.TestCase):
                     _cfg(),
                 )
 
-                with self.assertLogs("wenyi_core.agents.base", level="WARNING") as logs:
+                with self.assertLogs("wenyi_core.steps.agents.base", level="WARNING") as logs:
                     self.assertEqual(extractor.extract("source", "target", []), [])
                 self.assertEqual(len(logs.records), 1)
                 self.assertIn("operation=glossary.extract", logs.records[0].getMessage())
@@ -187,7 +187,7 @@ class TestExtractor(unittest.TestCase):
                 chapter=0, segment=1, source="term", target="existing translation"
             )
         }
-        with self.assertLogs("wenyi_core.agents.base", level="WARNING") as logs:
+        with self.assertLogs("wenyi_core.steps.agents.base", level="WARNING") as logs:
             result = extractor._align_with_first_occurrences([term], occurrences)
 
         self.assertEqual(result, ([], 0, 1))

@@ -7,7 +7,7 @@ import os
 from collections.abc import Iterator
 from pathlib import Path
 
-from .io_path import to_io_path
+from ..files.io_path import to_io_path
 
 
 def is_durable_record(record: dict) -> bool:

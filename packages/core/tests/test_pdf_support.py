@@ -15,12 +15,12 @@ import pytest
 from bs4 import BeautifulSoup
 from bs4.element import Comment
 from wenyi_cli.commands.validation import runstore_for
-from wenyi_core.assemble.epub_package import EpubChapter, EpubTocEntry, write_epub
-from wenyi_core.assemble.writer import assemble
 from wenyi_core.config import Config
+from wenyi_core.formats.assemble.epub_package import EpubChapter, EpubTocEntry, write_epub
+from wenyi_core.formats.assemble.writer import assemble
+from wenyi_core.formats.ingest.pdf_reader import pdf_cache_epub_path
+from wenyi_core.formats.ingest.segmenter import load_document
 from wenyi_core.glossary.store import GlossaryStore, GlossaryTerm
-from wenyi_core.ingest.pdf_reader import pdf_cache_epub_path
-from wenyi_core.ingest.segmenter import load_document
 from wenyi_core.llm.providers.fake import FakeClient
 from wenyi_core.models.document import Document
 from wenyi_core.models.errors import MinerUError
@@ -129,7 +129,7 @@ class TestPdfIngest(unittest.TestCase):
 
             with (
                 patch(
-                    "wenyi_core.ingest.pdf_reader.convert_pdf_to_epub",
+                    "wenyi_core.formats.ingest.pdf_reader.convert_pdf_to_epub",
                     side_effect=RuntimeError("connection reset"),
                 ),
                 pytest.raises(MinerUError, match="PDF conversion failed") as raised,
@@ -160,7 +160,7 @@ class TestPdfIngest(unittest.TestCase):
 
             with (
                 patch(
-                    "wenyi_core.ingest.pdf_reader.convert_pdf_to_epub",
+                    "wenyi_core.formats.ingest.pdf_reader.convert_pdf_to_epub",
                     side_effect=write_partial_then_fail,
                 ),
                 self.assertRaises(MinerUError),
@@ -171,7 +171,7 @@ class TestPdfIngest(unittest.TestCase):
                 self._source_epub(output, "Fresh retry.")
 
             with patch(
-                "wenyi_core.ingest.pdf_reader.convert_pdf_to_epub",
+                "wenyi_core.formats.ingest.pdf_reader.convert_pdf_to_epub",
                 side_effect=convert_fresh,
             ) as conversion:
                 document = load_document(
@@ -198,7 +198,7 @@ class TestPdfIngest(unittest.TestCase):
 
             with (
                 patch(
-                    "wenyi_core.ingest.pdf_reader.convert_pdf_to_epub",
+                    "wenyi_core.formats.ingest.pdf_reader.convert_pdf_to_epub",
                     side_effect=RuntimeError("temporary outage"),
                 ),
                 self.assertRaises(MinerUError),
@@ -213,7 +213,7 @@ class TestPdfIngest(unittest.TestCase):
                 self._source_epub(output)
 
             with patch(
-                "wenyi_core.ingest.pdf_reader.convert_pdf_to_epub",
+                "wenyi_core.formats.ingest.pdf_reader.convert_pdf_to_epub",
                 side_effect=convert_fresh,
             ):
                 store = require_file_storage(
@@ -244,7 +244,7 @@ class TestPdfIngest(unittest.TestCase):
             orchestrator = Orchestrator(config, client=FakeClient(handler=routing_handler))
 
             store = require_file_storage(orchestrator.prepare(pdf_path))
-            with patch("wenyi_core.ingest.pdf_reader.convert_pdf_to_epub") as convert:
+            with patch("wenyi_core.formats.ingest.pdf_reader.convert_pdf_to_epub") as convert:
                 resumed = orchestrator.prepare(pdf_path)
                 convert.assert_not_called()
             serialized_manifest = str(store.load_manifest())
@@ -290,7 +290,7 @@ class TestPdfIngest(unittest.TestCase):
                 self._source_epub(output, "Fresh body.")
 
             with patch(
-                "wenyi_core.ingest.pdf_reader.convert_pdf_to_epub",
+                "wenyi_core.formats.ingest.pdf_reader.convert_pdf_to_epub",
                 side_effect=convert,
             ) as conversion:
                 store = require_file_storage(
@@ -337,7 +337,7 @@ class TestPdfIngest(unittest.TestCase):
             )
             with (
                 patch(
-                    "wenyi_core.ingest.pdf_reader.convert_pdf_to_epub",
+                    "wenyi_core.formats.ingest.pdf_reader.convert_pdf_to_epub",
                     side_effect=convert,
                 ),
                 pytest.raises(ValueError, match="changed during conversion or parsing"),
@@ -623,7 +623,7 @@ def _babeldoc_payload() -> dict:
 
 
 def _fake_inspection(monkeypatch) -> None:
-    from wenyi_core.ingest import pdf_babeldoc
+    from wenyi_core.formats.ingest import pdf_babeldoc
 
     class FakeInspection:
         def __init__(self, _path):
@@ -639,7 +639,7 @@ def _fake_inspection(monkeypatch) -> None:
 
 
 def _bridge_returning(monkeypatch, payload: dict) -> None:
-    from wenyi_core.ingest import pdf_babeldoc
+    from wenyi_core.formats.ingest import pdf_babeldoc
 
     bridge = MagicMock()
     bridge.extract.return_value = payload
@@ -647,7 +647,7 @@ def _bridge_returning(monkeypatch, payload: dict) -> None:
 
 
 def test_babeldoc_extract_cache_is_published_complete(monkeypatch, tmp_path):
-    from wenyi_core.ingest.pdf_babeldoc import read_pdf_babeldoc
+    from wenyi_core.formats.ingest.pdf_babeldoc import read_pdf_babeldoc
 
     payload = _babeldoc_payload()
     # Reading the document consumes the paragraph slots, so keep a snapshot.
@@ -666,8 +666,8 @@ def test_babeldoc_extract_cache_is_published_complete(monkeypatch, tmp_path):
 
 
 def test_babeldoc_extract_cache_failure_keeps_no_partial_file(monkeypatch, tmp_path):
-    from wenyi_core.ingest import pdf_babeldoc
-    from wenyi_core.ingest.pdf_babeldoc import read_pdf_babeldoc
+    from wenyi_core.formats.ingest import pdf_babeldoc
+    from wenyi_core.formats.ingest.pdf_babeldoc import read_pdf_babeldoc
 
     payload = _babeldoc_payload()
     _fake_inspection(monkeypatch)
@@ -697,8 +697,8 @@ def test_babeldoc_extract_cache_failure_keeps_no_partial_file(monkeypatch, tmp_p
 def test_babeldoc_extract_cache_failure_leaves_no_cache_without_a_previous_one(
     monkeypatch, tmp_path
 ):
-    from wenyi_core.ingest import pdf_babeldoc
-    from wenyi_core.ingest.pdf_babeldoc import read_pdf_babeldoc
+    from wenyi_core.formats.ingest import pdf_babeldoc
+    from wenyi_core.formats.ingest.pdf_babeldoc import read_pdf_babeldoc
 
     _fake_inspection(monkeypatch)
     _bridge_returning(monkeypatch, _babeldoc_payload())

@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from copy import deepcopy
 
-from ...ingest.epub_reader import read_epub
-from ...ingest.pdf_reader import cached_epub_source
-from ...markup.contracts import ANNOTATION_META_KEY
-from ...markup.objects import OBJECT_RELATION, OBJECT_SCHEMA_VERSION
-from ...models.document import MINERU_EPUB_DIGEST, Document, Segment, uses_epub_template
-from ...storage.protocol import Storage
+from wenyi_core.formats.ingest.epub_reader import read_epub
+from wenyi_core.formats.ingest.pdf_reader import cached_epub_source
+from wenyi_core.formats.markup.contracts import ANNOTATION_META_KEY
+from wenyi_core.formats.markup.objects import OBJECT_SCHEMA_VERSION
+from wenyi_core.models import Document, Segment
+from wenyi_core.models.contexts import OBJECT_RELATION
+from wenyi_core.models.document import MINERU_EPUB_DIGEST, uses_epub_template
+from wenyi_core.storage import Storage
 
 
 def refresh_epub_objects(

@@ -12,7 +12,6 @@ from typing import Any
 from unittest.mock import patch
 
 import pytest
-from wenyi_core.agents.base import Agent
 from wenyi_core.config import Config, LLMConfig
 from wenyi_core.glossary.store import GlossaryStore
 from wenyi_core.llm.factory import build_client
@@ -36,6 +35,7 @@ from wenyi_core.llm.usage import (
 )
 from wenyi_core.models.document import Chapter, Document, Segment
 from wenyi_core.pipeline.orchestrator import Orchestrator
+from wenyi_core.steps.agents.base import Agent
 from wenyi_core.storage.file import FileStorage
 from wenyi_core.storage.run_store import source_sha256
 
@@ -1025,8 +1025,7 @@ class TestSourceIdentityAndExport(unittest.TestCase):
 
             self.assertEqual(resumed.config.source_lang, "ja")
             self.assertEqual(resumed.config.target_lang, "zh")
-            self.assertEqual(resumed._runtime.reviewer.src, "ja")
-            self.assertEqual(resumed._runtime.reviewer.tgt, "zh")
+            self.assertEqual(resumed._runtime.reviewer.languages, ("ja", "zh"))
 
     def test_manifest_without_source_hash_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:

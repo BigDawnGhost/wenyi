@@ -33,6 +33,7 @@ explore/
 !/apps/web/sandbox.html
 *.srt
 *.docx
+*.wenyi
 
 # Root Cargo workspace build directory shared by both crates.
 /target/

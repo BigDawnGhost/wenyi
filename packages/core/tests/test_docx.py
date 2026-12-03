@@ -17,12 +17,12 @@ from docx.shared import RGBColor
 from typer.testing import CliRunner
 from wenyi_cli.cli import app
 from wenyi_cli.commands.validation import resolve_output_format
-from wenyi_core.assemble.docx_writer import _assemble_docx
-from wenyi_core.assemble.writer import assemble
 from wenyi_core.config import Config
-from wenyi_core.document_styles.docx import merge_align_results, proportional_range_placements
-from wenyi_core.ingest.docx_reader import read_docx, read_docx_media
-from wenyi_core.ingest.segmenter import load_document
+from wenyi_core.formats.assemble.docx_writer import _assemble_docx
+from wenyi_core.formats.assemble.writer import assemble
+from wenyi_core.formats.ingest.docx_reader import read_docx, read_docx_media
+from wenyi_core.formats.ingest.segmenter import load_document
+from wenyi_core.formats.markup.docx_styles import merge_align_results, proportional_range_placements
 from wenyi_core.llm.providers.fake import FakeClient
 from wenyi_core.models.document import KIND_HEADING, KIND_TEXT
 from wenyi_core.storage.file import FileStorage
@@ -736,7 +736,7 @@ class TestDocxAssemble(unittest.TestCase):
                 raise OSError("simulated export interruption")
 
             with patch(
-                "wenyi_core.atomicio.os.replace",
+                "wenyi_core.files.publish.os.replace",
                 side_effect=interrupted_replace,
             ):
                 with self.assertRaises(OSError):

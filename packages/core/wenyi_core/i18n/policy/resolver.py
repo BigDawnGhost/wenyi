@@ -7,7 +7,7 @@ from dataclasses import asdict, replace
 from string import Template
 from typing import Any
 
-from ...agent_tools import BODY_TOOLS, NOTE_TOOLS, REVIEW_TOOLS, describe
+from ...models.agent_tools import BODY_TOOLS, NOTE_TOOLS, REVIEW_TOOLS, describe
 from ..genres import compose, require_genre
 from ..languages import honorific_rule, profile, require_language
 from ..resources import read_json, read_text

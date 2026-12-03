@@ -5,8 +5,8 @@ from __future__ import annotations
 from typing import cast
 
 import pytest
-from wenyi_core.agents.prompts import render_glossary
 from wenyi_core.config import _DEFAULT_CONFIG_YAML, Config
+from wenyi_core.glossary.rendering import render_glossary
 from wenyi_core.glossary.store import GlossaryTerm
 from wenyi_core.i18n import genres
 from wenyi_core.i18n.genres import Genre

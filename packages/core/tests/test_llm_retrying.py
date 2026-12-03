@@ -13,8 +13,6 @@ import httpx
 import httpx2
 import pytest
 from openai import APIConnectionError, APITimeoutError, OpenAI
-from wenyi_core.agents.synopsis import Synopsizer
-from wenyi_core.agents.translator import Translator
 from wenyi_core.config import Config, LLMConfig
 from wenyi_core.llm.limits import RequestCancelled
 from wenyi_core.llm.providers.deepseek import DeepSeekClient
@@ -28,6 +26,8 @@ from wenyi_core.llm.retrying import (
 )
 from wenyi_core.llm.router import RoutedLLMClient
 from wenyi_core.pipeline.orchestrator import Orchestrator
+from wenyi_core.steps.agents.synopsis import Synopsizer
+from wenyi_core.steps.agents.translator import Translator
 from wenyi_core.storage.file import FileStorage
 
 from tests.model_fixtures import model_config
@@ -208,9 +208,10 @@ def test_translation_truncation_uses_alignment_retry_and_paragraph_fallback(trun
     cfg.pipeline.align_retry_limit = 1
     translator = Translator(client, cfg)
 
-    assert translator.translate_batch(["First source.", "Second source."]) == ["First.", "Second."]
+    targets, conversation, _ = translator.draft_batch(["First source.", "Second source."])
+    assert targets == ["First.", "Second."]
     assert stub.completions.calls == truncated_attempts + len(successes)
-    assert (translator.last_batch_turn is None) == (truncated_attempts == 2)
+    assert (conversation is None) == (truncated_attempts == 2)
 
 
 def test_openai_sdk_retry_is_disabled():

@@ -44,7 +44,7 @@ def test_historical_calls_reconstruct_messages_outputs_and_share_results(tmp_pat
     with store.state_lock():
         archive.glossary((GlossaryTerm(source="one", target="改名", note="new note"),))
     monkeypatch.setattr(
-        "wenyi_core.agents.prompts.render_glossary",
+        "wenyi_core.glossary.rendering.render_glossary",
         lambda *_: pytest.fail("Replay used the current glossary renderer"),
     )
     assert archive.load_glossary(old_glossary)[0].target == "一"
@@ -234,8 +234,8 @@ def test_completed_paid_receipt_recovers_gap_before_stage_checkpoint(
 
 
 def test_missing_publication_result_is_not_silently_skipped(tmp_path, monkeypatch):
-    from wenyi_core.agents.precision import PrecisionError
     from wenyi_core.pipeline.orchestrator import Orchestrator
+    from wenyi_core.steps.agents.precision import PrecisionError
 
     store, config = _store(tmp_path), _config(tmp_path)
     service = Orchestrator(config, MeteredFakeClient(handler=Handler()))._translation
@@ -264,7 +264,7 @@ def test_missing_publication_result_is_not_silently_skipped(tmp_path, monkeypatc
 def test_old_reading_policy_checkpoints_are_preserved_but_not_continued(
     tmp_path, monkeypatch, boundary
 ):
-    from wenyi_core.agents import prompts
+    from wenyi_core.glossary import rendering
 
     store, config = _store(tmp_path), _config(tmp_path)
     term = GlossaryTerm("one", "一", reading="OLD_READING")
@@ -276,7 +276,7 @@ def test_old_reading_policy_checkpoints_are_preserved_but_not_continued(
         {key: value for key, value in old.binding.items() if key != "glossary_reading_source"}
     )
     old.key = f"precision/chapters/0/0-2/{old.fingerprint}"
-    render = prompts.render_glossary
+    render = rendering.render_glossary
     write = old.write
 
     def stop_after_draft(name, payload):
@@ -288,7 +288,7 @@ def test_old_reading_policy_checkpoints_are_preserved_but_not_continued(
         monkeypatch.setattr(old, "write", stop_after_draft)
     with monkeypatch.context() as context:
         context.setattr(
-            prompts,
+            rendering,
             "render_glossary",
             lambda terms, **_: render(terms, source_lang="ja"),
         )
@@ -323,13 +323,13 @@ def test_old_reading_policy_checkpoints_are_preserved_but_not_continued(
 
 
 def test_published_chapter_is_not_retranslated_after_reading_policy_change(tmp_path, monkeypatch):
-    from wenyi_core.agents import prompts
-    from wenyi_core.pipeline import precision
+    from wenyi_core.glossary import rendering
     from wenyi_core.pipeline.orchestrator import Orchestrator
+    from wenyi_core.pipeline.translate import precision
 
     store, config = _store(tmp_path), _config(tmp_path)
     store.upsert_term(GlossaryTerm("one", "一", reading="OLD_READING"))
-    render = prompts.render_glossary
+    render = rendering.render_glossary
 
     def old_identity(value):
         if isinstance(value, dict):
@@ -339,7 +339,7 @@ def test_published_chapter_is_not_retranslated_after_reading_policy_change(tmp_p
     with monkeypatch.context() as context:
         context.setattr(precision, "identity", old_identity)
         context.setattr(
-            prompts, "render_glossary", lambda terms, **_: render(terms, source_lang="ja")
+            rendering, "render_glossary", lambda terms, **_: render(terms, source_lang="ja")
         )
         Orchestrator(config, MeteredFakeClient(handler=Handler()))._translation.run(
             store, book_synopsis="synopsis"

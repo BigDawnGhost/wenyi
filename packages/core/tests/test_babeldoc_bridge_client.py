@@ -10,9 +10,9 @@ from unittest.mock import MagicMock, patch
 
 import httpx
 import pytest
-from wenyi_core.assemble.pdf_writer import _assemble_pdf
-from wenyi_core.ingest.pdf_babeldoc import _is_image_only_pdf, read_pdf_babeldoc
-from wenyi_core.pdf_bridge.client import BabeldocBridgeClient, BabeldocBridgeError
+from wenyi_core.formats.assemble.pdf_writer import _assemble_pdf
+from wenyi_core.formats.ingest.pdf_babeldoc import _is_image_only_pdf, read_pdf_babeldoc
+from wenyi_core.formats.pdf_bridge.client import BabeldocBridgeClient, BabeldocBridgeError
 
 
 class BabeldocBridgeClientTests(unittest.TestCase):
@@ -33,7 +33,7 @@ class BabeldocBridgeClientTests(unittest.TestCase):
             output = Path(directory) / "output.pdf"
             with (
                 patch.object(client, "health", return_value={"capabilities": capabilities}),
-                patch("wenyi_core.pdf_bridge.client.httpx.stream") as stream,
+                patch("wenyi_core.formats.pdf_bridge.client.httpx.stream") as stream,
             ):
                 with pytest.raises(BabeldocBridgeError, match="omission support"):
                     client.fillback(
@@ -66,7 +66,7 @@ class BabeldocBridgeClientTests(unittest.TestCase):
                         "capabilities": ["annotation-best-effort-v1"],
                     },
                 ),
-                patch("wenyi_core.pdf_bridge.client.httpx.stream") as stream,
+                patch("wenyi_core.formats.pdf_bridge.client.httpx.stream") as stream,
             ):
                 with pytest.raises(BabeldocBridgeError, match="protected object"):
                     client.fillback(
@@ -100,8 +100,8 @@ class BabeldocBridgeClientTests(unittest.TestCase):
             output.write_bytes(b"unchanged")
             with (
                 patch.object(client, "health", return_value={}),
-                patch("wenyi_core.pdf_bridge.client.httpx.stream", stream),
-                patch("wenyi_core.pdf_bridge.client._sleep"),
+                patch("wenyi_core.formats.pdf_bridge.client.httpx.stream", stream),
+                patch("wenyi_core.formats.pdf_bridge.client._sleep"),
                 pytest.raises(BabeldocBridgeError, match="interrupted"),
             ):
                 client.fillback("session", {"0:0": "text"}, out_path=output)
@@ -109,7 +109,7 @@ class BabeldocBridgeClientTests(unittest.TestCase):
             self.assertEqual(list(Path(directory).iterdir()), [output])
 
     def test_scoped_connection_keeps_saved_url_and_credentials_separate(self):
-        from wenyi_core.pdf_bridge.connection import (
+        from wenyi_core.formats.pdf_bridge.connection import (
             BridgeConnection,
             resolve_connection,
             use_bridge_connection,
@@ -121,7 +121,7 @@ class BabeldocBridgeClientTests(unittest.TestCase):
         )
         client = BabeldocBridgeClient(logical)
         with use_bridge_connection(lambda url: local):
-            with patch("wenyi_core.pdf_bridge.client.httpx.get") as get:
+            with patch("wenyi_core.formats.pdf_bridge.client.httpx.get") as get:
                 client.health()
                 self.assertEqual(get.call_args.args[0], local.url + "/health")
                 self.assertEqual(get.call_args.kwargs["headers"], local.headers)
@@ -137,10 +137,10 @@ class BabeldocBridgeClientTests(unittest.TestCase):
         translations = {f"0:{index}": f"译文 {index}" for index in range(33)}
         with (
             patch(
-                "wenyi_core.assemble.pdf_writer.fillback_from_store",
+                "wenyi_core.formats.assemble.pdf_writer.fillback_from_store",
                 return_value=("session", "http://bridge.test", translations, {}),
             ),
-            patch("wenyi_core.assemble.pdf_writer.BabeldocBridgeClient") as client_class,
+            patch("wenyi_core.formats.assemble.pdf_writer.BabeldocBridgeClient") as client_class,
         ):
             result = _assemble_pdf(
                 MagicMock(),
@@ -159,7 +159,7 @@ class BabeldocBridgeClientTests(unittest.TestCase):
 
     def test_health_wraps_connection_errors(self):
         client = BabeldocBridgeClient("http://127.0.0.1:9")
-        with patch("wenyi_core.pdf_bridge.client.httpx.get", side_effect=OSError("down")):
+        with patch("wenyi_core.formats.pdf_bridge.client.httpx.get", side_effect=OSError("down")):
             with self.assertRaises(BabeldocBridgeError):
                 client.health()
 
@@ -181,8 +181,10 @@ class BabeldocBridgeClientTests(unittest.TestCase):
                 "paragraphs": {"paragraphs": [{"id": "0:1", "source": "Hello world here"}]},
             }
             with (
-                patch("wenyi_core.pdf_bridge.client.httpx.get", return_value=health),
-                patch("wenyi_core.pdf_bridge.client.httpx.post", return_value=extract) as post,
+                patch("wenyi_core.formats.pdf_bridge.client.httpx.get", return_value=health),
+                patch(
+                    "wenyi_core.formats.pdf_bridge.client.httpx.post", return_value=extract
+                ) as post,
             ):
                 payload = client.extract(pdf_path, pages="15")
             self.assertEqual(payload["session_id"], "abc")
@@ -217,7 +219,7 @@ class BabeldocBridgeClientTests(unittest.TestCase):
         fake = MagicMock()
         fake.extract.return_value = payload
         with (
-            patch("wenyi_core.ingest.pdf_babeldoc.BabeldocBridgeClient", return_value=fake),
+            patch("wenyi_core.formats.ingest.pdf_babeldoc.BabeldocBridgeClient", return_value=fake),
             tempfile_directory() as cache_dir,
         ):
             doc = read_pdf_babeldoc(
@@ -262,7 +264,7 @@ class BabeldocBridgeClientTests(unittest.TestCase):
             self.assertFalse(_is_image_only_pdf("mixed.pdf"))
 
     def test_toc_splits_chapters_by_page(self):
-        from wenyi_core.ingest.pdf_babeldoc import _chapters_from_paragraphs
+        from wenyi_core.formats.ingest.pdf_babeldoc import _chapters_from_paragraphs
 
         paragraphs = [
             {
@@ -299,7 +301,7 @@ class BabeldocBridgeClientTests(unittest.TestCase):
         self.assertEqual(chapters[2].segments[1].meta.get("babeldoc_id"), "14:1")
 
     def test_toc_chapter_starts_reads_weaver(self):
-        from wenyi_core.ingest.pdf_babeldoc import toc_chapter_starts
+        from wenyi_core.formats.ingest.pdf_babeldoc import toc_chapter_starts
 
         pdf = Path("Molecular Biology (5th Ed) (Robert F. Weaver) (z.pdf")
         if not pdf.is_file():

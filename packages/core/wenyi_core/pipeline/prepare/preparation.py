@@ -11,15 +11,15 @@ import os
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from ...assemble.writer_common import validate_pdf_source_format
-from ...events import ProgressFn
-from ...i18n.languages import normalize_language
-from ...i18n.policy.models import Phase, content_hash
-from ...i18n.prompts import render
-from ...llm.errors import ProviderFailure, describe_provider_failure
-from ...models.document import Document
-from ...storage.protocol import Storage
-from ...storage.run_store import source_sha256
+from wenyi_core import detect_language
+from wenyi_core.events import ProgressFn
+from wenyi_core.files.source_hash import source_sha256
+from wenyi_core.formats.assemble.writer_common import validate_pdf_source_format
+from wenyi_core.i18n.policy.models import Phase, content_hash
+from wenyi_core.llm.errors import ProviderFailure, describe_provider_failure
+from wenyi_core.models import Document
+from wenyi_core.storage import Storage
+
 from ..run.language_policies import commit_revision, initialize_policies, translation_revision
 from .book_understanding import BookUnderstandingService
 from .epub_objects import refresh_epub_objects
@@ -28,6 +28,7 @@ from .input_preparation import (
     locate_input_storage,
     parse_document,
 )
+from .selection import select_paragraphs, update_selection
 
 if TYPE_CHECKING:
     from ..run.runtime import PipelineRuntime
@@ -54,7 +55,7 @@ class PreparationService:
         self._runtime = runtime
         self._mineru_token_resolver = mineru_token_resolver
         self._understanding = BookUnderstandingService(
-            runtime.config, runtime.synopsizer, runtime.analyzer, runtime.usage
+            runtime.config, runtime.analyst, runtime.usage
         )
 
     # State lookup and resume.
@@ -158,6 +159,9 @@ class PreparationService:
         source_hash: str,
     ) -> Storage:
         """Build a new run after source identity is established by initialization."""
+        if (select := self._runtime.customization.select) is not None:
+            # Before anything reads the text: rejected parts are not sampled or summarized.
+            select_paragraphs(doc.chapters, doc.meta.get("epub_annotation_contexts"), select)
         # For new auto-language runs, use model detection only; require an explicit language on failure.
         if self._runtime.config.source_lang in ("auto", "", None):
             if progress:
@@ -263,9 +267,9 @@ class PreparationService:
             return saved
         try:
             analysis = (
-                self._runtime.analyzer.analyze(sample, chapter_digests=digests)
+                self._runtime.analyst.analyze(sample, chapter_digests=digests)
                 if digests is not None
-                else self._runtime.analyzer.analyze(sample)
+                else self._runtime.analyst.analyze(sample)
             )
             store.write_artifact(key, analysis)
             return analysis
@@ -279,6 +283,8 @@ class PreparationService:
         self._runtime.apply_manifest_languages(manifest)
         if phase == "translation":
             self._runtime.require_glossary_note_access()
+            if (select := self._runtime.customization.select) is not None:
+                update_selection(store, select)
         if phase == "translation" and translation_revision(store, self._runtime.config):
             self._rebuild_analysis(store, manifest)
         return manifest
@@ -316,20 +322,11 @@ class PreparationService:
     def detect_language_ai(self, doc) -> str:
         """Return a supported language code, or surface model request failures distinctly."""
         # Use unlabeled source samples so sampling labels cannot contaminate language detection.
-        sample = self.sample_text(doc, labeled=False)[:1500]
-        if not sample.strip():
+        sample = self.sample_text(doc, labeled=False)
+        if not sample[:1500].strip():
             return ""
-        system = render("language_detector_system")
         try:
-            data = self._runtime.client.complete_json(
-                [
-                    {"role": "system", "content": system},
-                    {"role": "user", "content": sample},
-                ],
-                operation="language.detect",
-            )
-            code = (data.get("language") if isinstance(data, dict) else "") or ""
-            return normalize_language(str(code))
+            return detect_language(self._runtime.client, sample)
         except Exception as error:
             raise LanguageDetectionError(describe_provider_failure(error)) from error
 

@@ -23,7 +23,7 @@ from pathlib import Path, PureWindowsPath
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from starlette.responses import JSONResponse
-from wenyi_core.storage.io_path import plain_path, to_io_path
+from wenyi_core.files.io_path import plain_path, to_io_path
 from wenyi_core.storage.locks import FileLockHandle, StorageBusyError
 
 from . import paths

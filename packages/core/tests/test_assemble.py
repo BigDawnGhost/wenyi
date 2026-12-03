@@ -13,19 +13,19 @@ from unittest.mock import patch
 
 from bs4 import BeautifulSoup
 from bs4.element import Tag
-from wenyi_core.assemble.about import about_xhtml, append_about_page
-from wenyi_core.assemble.epub_package import EpubChapter, EpubTocEntry, write_epub
-from wenyi_core.assemble.epub_presentation import _rewrite_html_document
-from wenyi_core.assemble.html_renderer import _render_chapter_html, _render_segments_html
-from wenyi_core.assemble.html_resources import _package_html_resources
-from wenyi_core.assemble.html_source import _render_html_source
-from wenyi_core.assemble.writer import assemble
-from wenyi_core.assemble.writer_common import bilingual_out_path
 from wenyi_core.config import Config
+from wenyi_core.formats.assemble.about import about_xhtml, append_about_page
+from wenyi_core.formats.assemble.epub_package import EpubChapter, EpubTocEntry, write_epub
+from wenyi_core.formats.assemble.epub_presentation import _rewrite_html_document
+from wenyi_core.formats.assemble.html_renderer import _render_chapter_html, _render_segments_html
+from wenyi_core.formats.assemble.html_resources import _package_html_resources
+from wenyi_core.formats.assemble.html_source import _render_html_source
+from wenyi_core.formats.assemble.writer import assemble
+from wenyi_core.formats.assemble.writer_common import bilingual_out_path
+from wenyi_core.formats.ingest.segmenter import load_document
+from wenyi_core.formats.markup.segments import annotate_epub_resource
 from wenyi_core.glossary.store import GlossaryStore
-from wenyi_core.ingest.segmenter import load_document
 from wenyi_core.llm.providers.fake import FakeClient
-from wenyi_core.markup.segments import annotate_epub_resource
 from wenyi_core.models.document import Chapter, Segment
 from wenyi_core.pipeline.orchestrator import Orchestrator
 from wenyi_core.storage.file import FileStorage
@@ -492,7 +492,9 @@ class TestAssembleText(unittest.TestCase):
                 self.assertFalse(any(name.endswith(".tmp") for name in names))
 
     def test_about_template_tolerates_literal_dollar(self):
-        with patch("wenyi_core.assemble.about.read_text", return_value="Cost: $5 $unknown."):
+        with patch(
+            "wenyi_core.formats.assemble.about.read_text", return_value="Cost: $5 $unknown."
+        ):
             data = about_xhtml("zh-Hans", locale="en")
         self.assertIn(b"Cost: $5 $unknown.", data)
 
@@ -2317,7 +2319,7 @@ class TestTitleTranslation(unittest.TestCase):
             self.assertEqual(title.get_text(), "开篇")
 
     def test_rewrite_nav_and_ncx_labels(self):
-        from wenyi_core.assemble.epub_navigation import _rewrite_toc
+        from wenyi_core.formats.assemble.epub_navigation import _rewrite_toc
 
         toc_path = "toc.xhtml"
         entries = [
@@ -2366,7 +2368,7 @@ class TestEpubTocMisdetectRegression(unittest.TestCase):
     """
 
     def test_is_nav_rejects_chapter_body_with_content_toc_link(self):
-        from wenyi_core.assemble.epub_navigation import _is_nav
+        from wenyi_core.formats.assemble.epub_navigation import _is_nav
 
         chapter = (
             b'<html xmlns:epub="http://www.idpf.org/2007/ops"><body>'
@@ -2378,7 +2380,7 @@ class TestEpubTocMisdetectRegression(unittest.TestCase):
         self.assertFalse(_is_nav(chapter))
 
     def test_is_nav_accepts_explicit_toc_nav(self):
-        from wenyi_core.assemble.epub_navigation import _is_nav
+        from wenyi_core.formats.assemble.epub_navigation import _is_nav
 
         nav = (
             b'<html xmlns:epub="http://www.idpf.org/2007/ops"><body>'
@@ -2392,7 +2394,7 @@ class TestEpubTocMisdetectRegression(unittest.TestCase):
         )
 
     def test_rewrite_toc_skips_chapter_body_without_toc_nav(self):
-        from wenyi_core.assemble.epub_navigation import _rewrite_toc
+        from wenyi_core.formats.assemble.epub_navigation import _rewrite_toc
 
         chapter = (
             b'<html xmlns:epub="http://www.idpf.org/2007/ops"><body>'

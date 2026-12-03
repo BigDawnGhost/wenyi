@@ -102,6 +102,8 @@ wenyi translate book.epub
 
 See the [CLI guide](docs/guide/cli.md) for Windows commands and other providers.
 
+The same translation engine can be used from Python, for your own formats and workflows: [Python SDK](docs/sdk/index.md).
+
 ## Supported formats
 
 | Input | Export | What to expect |

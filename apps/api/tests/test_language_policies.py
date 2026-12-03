@@ -53,7 +53,7 @@ def test_policy_artifacts_resume_and_export_are_backend_neutral(storage, tmp_pat
     interrupted = Orchestrator(config, client=resumed, storage=storage)
     with monkeypatch.context() as patch:
         patch.setattr(
-            interrupted._runtime.analyzer,
+            interrupted._runtime.analyst,
             "analyze",
             lambda sample: (_ for _ in ()).throw(KeyboardInterrupt()),
         )

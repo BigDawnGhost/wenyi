@@ -7,13 +7,13 @@ from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
 import pytest
-from wenyi_core.assemble.writer import assemble
 from wenyi_core.config import Config
-from wenyi_core.ingest import mineru_api
-from wenyi_core.ingest.epub_reader import read_epub
-from wenyi_core.ingest.mineru_epub import convert_json
-from wenyi_core.ingest.pdf_reader import pdf_cache_epub_path
-from wenyi_core.ingest.source_hash import source_sha256
+from wenyi_core.files.source_hash import source_sha256
+from wenyi_core.formats.assemble.writer import assemble
+from wenyi_core.formats.ingest import mineru_api
+from wenyi_core.formats.ingest.epub_reader import read_epub
+from wenyi_core.formats.ingest.mineru_epub import convert_json
+from wenyi_core.formats.ingest.pdf_reader import pdf_cache_epub_path
 from wenyi_core.models.errors import MinerUError
 from wenyi_core.pipeline.prepare.input_preparation import parse_document
 from wenyi_core.storage.file import FileStorage
@@ -378,7 +378,7 @@ def test_nav_and_ncx_use_explicit_json_title_levels(tmp_path):
 
 @pytest.mark.parametrize("order", ["source_first", "target_first"])
 def test_translated_figure_has_one_bilingual_caption(tmp_path, order):
-    from wenyi_core.assemble import epub_native
+    from wenyi_core.formats.assemble import epub_native
 
     source = tmp_path / "sample.json"
     (tmp_path / "chart.gif").write_bytes(GIF)

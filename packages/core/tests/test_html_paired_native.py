@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import pytest
 from bs4 import BeautifulSoup
-from wenyi_core.alignment import target_digest
-from wenyi_core.assemble import html_renderer
-from wenyi_core.assemble.writer import assemble
-from wenyi_core.ingest.html_reader import annotate_html_document, read_html
-from wenyi_core.markup import _epub_native
-from wenyi_core.markup.contracts import ANNOTATION_META_KEY, HTML_ATTRIBUTE_META_KEY
+from wenyi_core.formats.assemble import html_renderer
+from wenyi_core.formats.assemble.writer import assemble
+from wenyi_core.formats.ingest.html_reader import annotate_html_document, read_html
+from wenyi_core.formats.markup import _epub_native
+from wenyi_core.formats.markup.contracts import ANNOTATION_META_KEY, HTML_ATTRIBUTE_META_KEY
 from wenyi_core.models.document import Segment
 from wenyi_core.storage.file import FileStorage
+from wenyi_core.text.alignment import target_digest
 
 
 def _annotate(html: str) -> tuple[str, list[Segment]]:

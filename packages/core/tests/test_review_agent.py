@@ -7,10 +7,6 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from wenyi_core.agents.review_arbiter import ReviewConflictArbiter
-from wenyi_core.agents.review_loop import (
-    ReviewAgentLoop,
-)
 from wenyi_core.llm.providers.fake import FakeClient
 from wenyi_core.llm.routing import inference_snapshot
 from wenyi_core.models.glossary import GlossaryTerm
@@ -22,6 +18,10 @@ from wenyi_core.review.conflicts import (
 )
 from wenyi_core.review.evidence import BookEvidenceIndex
 from wenyi_core.review.run_store import ReviewRunStore
+from wenyi_core.steps.agents.review_arbiter import ReviewConflictArbiter
+from wenyi_core.steps.agents.review_loop import (
+    ReviewAgentLoop,
+)
 
 from .review_fixtures import _chapter, _config, review_evidence
 

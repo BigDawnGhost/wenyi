@@ -13,8 +13,8 @@ from typing import TYPE_CHECKING
 
 from wenyi_backend.source_upload import format_for_suffix
 from wenyi_core.config import Config
-from wenyi_core.ingest.source_hash import source_sha256
-from wenyi_core.storage.io_path import require_sqlite_path
+from wenyi_core.files.io_path import require_sqlite_path
+from wenyi_core.files.source_hash import source_sha256
 
 from . import paths
 

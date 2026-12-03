@@ -15,6 +15,8 @@ from pydantic import BaseModel, Field
 KIND_TEXT = "text"
 KIND_HEADING = "heading"
 MINERU_EPUB_DIGEST = "mineru_epub_sha256"
+# Present on paragraphs a customized workflow leaves in the source language.
+SKIP_META_KEY = "skip_translation"
 
 
 def uses_epub_template(fmt: object, meta: object) -> bool:
@@ -51,7 +53,12 @@ class Chapter(BaseModel):
     @property
     def text_segments(self) -> list[Segment]:
         """Nonempty segments that need translation."""
-        return [s for s in self.segments if s.source.strip()]
+        return [s for s in self.segments if s.source.strip() and SKIP_META_KEY not in s.meta]
+
+    @property
+    def skipped(self) -> bool:
+        """Whether a customized workflow leaves out everything in this chapter."""
+        return not self.text_segments and any(SKIP_META_KEY in s.meta for s in self.segments)
 
 
 class Document(BaseModel):

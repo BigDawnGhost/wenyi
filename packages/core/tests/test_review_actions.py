@@ -7,11 +7,11 @@ from copy import deepcopy
 from typing import Any
 
 import pytest
-from wenyi_core.agents.review_actions import ReviewActionLoop
 from wenyi_core.config import Config
 from wenyi_core.llm.providers.fake import FakeClient
 from wenyi_core.llm.retrying import ProviderRequestError
 from wenyi_core.review.evidence import BookEvidenceIndex
+from wenyi_core.steps.agents.review_actions import ReviewActionLoop
 
 
 class StopAfterWrite(BaseException):

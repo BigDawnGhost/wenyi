@@ -6,25 +6,26 @@ import json
 from types import SimpleNamespace
 
 import pytest
-from wenyi_core.agents.annotation_aligner import target_digest
-from wenyi_core.agents.precision import PrecisionAgent, PrecisionInputs
-from wenyi_core.agents.reviewer import Reviewer
-from wenyi_core.assemble.export_view import ExportViewStore
-from wenyi_core.assemble.pdf_writer import _assemble_pdf
+from wenyi_core import Aligner
 from wenyi_core.config import Config
-from wenyi_core.ingest.pdf_babeldoc import (
+from wenyi_core.formats.assemble.export_view import ExportViewStore
+from wenyi_core.formats.assemble.pdf_writer import _assemble_pdf
+from wenyi_core.formats.ingest.pdf_babeldoc import (
     _fillback_text,
     _segment_from_para,
     annotations_from_store,
 )
+from wenyi_core.formats.pdf_bridge import BabeldocBridgeClient, BabeldocBridgeError
 from wenyi_core.llm.providers.fake import FakeClient
-from wenyi_core.markup.contexts import annotation_contexts_for_segments
+from wenyi_core.models.contexts import annotation_contexts_for_segments
 from wenyi_core.models.document import Chapter, Document, Segment
-from wenyi_core.pdf_bridge import BabeldocBridgeClient, BabeldocBridgeError
 from wenyi_core.pipeline.annotate.annotations import AnnotationService
 from wenyi_core.pipeline.run.runtime import PipelineRuntime
 from wenyi_core.pipeline.translate.translation_batch import BatchPlan, TranslationBatchExecutor
 from wenyi_core.review.evidence import BookEvidenceIndex
+from wenyi_core.steps.agents.annotation_aligner import target_digest
+from wenyi_core.steps.agents.precision import PrecisionAgent, PrecisionInputs
+from wenyi_core.steps.agents.reviewer import Reviewer
 from wenyi_core.storage.file import FileStorage
 from wenyi_core.storage.sqlite import SqliteStorage
 
@@ -366,16 +367,17 @@ def test_pdf_formula_fallback_is_forwarded_without_replacing_translation(project
     chapter.segments[0].meta["pdf_annotations"]["items"][0]["kind"] = "formula"
     project.save_chapter(chapter)
     annotations, _ = service()
-    annotations._runtime.annotation_aligner.client = FakeClient(handler=lambda *_: "{}")
+    client = FakeClient(handler=lambda *_: "{}")
+    annotations._runtime.aligner = Aligner.from_config(client, annotations._runtime.config)
     annotations.align_annotations_after_batch(0, chapter, 0, 1, project)
     before = project.load_chapter(0).model_dump()
     payload = annotations_from_store(project, {"0:0": chapter.segments[0].target})
     assert payload["0:0"]["placements"][0]["status"] == "fallback"
     assert project.load_chapter(0).model_dump() == before
-    calls = len(annotations._runtime.annotation_aligner.client.calls)
+    calls = len(client.calls)
     annotations.repair_fallbacks(project)
     assert project.load_chapter(0).model_dump() == before
-    assert len(annotations._runtime.annotation_aligner.client.calls) == calls
+    assert len(client.calls) == calls
 
 
 def test_pdf_assembly_keeps_valid_and_failed_items_in_the_same_translated_paragraph(
@@ -503,7 +505,7 @@ def test_pdf_client_sends_exact_alignment_payload(tmp_path, monkeypatch):
             )
         )
 
-    monkeypatch.setattr("wenyi_core.pdf_bridge.client.httpx.stream", stream)
+    monkeypatch.setattr("wenyi_core.formats.pdf_bridge.client.httpx.stream", stream)
     payload = {"0:0": {"target_digest": "digest", "placements": []}}
     client.fillback("session", {"0:0": "正文"}, out_path=tmp_path / "out.pdf", annotations=payload)
     assert requests == [
@@ -527,9 +529,9 @@ def test_pdf_client_logs_bridge_statistics_without_changing_export(tmp_path, mon
         headers={"X-Wenyi-PDF-Annotation-Stats": json.dumps(statistics)},
     )
     monkeypatch.setattr(
-        "wenyi_core.pdf_bridge.client.httpx.stream", lambda *a, **kw: nullcontext(response)
+        "wenyi_core.formats.pdf_bridge.client.httpx.stream", lambda *a, **kw: nullcontext(response)
     )
-    with caplog.at_level("INFO", logger="wenyi_core.pdf_bridge.client"):
+    with caplog.at_level("INFO", logger="wenyi_core.formats.pdf_bridge.client"):
         client.fillback("session", {"0:0": "中文译文"}, out_path=tmp_path / "out.pdf")
     assert (tmp_path / "out.pdf").read_bytes() == b"%PDF translated output"
     assert any("PDF annotation statistics:" in message for message in caplog.messages)

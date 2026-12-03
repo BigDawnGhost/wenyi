@@ -7,7 +7,6 @@ from copy import deepcopy
 from unittest.mock import Mock
 
 import pytest
-from wenyi_core.agents.prompts import numbered
 from wenyi_core.config import Config
 from wenyi_core.glossary.store import GlossaryStore
 from wenyi_core.i18n.prompts import render
@@ -15,6 +14,7 @@ from wenyi_core.llm.providers.fake import FakeClient
 from wenyi_core.models.document import Chapter, Document, Segment
 from wenyi_core.pipeline.orchestrator import Orchestrator
 from wenyi_core.pipeline.translate.title_translation import plan_titles
+from wenyi_core.steps.agents.prompts import numbered
 from wenyi_core.storage.file import FileStorage
 from wenyi_core.storage.protocol import Storage
 
@@ -68,7 +68,7 @@ def test_title_agent_uses_restored_languages_and_the_existing_request_protocol()
     client = FakeClient(handler=lambda *args: '{"titles": [" 开篇 "]}')
     runtime = Orchestrator(config, client)._runtime
     runtime.apply_manifest_languages({"source_lang": "fr", "target_lang": "zh"})
-    assert runtime.title_translator.translate(["Le début"], "A term") == ["开篇"]
+    assert runtime.translator.translate_titles(["Le début"], glossary={"début": "开始"}) == ["开篇"]
     assert client.calls[0]["operation"] == "translation.title"
     assert client.calls[0]["messages"] == [
         {
@@ -82,7 +82,7 @@ def test_title_agent_uses_restored_languages_and_the_existing_request_protocol()
                 src="fr",
                 tgt="zh",
                 n=1,
-                glossary="A term",
+                glossary="- début → 开始(term)",
                 numbered_titles=numbered(["Le début"]),
             ),
         },

@@ -6,14 +6,18 @@ import zipfile
 
 import pytest
 from bs4 import BeautifulSoup
-from wenyi_core.assemble.html_renderer import _render_plain_native, _render_segments_html
-from wenyi_core.assemble.html_resources import _embed_html_resources
-from wenyi_core.assemble.html_writer import _html_presentation
-from wenyi_core.assemble.writer import assemble
-from wenyi_core.ingest.html_reader import _extract_chapter, annotate_html_document, read_html
-from wenyi_core.markup import _epub_native
-from wenyi_core.markup.html import html_translation_targets
-from wenyi_core.markup.segments import _normalize_html_text, annotate_epub_resource
+from wenyi_core.formats.assemble.html_renderer import _render_plain_native, _render_segments_html
+from wenyi_core.formats.assemble.html_resources import _embed_html_resources
+from wenyi_core.formats.assemble.html_writer import _html_presentation
+from wenyi_core.formats.assemble.writer import assemble
+from wenyi_core.formats.ingest.html_reader import (
+    _extract_chapter,
+    annotate_html_document,
+    read_html,
+)
+from wenyi_core.formats.markup import _epub_native
+from wenyi_core.formats.markup.html import html_translation_targets
+from wenyi_core.formats.markup.segments import _normalize_html_text, annotate_epub_resource
 from wenyi_core.models.document import Segment
 from wenyi_core.storage.file import FileStorage
 

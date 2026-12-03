@@ -123,7 +123,7 @@ retranslation. A fully checkpointed batch skips both. Chapter completion follows
 its required batch and chapter-level work. Keep interruption tests at the boundaries
 between target persistence, alignment and glossary checkpointing.
 
-`wenyi_core.alignment` owns the format-independent text-location contract, not DOM,
+`wenyi_core.text.alignment` owns the format-independent text-location contract, not DOM,
 storage or provider behavior. `AlignmentUnit` requests points/ranges in immutable
 source/target text; `TextAligner` returns digest-bound `aligned` or `unresolved`
 placements. Offsets count Unicode characters. Unresolved placements have no offsets.
@@ -372,7 +372,7 @@ Every Fixer in a round reads the same immutable snapshot; patches are applied
 together afterward. Blind re-review reads the new shadow without earlier issue
 explanations. Evidence and arbitration recommendations do not modify the glossary.
 
-Read-only model tools are declared per consumer in `wenyi_core/agent_tools.py`.
+Read-only model tools are declared per consumer in `wenyi_core/models/agent_tools.py`.
 The same declarations generate prompt help and check request argument names.
 Bind handlers to one conversation's matched terms, translated window, or Review
 snapshot; never expose all handlers to every agent. Handlers enforce data access

@@ -25,8 +25,9 @@ CLI 源码启动和 Python 回归测试命令。
 ```text
 docs/
   index.md          # 文档站首页
-  guide/            # 安装、使用与部署
-  reference/        # 配置与格式查询
+  guide/            # 应用：安装、使用与部署
+  reference/        # 应用：配置与格式查询
+  sdk/              # Python SDK：getting-started/、manual/ 和 reference/
   development/      # 架构、开发、测试与发布
   zh/               # 简体中文，镜像相同主题
   images/           # 共享文档资源
@@ -35,7 +36,10 @@ docs/
 
 文档描述当前行为，并归入负责的主题。在现有章节中修改、合并、删除过时说明，
 不要追加 UI 移动记录或修复流水账。Desktop/Web 的共有操作集中在 `guide/workspace.md`，
-不维护两套重复手册。中英文同步，其他页面链接到主要说明，而不是复制正文。
+不维护两套重复手册。SDK 文档分三层：`getting-started/` 按顺序阅读，`manual/` 每页一个主题，
+`reference/` 列出全部公开名称。它面向初学者：示例是从上往下执行的完整程序，
+除非接口要求，否则不写类。代码只存在于文档页面里，`test_engine_docs.py` 会运行每一段，
+并把参考页与真实签名比对。中英文同步，其他页面链接到主要说明，而不是复制正文。
 完成的设计讨论和测试运行记录保留在 Git、PR 或发行历史中，只有长期有效的决策进入对应
 开发文档。完整维护规则见 [AGENTS.md](../../../AGENTS.md#文档维护)。
 

@@ -234,7 +234,7 @@ def test_core_wheel_requires_the_declared_license_texts(tmp_path, monkeypatch, f
     expression = "MIT" if fault == "wrong-license" else "GPL-3.0-only"
     with zipfile.ZipFile(wheel, "w") as archive:
         archive.writestr(resource, b"resource")
-        archive.writestr("wenyi_core/markup/_epub_native.abi3.so", b"extension")
+        archive.writestr("wenyi_core/formats/markup/_epub_native.abi3.so", b"extension")
         for name in ("COPYRIGHT-library.html", "licenses/MIT.txt", "licenses/Apache-2.0.txt"):
             if fault != "missing-stdlib":
                 archive.writestr(f"wenyi_core/_licenses/rust-std/{name}", b"toolchain notices")
@@ -753,7 +753,7 @@ def test_pypi_workflow_only_publishes_verified_release_artifacts():
     )
     assert wheel_builder["with"]["package-dir"] == "${{ steps.core.outputs.sdist }}"
     assert wheel_builder["env"]["CIBW_BUILD"] == "cp310-*"
-    assert "wenyi_core.markup._epub_native" in wheel_builder["env"]["CIBW_TEST_COMMAND"]
+    assert "wenyi_core.formats.markup._epub_native" in wheel_builder["env"]["CIBW_TEST_COMMAND"]
     assert any(
         "check_wheel_resources.py wheelhouse" in step.get("run", "") for step in wheels["steps"]
     )

@@ -6,12 +6,12 @@ import json
 import unittest
 
 import pytest
-from wenyi_core.agents.review_fixer import (
+from wenyi_core.llm.providers.fake import FakeClient
+from wenyi_core.steps.agents.review_fixer import (
     ProvisionalPatch,
     ReviewFixer,
     ReviewFixerProtocolError,
 )
-from wenyi_core.llm.providers.fake import FakeClient
 
 from .review_fixtures import _config
 

@@ -5,7 +5,7 @@ from zipfile import ZipFile
 
 import pytest
 from docx import Document
-from wenyi_core.ingest.docx_reader import read_docx
+from wenyi_core.formats.ingest.docx_reader import read_docx
 
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 REL = "http://schemas.openxmlformats.org/package/2006/relationships"

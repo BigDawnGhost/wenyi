@@ -5,7 +5,7 @@ from dataclasses import replace
 from typing import cast
 
 import pytest
-from wenyi_core.assemble.policy import export_plan
+from wenyi_core.formats.assemble.policy import export_plan
 from wenyi_core.i18n import languages
 from wenyi_core.i18n.policy.models import OperationBinding, OperationSpec, PolicyContext
 from wenyi_core.i18n.policy.registry import OPERATIONS

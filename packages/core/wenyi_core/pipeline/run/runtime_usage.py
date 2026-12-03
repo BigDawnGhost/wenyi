@@ -6,7 +6,7 @@ from contextlib import AbstractContextManager
 from threading import Lock
 from typing import Any, Protocol
 
-from ...llm.usage import empty_usage, merge_usage_summaries, usage_delta
+from wenyi_core.llm.usage import empty_usage, merge_usage_summaries, usage_delta
 
 
 class UsageSource(Protocol):

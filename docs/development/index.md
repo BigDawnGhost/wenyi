@@ -27,8 +27,9 @@ run tests against production projects or services.
 ```text
 docs/
   index.md          # Documentation site home
-  guide/            # Installation, use and deployment
-  reference/        # Configuration and format lookup
+  guide/            # Applications: installation, use and deployment
+  reference/        # Applications: configuration and format lookup
+  sdk/              # Python SDK: getting-started/, manual/ and reference/
   development/      # Architecture, development, tests and releases
   zh/               # The same topics in Simplified Chinese
   images/           # Shared documentation assets
@@ -38,6 +39,11 @@ docs/
 Describe current behavior at its owning topic. Update the relevant section in place
 and remove superseded text; do not append UI-movement reports or bugfix diaries.
 Shared Desktop/Web workflows belong in `guide/workspace.md`, not two parallel manuals.
+The SDK documentation has three layers: `getting-started/` is read in order, `manual/` has one
+page per topic, and `reference/` lists every public name. It is written for beginners: samples
+are complete programs that run from top to bottom, without classes unless the API requires
+one. The pages hold the only copy of this code. `test_engine_docs.py` runs every sample and
+compares the reference with the real signatures.
 Keep English and Chinese versions aligned and link to the authoritative explanation
 instead of copying it. Completed design discussions and test-run evidence belong in
 Git/PR/release history; retain only enduring decisions in the relevant development topic.

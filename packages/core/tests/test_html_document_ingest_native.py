@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import pytest
-from wenyi_core.assemble.writer import assemble
-from wenyi_core.ingest import html_reader
-from wenyi_core.markup import _epub_native
+from wenyi_core.formats.assemble.writer import assemble
+from wenyi_core.formats.ingest import html_reader
+from wenyi_core.formats.markup import _epub_native
 from wenyi_core.models.document import Segment
 from wenyi_core.storage.file import FileStorage
 

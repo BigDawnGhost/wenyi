@@ -66,7 +66,7 @@ def test_timing_write_failure_preserves_previous_ledger_and_original_error(tmp_p
     def fail_replace(*args):
         raise OSError("disk full")
 
-    monkeypatch.setattr("wenyi_core.storage.atomic_write.os.replace", fail_replace)
+    monkeypatch.setattr("wenyi_core.files.atomic_write.os.replace", fail_replace)
     with pytest.raises(RuntimeError, match="workflow failed"):
         with RunTimer("translate") as timer:
             timer.store = store

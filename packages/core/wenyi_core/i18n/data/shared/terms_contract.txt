@@ -1,0 +1,5 @@
+Fixed output contract:
+- source must be the exact spelling used in the source text; target must be the wording the supplied translation actually uses. Skip an entry if either is missing.
+- type is one of person, place, organization, term, technique, item, setting, appellation, honorific, speech or fixed_expression. gender is male, female or unknown. aliases lists other source spellings of the same entity.
+- scope is stable for wording that should be the same everywhere, otherwise contextual; only stable entries are used.
+- Return only a JSON object: {"terms":[{"source":"","target":"","type":"person","scope":"stable","gender":"unknown","aliases":[],"note":""}]}. Return {"terms":[]} if there are none.

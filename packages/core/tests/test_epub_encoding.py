@@ -6,11 +6,11 @@ from zipfile import ZipFile
 
 import pytest
 from bs4 import BeautifulSoup, UnicodeDammit
-from wenyi_core.assemble.writer import assemble
-from wenyi_core.ingest.epub_reader import peek_epub_title, read_epub
-from wenyi_core.markup import epub_dom
-from wenyi_core.markup.contracts import INLINE_META_KEY
-from wenyi_core.markup.segments import annotate_epub_resource
+from wenyi_core.formats.assemble.writer import assemble
+from wenyi_core.formats.ingest.epub_reader import peek_epub_title, read_epub
+from wenyi_core.formats.markup import epub_dom
+from wenyi_core.formats.markup.contracts import INLINE_META_KEY
+from wenyi_core.formats.markup.segments import annotate_epub_resource
 from wenyi_core.models.document import Chapter, Document
 from wenyi_core.storage.file import FileStorage
 

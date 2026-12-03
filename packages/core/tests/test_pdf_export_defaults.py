@@ -11,10 +11,10 @@ import pytest
 from pypdf import PdfReader
 from typer.testing import CliRunner
 from wenyi_cli.cli import app
-from wenyi_core.assemble.writer import assemble
 from wenyi_core.config import Config
-from wenyi_core.ingest.pdf_babeldoc import read_pdf_babeldoc
-from wenyi_core.ingest.pdf_reader import read_pdf
+from wenyi_core.formats.assemble.writer import assemble
+from wenyi_core.formats.ingest.pdf_babeldoc import read_pdf_babeldoc
+from wenyi_core.formats.ingest.pdf_reader import read_pdf
 from wenyi_core.llm.providers.fake import FakeClient
 from wenyi_core.models.document import Chapter, Document, Segment
 from wenyi_core.pipeline.orchestrator import Orchestrator
@@ -33,7 +33,7 @@ def test_babeldoc_epub_reflows_saved_paragraphs_without_html_anchors(
     source = tmp_path / "book.pdf"
     source.write_bytes(pdf_bytes(["Source text"]))
     monkeypatch.setattr(
-        "wenyi_core.pdf_bridge.BabeldocBridgeClient.extract",
+        "wenyi_core.formats.pdf_bridge.BabeldocBridgeClient.extract",
         lambda *a, **kw: {
             "session_id": "offline",
             "paragraphs": {"paragraphs": [{"id": "0:0", "page": 0, "source": "Source text"}]},
@@ -132,7 +132,7 @@ def pdf_project(tmp_path, monkeypatch):
         Path(out_path).write_bytes(pdf_bytes(["Translated page"]))
         return str(out_path)
 
-    monkeypatch.setattr("wenyi_core.pdf_bridge.BabeldocBridgeClient.fillback", fillback)
+    monkeypatch.setattr("wenyi_core.formats.pdf_bridge.BabeldocBridgeClient.fillback", fillback)
     return config, source, requests
 
 
@@ -270,7 +270,7 @@ def _initialize_mineru(pdf_project, monkeypatch):
         downloaded.write_bytes(result.getvalue())
         return [downloaded]
 
-    monkeypatch.setattr("wenyi_core.ingest.mineru_api.MinerUApi.submit_batch", submit)
+    monkeypatch.setattr("wenyi_core.formats.ingest.mineru_api.MinerUApi.submit_batch", submit)
     monkeypatch.setenv("MINERU_API_KEY", "offline")
     monkeypatch.setattr(
         "wenyi_core.pipeline.prepare.input_preparation.load_document",

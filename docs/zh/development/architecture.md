@@ -7,15 +7,69 @@
 
 ```text
 CLI / Web / Desktop
-  → Orchestrator
-    → Run / Prepare / Translate / Annotate / Review / Autofix / Finalize
-      → agents / ingest / glossary / assemble / Storage ports
+  → pipeline/            内置流程，像其他程序一样导入 wenyi_core
+    → import wenyi_core
+      → steps/           公开的模型步骤 → steps/agents/ → llm/
+      → formats/         Reader 与 Writer
+      → text/            单元、富文本、位置与 token 计数
+    → glossary/ review/ storage/ llm/ i18n/    已保存书籍的记录与服务
+      → models/ files/   不依赖其他包的数据类型和文件工具
 ```
 
 Core 不导入 CLI 或 HTTP 框架。Orchestrator 装配服务、路由步骤并管理锁作用域，
-不直接调用领域函数，也不拥有线程池。Agent 不依赖 pipeline 编排或具体状态存储。
-共享标记和样式策略不依赖 LLM 或特定 Writer。
+不直接调用领域函数，也不拥有线程池。Pipeline 服务通过[公开的引擎步骤](#engine)调用模型，
+不直接使用 `steps/agents/`。Agent 不依赖 pipeline 编排或具体状态存储。
+`formats/` 不依赖步骤、LLM client 或 pipeline。
 BabelDOC 保持外部 HTTP 服务，不成为 Core 的 AGPL 依赖。
+
+<a id="engine"></a>
+
+## 翻译引擎
+
+`import wenyi_core` 是公开 API，供他人编写自己的翻译流程。用法见[Python SDK 文档](../sdk/index.md)，
+本节只说明内部规则，由 `packages/core/tests/test_architecture_boundaries.py` 检查。
+
+| 部分 | `wenyi_core/` 下的模块 |
+|---|---|
+| 公开名称 | `__init__.py`，列出每个名称及定义它的模块 |
+| 文本与单元 | `text/units.py`、`text/richtext.py`；`text/markers.py` 让占位符随请求往返，`text/alignment/` 定义不可变文本中的位置 |
+| 入口 | `engine.py`：一个对象掌管模型、语言和提示词，每项工作对应一个方法。它只是组合下列部分，不增加它们自己做不到的事。 |
+| 模型步骤 | `steps/`，每个公开类或同类的几个步骤一个模块；`steps/base.py` 负责创建，`steps/customization.py` 存放提示词相关的选择 |
+| 提示词与回答协议 | `steps/agents/`，只供步骤使用 |
+| 可续跑状态 | `project.py` |
+| 模型连接与并发 | `llm/connection.py` 把名称和 `Model` 设置转换成各端应用使用的路由配置；`llm/providers/function.py` 让调用方的函数享有与内置 provider 相同的重试、限额和记账。`concurrency.py` 并行执行请求。 |
+| 内置格式 | `formats/documents.py`，建立在 `formats/ingest/`、`formats/assemble/`、`formats/markup/` 和 `formats/pdf_bridge/` 之上 |
+| 内置流程 | `pipeline/`；`pipeline/workflow.py` 为库的使用者包装它，可更改的选择在 `pipeline/customization.py` |
+
+- **导入路径是 API，目录不是。** 外部程序只从 `wenyi_core` 导入名称。模块可以搬动，
+  只要 `__init__.py` 跟着改。目录或模块不能与公开名称同名，否则导入它会顶掉那个名称。
+- **格式负责两头。** 格式提取有序的 `Unit`，再把它们写回文件。引擎从不解读 `Unit.meta`
+  以及区间、占位符的数据。`steps/`、`text/` 和 `project.py` 不导入 `formats/`、pipeline 或书籍存储，
+  存储协议是唯一的例外。`engine.py` 连接两边：需要时读取文档，并把写出文档的函数交给项目。
+- **`formats/documents.py` 与其他格式地位相同。** 它与引擎之间只交换单元。
+  新的翻译流程不应需要知道自己在翻译哪种格式。
+- **Pipeline 没有特权。** 它像外部程序一样用绝对路径导入 `wenyi_core`，相对导入只用于自己内部。
+  模型步骤一律来自包的根。除此之外，它可以导入任何带状态的流程都需要的包：配置、错误、事件、文件、
+  术语、语言资源、LLM client、数据模型、Review 记录、存储、文本和计时。
+  有一项测试会把这个目录复制成另一个名字，并要求得到同样的请求和同样的成品。
+- **衔接已保存书籍状态与 Reader/Writer 的其余导入**逐名列在 `PIPELINE_FORMAT_IMPORTS` 中。
+  这份清单只能缩短：pipeline 需要新能力时，应当让外部流程也具备同样的能力。
+- **只有 `pipeline/workflow.py` 和各端应用了解 Orchestrator。** 自定义措辞会成为已冻结语言策略的
+  一部分（`i18n/policy/overrides.py`），缓存和已保存的策略因此能够识别它。
+- **导入这个包要保持轻量。** 导入任何子模块都会先执行 `wenyi_core/__init__.py`，
+  所以公开名称在首次使用时才解析。不使用 `read` 和 `write` 时，引擎不加载文档解析器。
+
+所有模型步骤都继承 `steps/base.py` 的 `ModelStep`。子类声明要创建的 Agent，以及哪些提示词模板接收
+`instructions`。只有同时声明了固定输出契约的步骤才接受用 `system` 替换提示词；
+契约保存在 `i18n/data/shared/*_contract.txt`，会追加到替换后的提示词末尾。
+公开构造函数根据两种语言建立私有 `Config`；pipeline 使用 `from_config` 共享本次运行的配置和
+已冻结的语言策略，并调用同一个类的文本级方法，因此两条路径共用提示词、回答校验和恢复逻辑。
+
+改进某项模型任务时，改步骤或它的 Agent，让两类流程都受益；检查点、事件和书籍特有的决策放在 pipeline。
+`engine.TASKS` 把每个方法名对应到步骤、提示词和操作，所以 `models=` 与 `prompts=` 不需要内部名称；
+引擎增加方法时在这里登记。引擎的客户端会把未注册的操作名路由到翻译模型，方便调用方给自己的请求命名；
+由配置构建的流程仍然拒绝未注册的操作。`Model` 可以直接接收 API 密钥，因为密钥归调用方所有；
+它只留在内存里，不进入配置、项目文件、事件或日志。引擎的项目文件不是书籍状态，各端应用都不读取或迁移它。
 
 ## 职责地图
 
@@ -27,17 +81,17 @@ Core 路径相对于 `packages/core/wenyi_core/`；应用与包路径相对于�
 | HTTP 应用 | `packages/backend/wenyi_backend/` 提供共享路由、schema、应用服务与平台端口。每个 app 和 worker 接收自身 backend context；平台适配器提供持久化、任务调度、凭据与进度遥测。 |
 | Backend 执行 | `packages/backend/wenyi_backend/execution/` 分离类型化请求、工作流生命周期、领域操作与导出协调；`bindings.py` 显式注入项目/任务端口及现有平台服务，`wenyi_backend/workers/tasks.py` 保留稳定调度入口。 |
 | 用户界面 | `packages/ui/` 提供共享页面、组件与界面翻译；`apps/web/` 和 `apps/desktop/frontend/` 提供独立入口与平台服务。只有 Desktop 包含原生导入/保存和凭据适配。 |
-| Pipeline 目录结构 | `pipeline/` 按子阶段分组：`run/`（运行时、用量检查点、语言策略）、`prepare/`（原文解析、预扫、全书理解）、`translate/`（批次、术语、标题、上下文、精修）、`annotate/`（EPUB 注释、DOCX 样式）、`review/`、`autofix/` 与 `finalize/`。`pipeline/__init__.py` 转出全部模块，扁平与分子包两种 import 路径都可用。 |
+| Pipeline 目录结构 | `pipeline/` 按子阶段分组：`run/`（运行时、用量检查点、语言策略）、`prepare/`（原文解析、预扫、全书理解）、`translate/`（批次、术语、标题、上下文、精修）、`annotate/`（EPUB 注释、DOCX 样式）、`review/`、`autofix/` 与 `finalize/`。 |
 | 流程路由 | `pipeline/orchestrator.py` 位于包顶层，装配服务、路由步骤并管理锁作用域，领域工作留在具体服务中。 |
 | 原文准备 | `pipeline/prepare/input_preparation.py` 负责无模型解析、源文/配置身份与原文快照，由 CLI `parse`、Backend 预览和 `PreparationService` 共用。`packages/backend/wenyi_backend/source_view.py` 提供未初始化章节的只读原文投影；`pipeline/prepare/preparation.py` 协调初始化，并最后提交 manifest。 |
-| 全书理解 | `pipeline/prepare/book_understanding.py` 拥有章节 digest、全书 synopsis、稳定顺序并发与可续跑缓存，显式接收 Agent/配置/用量，不接收整个 Runtime。 |
-| 运行时与记账 | `pipeline/run/runtime.py` 装配 client/Agent 并绑定语言与计时；`pipeline/run/runtime_usage.py` 拥有唯一用量检查点，通过消费者所需的账本协议执行可恢复书籍/Review 发布。 |
-| 翻译 | `pipeline/translate/translation.py` 协调翻译；`translation_batch.py` 返回显式批次结果；`title_translation.py` 处理标题。 |
+| 全书理解 | `pipeline/prepare/book_understanding.py` 拥有章节 digest、全书 synopsis、稳定顺序并发与可续跑缓存，显式接收 `Analyst` 步骤、配置和用量，不接收整个 Runtime。 |
+| 运行时与记账 | `pipeline/run/runtime.py` 装配 client 与共享的模型步骤（`Analyst`、`Translator`、`Polisher`、`Reviewer`、`TermExtractor`、`Aligner`），并绑定语言与计时；`pipeline/run/runtime_usage.py` 拥有唯一用量检查点，通过消费者所需的账本协议执行可恢复书籍/Review 发布。 |
+| 翻译 | `pipeline/translate/translation.py` 协调翻译：`translate_chapter` 遍历批次，再由几个小方法分别负责续跑、准备、翻译和收尾。`translation_batch.py` 返回显式批次结果；`title_translation.py` 处理标题。 |
 | 全书审校 | `pipeline/review/review_workflow.py` 协调会话；`review_checkpoint.py`、`review_rounds.py`、`review_chunks.py` 和 `review_results.py` 分别处理恢复、决策、执行和结果。 |
 | 自动修复 | `pipeline/autofix/review_autofix.py` 协调独立发布服务；`autofix_candidates.py`、`autofix_plan.py` 和 `autofix_publish.py` 分离候选、可恢复索引与正式译文写回。 |
-| 审校 Agent | `agents/review_*.py` 负责模型交互；`review/` 提供共享证据、类型和运行产物，不依赖 pipeline 编排。 |
-| EPUB / HTML | `markup/` 定义注释、ruby 与段落状态约定；`packages/core/rust/` 负责 EPUB 解析、模板回填和 EPUB 3 打包。Python 的 HTML 处理及其他格式适配仍在 `ingest/` 与 `assemble/`。 |
-| DOCX | `document_styles/docx.py` 负责纯样式策略；DOCX Reader 和 Writer 负责解析与文档生成。 |
+| Agent | `steps/agents/` 实现[公开步骤](#engine)背后的提示词与回答协议，只有公开步骤会创建 Agent。`review/` 提供共享证据、类型和运行产物，不依赖 pipeline 编排。 |
+| EPUB / HTML | `formats/markup/` 定义注释与段落状态约定；`models/contexts.py` 把已保存的注释投影成供模型参考的资料，`text/ruby.py` 负责注音记法；`packages/core/rust/` 负责 EPUB 解析、模板回填和 EPUB 3 打包。Python 的 HTML 处理及其他格式适配仍在 `formats/ingest/` 与 `formats/assemble/`。 |
+| DOCX | `formats/markup/docx_styles.py` 负责纯样式策略；DOCX Reader 和 Writer 负责解析与文档生成。 |
 | 持久化 | 领域服务使用 `storage/protocol.py`；CLI 使用 `storage/file.py`，Desktop 为目录库中已登记项目库位置解析出的各项目目录注入 `storage/sqlite.py`，Web 注入 `apps/api/wenyi_api/storage_pg.py` 保存 PostgreSQL 状态。 |
 | 设置重建 | `config_rebuild.py` 按当前 Core schema 校验已保存字段；`packages/backend/wenyi_backend/config_rebuild.py` 应用全局／项目作用域，各平台拥有备份与替换。 |
 | CLI 文件迁移 | `storage/file_migrations.py` 拥有显式本地账本枚举、校验、原始字节备份、运行锁与原子发布；CLI 处理参数和展示，不发现 Web/Desktop 状态。 |

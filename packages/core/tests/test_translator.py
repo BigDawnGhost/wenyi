@@ -7,10 +7,10 @@ import re
 import unittest
 
 import pytest
-from wenyi_core.agents.translator import Translator
 from wenyi_core.config import Config
 from wenyi_core.i18n.prompts import template
 from wenyi_core.llm.providers.fake import FakeClient
+from wenyi_core.steps.agents.translator import Translator
 
 
 def _count_segments(user_content: str) -> int:

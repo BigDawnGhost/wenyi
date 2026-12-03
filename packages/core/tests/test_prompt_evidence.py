@@ -4,19 +4,20 @@ import json
 from dataclasses import replace
 
 import pytest
-from wenyi_core.agents.polisher import Polisher
-from wenyi_core.agents.precision import PrecisionAgent, PrecisionInputs
-from wenyi_core.agents.prompts import render_glossary
-from wenyi_core.agents.review_fixer import ReviewFixer
-from wenyi_core.agents.reviewer import Reviewer
-from wenyi_core.agents.translator import Translator
+import wenyi_core as steps
 from wenyi_core.config import Config
+from wenyi_core.glossary.rendering import render_glossary
 from wenyi_core.i18n import prompts
 from wenyi_core.i18n.policy.models import PolicyContext
 from wenyi_core.i18n.policy.resolver import resolve_policy
 from wenyi_core.llm.providers.fake import FakeClient
 from wenyi_core.models.glossary import GlossaryTerm
 from wenyi_core.pipeline.translate.translation_batch import TranslationBatchExecutor
+from wenyi_core.steps.agents.polisher import Polisher
+from wenyi_core.steps.agents.precision import PrecisionAgent, PrecisionInputs
+from wenyi_core.steps.agents.review_fixer import ReviewFixer
+from wenyi_core.steps.agents.reviewer import Reviewer
+from wenyi_core.steps.agents.translator import Translator
 
 from tests.pipeline_fixtures import batch_plan as _plan
 
@@ -175,9 +176,9 @@ def test_batch_forwards_local_notes_and_sources_to_polish(invalid_continuation):
     config = Config.from_dict({"llm": {"preset": "fake"}, "pipeline": {"glossary_note_workers": 1}})
     client = FakeClient(handler=handler)
     plan = replace(_plan(["ally speaks."]), terms=tuple(_terms()))
-    result = TranslationBatchExecutor(Translator(client, config), Polisher(client, config)).execute(
-        plan, polish=True
-    )
+    result = TranslationBatchExecutor(
+        steps.Translator.from_config(client, config), steps.Polisher.from_config(client, config)
+    ).execute(plan, polish=True)
     assert result.targets == ("润色",)
     for call in client.calls:
         assert _terms()[0].note in call["messages"][1]["content"]

@@ -338,7 +338,7 @@ def test_review_guidance_controls_completed_and_interrupted_reuse(tmp_path, inte
 
 
 def test_evidence_trace_is_reused_only_under_the_same_model(tmp_path):
-    from wenyi_core.agents.review_actions import ReviewActionLoop
+    from wenyi_core.steps.agents.review_actions import ReviewActionLoop
 
     from tests.review_fixtures import review_evidence
 

@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from typing import cast
 
 import pytest
-from wenyi_core.assemble.writer_common import bilingual_out_path
+from wenyi_core.formats.assemble.writer_common import bilingual_out_path
 from wenyi_core.models.errors import ExportPartialError
 from wenyi_core.pipeline.finalize.finalization import AssemblyService
 from wenyi_core.storage.protocol import Storage
@@ -44,8 +44,8 @@ def _run(service: AssemblyService, tmp_path) -> list[str]:
 @pytest.fixture()
 def export_env(monkeypatch):
     """Patch plan building/persistence and the writer; expose a call recorder."""
-    import wenyi_core.assemble.policy as policy_module
-    import wenyi_core.assemble.writer as writer_module
+    import wenyi_core.formats.assemble.policy as policy_module
+    import wenyi_core.formats.assemble.writer as writer_module
     import wenyi_core.pipeline.finalize.finalization as finalization_module
 
     env = SimpleNamespace(calls=[], results={})

@@ -8,14 +8,14 @@ from typing import Literal
 
 import pytest
 from bs4 import BeautifulSoup, Tag
-from wenyi_core.alignment import target_digest
-from wenyi_core.alignment.objects import resolve_objects
-from wenyi_core.assemble.html_renderer import _render_segments_html
-from wenyi_core.assemble.writer import assemble
-from wenyi_core.ingest.epub_reader import read_epub
-from wenyi_core.markup.objects import object_anchors
+from wenyi_core.formats.assemble.html_renderer import _render_segments_html
+from wenyi_core.formats.assemble.writer import assemble
+from wenyi_core.formats.ingest.epub_reader import read_epub
+from wenyi_core.formats.markup.objects import object_anchors
 from wenyi_core.models.document import Segment
 from wenyi_core.storage.file import FileStorage
+from wenyi_core.text.alignment import target_digest
+from wenyi_core.text.alignment.objects import resolve_objects
 
 
 def required_tag(root: Tag, selector: str) -> Tag:

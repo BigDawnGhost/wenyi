@@ -9,9 +9,9 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from ..files.atomic_write import sync_directory, write_text_atomic
+from ..files.io_path import to_io_path
 from ..models.document import Chapter
-from .atomic_write import sync_directory, write_text_atomic
-from .io_path import to_io_path
 
 JOURNAL_NAME = ".chapter-publication.json"
 JOURNAL_TEMPORARY_PREFIX = f"{JOURNAL_NAME}."

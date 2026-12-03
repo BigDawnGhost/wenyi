@@ -2,19 +2,18 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from copy import deepcopy
 from dataclasses import dataclass
 from functools import cache
 from typing import Any
 
-from ...agents import prompts
-from ...agents.title_translator import TitleOutputError, TitleTranslator
-from ...events import ProgressFn, emit_progress
-from ...glossary.store import GlossaryStore
-from ...models.document import Chapter, uses_epub_template
-from ...models.glossary import GlossaryTerm
-from ...storage.protocol import Storage
+from wenyi_core import TitleOutputError, Translator
+from wenyi_core.events import ProgressFn, emit_progress
+from wenyi_core.glossary import GlossaryStore
+from wenyi_core.models import Chapter, GlossaryTerm
+from wenyi_core.models.document import uses_epub_template
+from wenyi_core.storage import Storage
 
 
 def _flat(value: object) -> str:
@@ -117,8 +116,13 @@ def _heading_targets(chapters: Mapping[int, Chapter]) -> dict[str, tuple[str, st
 def plan_titles(
     manifest: dict[str, Any],
     chapters: Mapping[int, Chapter] | Callable[[], Mapping[int, Chapter]],
+    *,
+    skipped: Collection[int] = (),
 ) -> TitlePlan:
-    """Plan titles without mutating inputs, loading chapters only for heading candidates."""
+    """Plan titles without mutating inputs, loading chapters only for heading candidates.
+
+    Titles of ``skipped`` chapters stay as they are, like the chapters themselves.
+    """
     copied = deepcopy(manifest)
     raw_meta = copied.get("meta")
     meta = raw_meta if isinstance(raw_meta, dict) else {}
@@ -167,10 +171,12 @@ def plan_titles(
                 row["title_translated"] = linked[1].strip()
                 plan.changed = True
 
+    left_out = [row for row in copied.get("chapters", []) if row.get("index") in skipped]
+    left_entries = {row.get("toc_entry_id") for row in left_out if row.get("toc_entry_id")}
     plan.pending = [
         TitleRequest(entry, _flat(entry.get("title")))
         for entry in entries
-        if not entry.get("title_translated")
+        if not entry.get("title_translated") and entry.get("entry_id") not in left_entries
     ]
     plan.pending.extend(
         TitleRequest(row, _flat(row.get("title")))
@@ -178,6 +184,7 @@ def plan_titles(
         if _flat(row.get("title"))
         and not row.get("title_translated")
         and not row.get("toc_entry_id")
+        and row.get("index") not in skipped
     )
 
     if (
@@ -282,7 +289,7 @@ def _store_navigation_terms(plan: TitlePlan, glossary: Storage | GlossaryStore) 
 class TitleTranslationService:
     """Own title planning, manifest commits and title events under the caller's book lock."""
 
-    def __init__(self, translator: TitleTranslator) -> None:
+    def __init__(self, translator: Translator) -> None:
         self._translator = translator
 
     def run(
@@ -290,6 +297,8 @@ class TitleTranslationService:
         store: Storage,
         glossary: Storage | GlossaryStore,
         progress: ProgressFn | None = None,
+        *,
+        skipped: Collection[int] = (),
     ) -> None:
         """Reuse complete headings, then translate and commit only pending title batches."""
         manifest = store.load_manifest()
@@ -301,7 +310,7 @@ class TitleTranslationService:
                 if isinstance(row.get("index"), int)
             }
 
-        plan = plan_titles(manifest, load_chapters)
+        plan = plan_titles(manifest, load_chapters, skipped=skipped)
         if plan.changed:
             store.save_manifest(plan.manifest)
         if not plan.pending:
@@ -313,13 +322,11 @@ class TitleTranslationService:
 
         batches = title_batches(plan.pending)
         completed = 0
-        glossary_text = prompts.render_glossary(
-            glossary.all_terms(), source_lang=self._translator.src
-        )
+        terms = glossary.all_terms()
         for batch_index, batch in enumerate(batches):
             titles = [item.source for item in batch]
             try:
-                translated = self._translator.translate(titles, glossary_text)
+                translated = self._translator.translate_titles(titles, glossary=terms)
             except TitleOutputError as error:
                 store.log_event(
                     "titles_translation_rejected",

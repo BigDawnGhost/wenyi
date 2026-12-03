@@ -15,7 +15,7 @@ import httpx
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
-from wenyi_core.pdf_bridge.client import BabeldocBridgeError
+from wenyi_core.formats.pdf_bridge.client import BabeldocBridgeError
 from wenyi_desktop import plugin_packages as packages
 from wenyi_desktop.babeldoc_plugin import (
     DEFAULT_BRIDGE,

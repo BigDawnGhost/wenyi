@@ -24,7 +24,7 @@ from dataclasses import asdict
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from ..agents import prompts
+from ..glossary import rendering
 from ..models.glossary import GlossaryTerm
 from .protocol import ArtifactStorage
 
@@ -209,7 +209,7 @@ class PrecisionArchive:
             value = {
                 "kind": "term",
                 "raw": asdict(term),
-                "prompt_line": prompts.render_glossary([term], source_lang=self.source_lang),
+                "prompt_line": rendering.render_glossary([term], source_lang=self.source_lang),
             }
             ref = self.put(value)
             self._terms[ref] = _copy(value)

@@ -6,7 +6,7 @@ import json
 import os
 from typing import Any
 
-from wenyi_core.storage.io_path import to_io_path
+from wenyi_core.files.io_path import to_io_path
 from wenyi_core.timing import load_timing
 
 

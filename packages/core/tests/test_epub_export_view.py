@@ -5,11 +5,11 @@ from pathlib import Path
 from zipfile import ZipFile
 
 import pytest
-from wenyi_core.assemble.epub_package import EpubChapter, EpubTocEntry, write_epub
-from wenyi_core.assemble.export_view import ExportViewStore
-from wenyi_core.assemble.writer import assemble
-from wenyi_core.ingest.epub_reader import read_epub
-from wenyi_core.markup.segments import annotate_epub_resource
+from wenyi_core.formats.assemble.epub_package import EpubChapter, EpubTocEntry, write_epub
+from wenyi_core.formats.assemble.export_view import ExportViewStore
+from wenyi_core.formats.assemble.writer import assemble
+from wenyi_core.formats.ingest.epub_reader import read_epub
+from wenyi_core.formats.markup.segments import annotate_epub_resource
 from wenyi_core.models.document import Chapter, Segment
 from wenyi_core.storage.file import FileStorage
 from wenyi_core.storage.run_store import ExportSnapshotStore
@@ -175,7 +175,7 @@ def test_one_pass_native_write_failure_preserves_previous_export(book, tmp_path,
         Path(temporary).write_bytes(b"partial output")
         raise OSError("disk full")
 
-    monkeypatch.setattr("wenyi_core.assemble.epub_native.export", fail)
+    monkeypatch.setattr("wenyi_core.formats.assemble.epub_native.export", fail)
     with pytest.raises(OSError, match="disk full"):
         render(snapshot, source, out, bilingual=True)
     assert out.read_bytes() == b"previous edition"

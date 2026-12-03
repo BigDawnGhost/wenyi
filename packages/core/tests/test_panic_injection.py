@@ -3,7 +3,7 @@
 import pytest
 
 try:
-    from wenyi_core.markup import _epub_native
+    from wenyi_core.formats.markup import _epub_native
 except ImportError:  # pragma: no cover - native extension not built
     _epub_native = None
 

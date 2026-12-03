@@ -65,7 +65,7 @@ for name in [*absent, "ebooklib"]:
 for name in installed:
     importlib.import_module(name)
 if "wenyi_core" in installed:
-    import wenyi_core.assemble.epub_package
+    import wenyi_core.formats.assemble.epub_package
     import wenyi_core.pipeline.prepare.book_understanding
     import wenyi_core.pipeline.run.runtime_usage
     import wenyi_core.storage.file_migrations
@@ -87,8 +87,8 @@ EPUB_SMOKE = """
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
-from wenyi_core.assemble.writer import assemble
-from wenyi_core.ingest.segmenter import load_document
+from wenyi_core.formats.assemble.writer import assemble
+from wenyi_core.formats.ingest.segmenter import load_document
 from wenyi_core.storage.file import FileStorage
 with TemporaryDirectory(prefix="wenyi-epub-smoke-") as temporary:
     root = Path(temporary)
@@ -164,7 +164,7 @@ def archives(directory: Path) -> dict[str, Path]:
                 # silently dropped a sub-package would still satisfy the "some .py exists"
                 # check above.
                 assert {
-                    "wenyi_core/assemble/epub_package.py",
+                    "wenyi_core/formats/assemble/epub_package.py",
                     "wenyi_core/pipeline/prepare/book_understanding.py",
                     "wenyi_core/pipeline/run/runtime_usage.py",
                     "wenyi_core/pipeline/translate/babeldoc_context.py",

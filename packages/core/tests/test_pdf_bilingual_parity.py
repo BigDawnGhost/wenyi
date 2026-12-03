@@ -18,7 +18,7 @@ from pypdf.generic import (
     RectangleObject,
     StreamObject,
 )
-from wenyi_core.assemble.pdf_writer import _epub_native, _write_spreads
+from wenyi_core.formats.assemble.pdf_writer import _epub_native, _write_spreads
 
 from tests.document_assertions import require
 from tests.pdf_fixtures import pdf_bytes, pdf_dictionary, text_positions

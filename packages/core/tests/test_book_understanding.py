@@ -6,11 +6,8 @@ import unittest
 from unittest.mock import Mock, call
 
 import pytest
-from wenyi_core.agents.analyzer import Analyzer
-from wenyi_core.agents.synopsis import Synopsizer
 from wenyi_core.config import Config
 from wenyi_core.i18n.policy.models import content_hash
-from wenyi_core.ingest.tokens import count_tokens
 from wenyi_core.llm.limits import RequestCancelled, RequestStopped
 from wenyi_core.llm.providers.fake import FakeClient
 from wenyi_core.models.document import Chapter, Document, Segment
@@ -19,7 +16,10 @@ from wenyi_core.pipeline.prepare.book_understanding import BookUnderstandingServ
 from wenyi_core.pipeline.prepare.preparation import PreparationService
 from wenyi_core.pipeline.run.runtime import PipelineRuntime
 from wenyi_core.pipeline.run.runtime_usage import UsageCoordinator
+from wenyi_core.steps.agents.analyzer import Analyzer
+from wenyi_core.steps.agents.synopsis import Synopsizer
 from wenyi_core.storage.file import FileStorage
+from wenyi_core.text.tokens import count_tokens
 
 from tests.pipeline_fixtures import fake_pipeline_config
 
@@ -73,16 +73,13 @@ def _service(tmp_path, chapters=None, *, terminology=True):
     runtime = Mock(
         spec=PipelineRuntime,
         config=_selected_config() if terminology else Config.from_dict({"llm": {"preset": "fake"}}),
-        synopsizer=Mock(),
-        analyzer=Mock(),
+        analyst=Mock(),
         usage=Mock(spec=UsageCoordinator),
     )
-    runtime.synopsizer.digest_chapter.return_value = "Chapter digest."
-    runtime.synopsizer.book_synopsis.return_value = "Whole-book synopsis."
-    runtime.analyzer.style_brief.return_value = "Restrained."
-    service = BookUnderstandingService(
-        runtime.config, runtime.synopsizer, runtime.analyzer, runtime.usage
-    )
+    runtime.analyst.digest_chapter.return_value = "Chapter digest."
+    runtime.analyst.book_synopsis.return_value = "Whole-book synopsis."
+    runtime.analyst.style_brief.return_value = "Restrained."
+    service = BookUnderstandingService(runtime.config, runtime.analyst, runtime.usage)
     return service, store, runtime
 
 
@@ -114,7 +111,7 @@ def test_reduce_failure_does_not_omit_a_group_and_publish_the_rest():
 @pytest.mark.parametrize("enabled", [False, True])
 def test_failed_chapter_digest_requires_retry_and_preserves_successes(tmp_path, enabled):
     service, store, runtime = _service(tmp_path, terminology=enabled)
-    runtime.synopsizer.digest_chapter.side_effect = lambda source: (
+    runtime.analyst.digest_chapter.side_effect = lambda source: (
         "Opening digest." if source == "Opening." else ""
     )
     with pytest.raises(ValueError, match="Chapter digests.*1"):
@@ -122,13 +119,13 @@ def test_failed_chapter_digest_requires_retry_and_preserves_successes(tmp_path, 
     assert store.load_chapter(0).meta["source_digest"] == "Opening digest."
     assert not store.load_chapter(1).meta.get("source_digest")
     assert all(s.target is None for s in store.load_chapter(0).segments)
-    runtime.synopsizer.book_synopsis.assert_not_called()
+    runtime.analyst.book_synopsis.assert_not_called()
 
-    runtime.synopsizer.digest_chapter.reset_mock(side_effect=True)
-    runtime.synopsizer.digest_chapter.return_value = "Ending digest."
+    runtime.analyst.digest_chapter.reset_mock(side_effect=True)
+    runtime.analyst.digest_chapter.return_value = "Ending digest."
     assert service.ensure_understanding(store) == "Whole-book synopsis."
-    runtime.synopsizer.digest_chapter.assert_called_once_with("Ending.")
-    runtime.synopsizer.book_synopsis.assert_called_once_with(
+    runtime.analyst.digest_chapter.assert_called_once_with("Ending.")
+    runtime.analyst.book_synopsis.assert_called_once_with(
         ["Opening digest.", "Ending digest."], "Restrained.", glossary=[]
     )
 
@@ -139,8 +136,8 @@ def test_empty_chapter_does_not_require_a_digest(tmp_path):
         [Chapter(index=0), Chapter(index=1, segments=[Segment(index=0, source="Body.")])],
     )
     assert service.ensure_understanding(store) == "Whole-book synopsis."
-    runtime.synopsizer.digest_chapter.assert_called_once_with("Body.")
-    runtime.synopsizer.book_synopsis.assert_called_once_with(
+    runtime.analyst.digest_chapter.assert_called_once_with("Body.")
+    runtime.analyst.book_synopsis.assert_called_once_with(
         ["Chapter digest."], "Restrained.", glossary=[]
     )
 
@@ -148,16 +145,16 @@ def test_empty_chapter_does_not_require_a_digest(tmp_path):
 @pytest.mark.parametrize("enabled", [False, True])
 def test_book_failure_is_not_cached_and_resume_reuses_chapter_digests(tmp_path, enabled):
     service, store, runtime = _service(tmp_path, terminology=enabled)
-    runtime.synopsizer.book_synopsis.return_value = ""
+    runtime.analyst.book_synopsis.return_value = ""
     assert service.ensure_understanding(store) == ""
     analysis = store.load_analysis()
     assert analysis is not None
     assert not analysis.get("book_synopsis")
     assert not analysis.get("book_synopsis_meta")
-    runtime.synopsizer.digest_chapter.reset_mock()
-    runtime.synopsizer.book_synopsis.return_value = "Complete synopsis."
+    runtime.analyst.digest_chapter.reset_mock()
+    runtime.analyst.book_synopsis.return_value = "Complete synopsis."
     assert service.ensure_understanding(store) == "Complete synopsis."
-    runtime.synopsizer.digest_chapter.assert_not_called()
+    runtime.analyst.digest_chapter.assert_not_called()
     analysis = store.load_analysis()
     assert analysis is not None
     assert analysis["style_guide"] == "Restrained."
@@ -165,13 +162,13 @@ def test_book_failure_is_not_cached_and_resume_reuses_chapter_digests(tmp_path, 
 
 def test_complete_cache_is_reused_without_sentence_punctuation(tmp_path):
     service, store, runtime = _service(tmp_path)
-    runtime.synopsizer.digest_chapter.return_value = "A complete digest without punctuation"
-    runtime.synopsizer.book_synopsis.return_value = "A complete synopsis without punctuation"
+    runtime.analyst.digest_chapter.return_value = "A complete digest without punctuation"
+    runtime.analyst.book_synopsis.return_value = "A complete synopsis without punctuation"
     assert service.ensure_understanding(store) == "A complete synopsis without punctuation"
-    runtime.synopsizer.reset_mock()
+    runtime.analyst.reset_mock()
     assert service.ensure_understanding(store) == "A complete synopsis without punctuation"
-    runtime.synopsizer.digest_chapter.assert_not_called()
-    runtime.synopsizer.book_synopsis.assert_not_called()
+    runtime.analyst.digest_chapter.assert_not_called()
+    runtime.analyst.book_synopsis.assert_not_called()
 
 
 def test_changed_digest_invalidates_book_cache(tmp_path):
@@ -180,10 +177,10 @@ def test_changed_digest_invalidates_book_cache(tmp_path):
     chapter = store.load_chapter(1)
     chapter.meta["source_digest"] = "Revised ending."
     store.save_chapter(chapter)
-    runtime.synopsizer.reset_mock()
-    runtime.synopsizer.book_synopsis.return_value = "Revised synopsis."
+    runtime.analyst.reset_mock()
+    runtime.analyst.book_synopsis.return_value = "Revised synopsis."
     assert service.ensure_understanding(store) == "Revised synopsis."
-    runtime.synopsizer.book_synopsis.assert_called_once_with(
+    runtime.analyst.book_synopsis.assert_called_once_with(
         ["Chapter digest.", "Revised ending."], "Restrained.", glossary=[]
     )
 
@@ -191,13 +188,13 @@ def test_changed_digest_invalidates_book_cache(tmp_path):
 def test_failed_regeneration_keeps_existing_analysis_but_does_not_inject_stale_synopsis(tmp_path):
     service, store, runtime = _service(tmp_path)
     service.ensure_understanding(store)
-    runtime.analyzer.style_brief.return_value = "New style."
-    runtime.synopsizer.book_synopsis.return_value = ""
+    runtime.analyst.style_brief.return_value = "New style."
+    runtime.analyst.book_synopsis.return_value = ""
     assert service.ensure_understanding(store) == ""
     analysis = store.load_analysis()
     assert analysis is not None
     assert analysis["book_synopsis"] == "Whole-book synopsis."
-    runtime.synopsizer.book_synopsis.return_value = "Revised synopsis."
+    runtime.analyst.book_synopsis.return_value = "Revised synopsis."
     assert service.ensure_understanding(store) == "Revised synopsis."
 
 
@@ -211,11 +208,11 @@ def test_legacy_truncated_digest_and_unverified_synopsis_are_regenerated(tmp_pat
     store.save_chapter(chapter)
     store.save_analysis({"style_guide": "Restrained.", "book_synopsis": "Legacy synopsis."})
     assert service.ensure_understanding(store) == "Whole-book synopsis."
-    assert runtime.synopsizer.digest_chapter.call_count == 2
-    runtime.synopsizer.digest_chapter.assert_has_calls(
+    assert runtime.analyst.digest_chapter.call_count == 2
+    runtime.analyst.digest_chapter.assert_has_calls(
         [call("Opening."), call("Ending.")], any_order=True
     )
-    runtime.synopsizer.book_synopsis.assert_called_once_with(
+    runtime.analyst.book_synopsis.assert_called_once_with(
         ["Chapter digest.", "Chapter digest."], "Restrained.", glossary=[]
     )
 
@@ -320,10 +317,10 @@ def test_synopsis_budget_changes_reuse_completed_preparation(tmp_path):
     assert service.ensure_understanding(store) == "Whole-book synopsis."
     runtime.config.pipeline.synopsis_source_tokens = 16000
     runtime.config.pipeline.synopsis_reduce_tokens = 24000
-    runtime.synopsizer.reset_mock()
+    runtime.analyst.reset_mock()
     assert service.ensure_understanding(store) == "Whole-book synopsis."
-    runtime.synopsizer.digest_chapter.assert_not_called()
-    runtime.synopsizer.book_synopsis.assert_not_called()
+    runtime.analyst.digest_chapter.assert_not_called()
+    runtime.analyst.book_synopsis.assert_not_called()
 
 
 def test_digest_merge_groups_use_tokens_including_separators():
@@ -431,10 +428,10 @@ def test_synopsis_receives_authoritative_terms_without_replacing_digest_substrin
 def test_synopsis_cache_tracks_the_model_configuration(tmp_path):
     service, store, runtime = _service(tmp_path)
     service.ensure_understanding(store)
-    runtime.synopsizer.book_synopsis.reset_mock()
+    runtime.analyst.book_synopsis.reset_mock()
     runtime.config.llm = Config.from_dict({"llm": {"preset": "deepseek"}}).llm
     service.ensure_understanding(store)
-    runtime.synopsizer.book_synopsis.assert_called_once()
+    runtime.analyst.book_synopsis.assert_called_once()
 
 
 @pytest.mark.parametrize("change", ["version", "source"])
@@ -448,13 +445,13 @@ def test_full_coverage_cache_requires_version_and_source_hash(tmp_path, change, 
     else:
         chapter.segments[0].source = "Changed opening."
     store.save_chapter(chapter)
-    runtime.synopsizer.reset_mock()
+    runtime.analyst.reset_mock()
     service.ensure_understanding(store)
     if change == "version":
-        runtime.synopsizer.digest_chapter.assert_not_called()
+        runtime.analyst.digest_chapter.assert_not_called()
         assert store.load_chapter(0).meta["source_digest_version"] == 2
     else:
-        runtime.synopsizer.digest_chapter.assert_called_once_with(chapter.segments[0].source)
+        runtime.analyst.digest_chapter.assert_called_once_with(chapter.segments[0].source)
 
 
 def test_resume_rebuilds_old_digest_checkpoints_and_artifacts_once(tmp_path):
@@ -477,18 +474,18 @@ def test_resume_rebuilds_old_digest_checkpoints_and_artifacts_once(tmp_path):
     store.write_artifact(f"preparation/digests/{legacy_key}.json", {"digest": "Saved ending."})
 
     assert service.ensure_understanding(store) == "Whole-book synopsis."
-    assert runtime.synopsizer.digest_chapter.call_count == 2
-    runtime.synopsizer.digest_chapter.assert_has_calls(
+    assert runtime.analyst.digest_chapter.call_count == 2
+    runtime.analyst.digest_chapter.assert_has_calls(
         [call("Opening."), call("Ending.")], any_order=True
     )
-    runtime.synopsizer.book_synopsis.assert_called_once_with(
+    runtime.analyst.book_synopsis.assert_called_once_with(
         ["Chapter digest.", "Chapter digest."], "Restrained.", glossary=[]
     )
 
-    runtime.synopsizer.reset_mock()
+    runtime.analyst.reset_mock()
     assert service.ensure_understanding(store) == "Whole-book synopsis."
-    runtime.synopsizer.digest_chapter.assert_not_called()
-    runtime.synopsizer.book_synopsis.assert_not_called()
+    runtime.analyst.digest_chapter.assert_not_called()
+    runtime.analyst.book_synopsis.assert_not_called()
 
 
 def test_short_chapter_does_not_need_an_extra_merge():
@@ -533,8 +530,8 @@ def test_legacy_sampled_cache_is_rebuilt_without_touching_targets_or_terms(tmp_p
     store.upsert_term(GlossaryTerm(source="Alice", target="Current", type="person"))
     terms = store.all_terms()
     assert service.ensure_understanding(store) == "Whole-book synopsis."
-    assert runtime.synopsizer.digest_chapter.call_count == 2
-    runtime.synopsizer.book_synopsis.assert_called_once_with(
+    assert runtime.analyst.digest_chapter.call_count == 2
+    runtime.analyst.book_synopsis.assert_called_once_with(
         ["Chapter digest.", "Chapter digest."], "Restrained.", glossary=[]
     )
     analysis = store.load_analysis()
@@ -597,10 +594,10 @@ def test_analysis_uses_digest_context_and_resumes_paid_result(tmp_path, enabled)
         fmt="text",
         chapters=[store.load_chapter(0), store.load_chapter(1)],
     )
-    runtime.analyzer.analyze.return_value = {"style_guide": "Source-supported."}
+    runtime.analyst.analyze.return_value = {"style_guide": "Source-supported."}
     result = service._analyze_document(store, document, ["Full digest."], "source-hash")
     assert service._analyze_document(store, document, ["Full digest."], "source-hash") == result
-    runtime.analyzer.analyze.assert_called_once_with(
+    runtime.analyst.analyze.assert_called_once_with(
         service.sample_text(document), chapter_digests=["Full digest."]
     )
     agent = Analyzer(FakeClient(), runtime.config)
@@ -611,14 +608,14 @@ def test_analysis_uses_digest_context_and_resumes_paid_result(tmp_path, enabled)
 
 def test_glossary_growth_aliases_and_unrelated_terms_reuse_synopsis_on_resume(tmp_path):
     service, store, runtime = _service(tmp_path)
-    runtime.synopsizer.digest_chapter.return_value = "Alice meets an envoy."
+    runtime.analyst.digest_chapter.return_value = "Alice meets an envoy."
     store.upsert_term(GlossaryTerm("Alice", "爱丽丝", type="person", gender="female"))
     store.upsert_term(GlossaryTerm("Unrelated", "无关", type="place"))
     assert service.ensure_understanding(store) == "Whole-book synopsis."
     # Unmatched terms are excluded from both style_brief and book_synopsis generation inputs.
     alice_only = [t for t in store.all_terms() if t.source == "Alice"]
-    runtime.analyzer.style_brief.assert_called_with(store.load_analysis(), terms=alice_only)
-    runtime.synopsizer.book_synopsis.assert_called_once_with(
+    runtime.analyst.style_brief.assert_called_with(store.load_analysis(), terms=alice_only)
+    runtime.analyst.book_synopsis.assert_called_once_with(
         ["Alice meets an envoy.", "Alice meets an envoy."],
         "Restrained.",
         glossary=alice_only,
@@ -631,9 +628,9 @@ def test_glossary_growth_aliases_and_unrelated_terms_reuse_synopsis_on_resume(tm
     )
     store.resolve_term("Unrelated", "其他地方")
     store.delete_term("Unrelated")
-    runtime.synopsizer.reset_mock()
+    runtime.analyst.reset_mock()
     assert service.ensure_understanding(store) == "Whole-book synopsis."
-    runtime.synopsizer.book_synopsis.assert_not_called()
+    runtime.analyst.book_synopsis.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -653,31 +650,31 @@ def test_glossary_growth_aliases_and_unrelated_terms_reuse_synopsis_on_resume(tm
 )
 def test_changed_or_removed_digest_matched_mapping_invalidates_cache(tmp_path, revise):
     service, store, runtime = _service(tmp_path)
-    runtime.synopsizer.digest_chapter.return_value = "Alice arrives."
+    runtime.analyst.digest_chapter.return_value = "Alice arrives."
     store.upsert_term(GlossaryTerm("Alice", "爱丽丝", type="person", gender="female"))
     store.upsert_term(GlossaryTerm("Unmatched", "未命中", type="person", gender="male"))
     service.ensure_understanding(store)
     revise(store)
-    runtime.synopsizer.reset_mock()
-    runtime.synopsizer.book_synopsis.return_value = "Revised synopsis."
+    runtime.analyst.reset_mock()
+    runtime.analyst.book_synopsis.return_value = "Revised synopsis."
     assert service.ensure_understanding(store) == "Revised synopsis."
-    runtime.synopsizer.digest_chapter.assert_not_called()
+    runtime.analyst.digest_chapter.assert_not_called()
     matched = [t for t in store.all_terms() if t.source == "Alice"]
-    runtime.synopsizer.book_synopsis.assert_called_once_with(
+    runtime.analyst.book_synopsis.assert_called_once_with(
         ["Alice arrives.", "Alice arrives."], "Restrained.", glossary=matched
     )
-    runtime.analyzer.style_brief.assert_called_with(store.load_analysis(), terms=matched)
+    runtime.analyst.style_brief.assert_called_with(store.load_analysis(), terms=matched)
 
 
 def test_removing_only_matching_alias_invalidates_synopsis_cache(tmp_path):
     service, store, runtime = _service(tmp_path)
-    runtime.synopsizer.digest_chapter.return_value = "Ally arrives."
+    runtime.analyst.digest_chapter.return_value = "Ally arrives."
     store.upsert_term(GlossaryTerm("Alice", "爱丽丝", type="person", aliases=["Ally"]))
     assert service.ensure_understanding(store) == "Whole-book synopsis."
     # Replacing the term without the alias drops it from digest-matched mappings.
     store.delete_term("Alice")
     store.upsert_term(GlossaryTerm("Alice", "爱丽丝", type="person"))
-    runtime.synopsizer.reset_mock()
-    runtime.synopsizer.book_synopsis.return_value = "Revised synopsis."
+    runtime.analyst.reset_mock()
+    runtime.analyst.book_synopsis.return_value = "Revised synopsis."
     assert service.ensure_understanding(store) == "Revised synopsis."
-    runtime.synopsizer.book_synopsis.assert_called_once()
+    runtime.analyst.book_synopsis.assert_called_once()

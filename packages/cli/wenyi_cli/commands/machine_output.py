@@ -9,8 +9,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
-from wenyi_core.atomicio import publish_bytes
-from wenyi_core.progress_labels import english_progress_label
+from wenyi_core.files.publish import publish_bytes
+
+from .progress_labels import english_progress_label
 
 
 def file_digest(path: Path) -> str:

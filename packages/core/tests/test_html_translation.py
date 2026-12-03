@@ -9,11 +9,11 @@ from pathlib import Path
 import pytest
 from bs4 import BeautifulSoup
 from bs4.element import Tag
-from wenyi_core.assemble.html_renderer import _render_chapter_html
-from wenyi_core.assemble.writer import assemble
 from wenyi_core.config import Config
-from wenyi_core.ingest.html_reader import read_html
-from wenyi_core.ingest.segmenter import split_long_segments
+from wenyi_core.formats.assemble.html_renderer import _render_chapter_html
+from wenyi_core.formats.assemble.writer import assemble
+from wenyi_core.formats.ingest.html_reader import read_html
+from wenyi_core.formats.ingest.segmenter import split_long_segments
 from wenyi_core.llm.providers.fake import FakeClient
 from wenyi_core.models.document import Chapter
 from wenyi_core.pipeline.annotate.annotations import AnnotationService

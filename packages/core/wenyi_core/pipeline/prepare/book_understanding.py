@@ -7,15 +7,15 @@ import json
 import logging
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-from ...agents.analyzer import Analyzer
-from ...agents.synopsis import Synopsizer
-from ...config import Config
-from ...events import ProgressFn
-from ...i18n.policy.models import content_hash
-from ...llm.routing import inference_snapshot
-from ...models.document import Chapter
-from ...models.glossary import GlossaryTerm, normalize_gender
-from ...storage.protocol import Storage
+from wenyi_core import Analyst
+from wenyi_core.config import Config
+from wenyi_core.events import ProgressFn
+from wenyi_core.i18n.policy.models import content_hash
+from wenyi_core.llm.routing import inference_snapshot
+from wenyi_core.models import Chapter, GlossaryTerm
+from wenyi_core.models.glossary import normalize_gender
+from wenyi_core.storage import Storage
+
 from ..run.runtime_usage import UsageCoordinator
 
 _LOGGER = logging.getLogger(__name__)
@@ -59,12 +59,9 @@ def _read_cached_digest(store: Storage, key: str) -> str | None:
 class BookUnderstandingService:
     """Own prescan concurrency and cache identity, not initialization or model construction."""
 
-    def __init__(
-        self, config: Config, synopsizer: Synopsizer, analyzer: Analyzer, usage: UsageCoordinator
-    ):
+    def __init__(self, config: Config, analyst: Analyst, usage: UsageCoordinator):
         self._config = config
-        self._synopsizer = synopsizer
-        self._analyzer = analyzer
+        self._analyst = analyst
         self._usage = usage
 
     def ensure_understanding(
@@ -102,7 +99,7 @@ class BookUnderstandingService:
             ],
             # Glossary-derived character lines are excluded here; digest-matched mappings
             # (including normalized gender) are bound separately through the snapshot artifact.
-            "style": self._analyzer.style_brief(analysis, terms=[]),
+            "style": self._analyst.style_brief(analysis, terms=[]),
             "source_lang": self._config.source_lang,
             "target_lang": self._config.target_lang,
             "routing": inference_snapshot(self._config.llm, (_SYNOPSIS_OPERATION,)),
@@ -130,8 +127,8 @@ class BookUnderstandingService:
         }
         if progress:
             progress(0, 0, "progress.stage.synopsis")
-        style = self._analyzer.style_brief(analysis, terms=matched)
-        synopsis = self._synopsizer.book_synopsis(digests, style, glossary=matched)
+        style = self._analyst.style_brief(analysis, terms=matched)
+        synopsis = self._analyst.book_synopsis(digests, style, glossary=matched)
         if synopsis:
             # The snapshot is derived state; write it before the analysis that references it.
             store.write_artifact(snapshot, mappings)
@@ -226,7 +223,7 @@ class BookUnderstandingService:
             if progress:
                 progress(0, len(todo), label)
             with ThreadPoolExecutor(max_workers=workers) as ex:
-                futs = {ex.submit(self._synopsizer.digest_chapter, src): ci for ci, src in todo}
+                futs = {ex.submit(self._analyst.digest_chapter, src): ci for ci, src in todo}
                 for n_done, fut in enumerate(as_completed(futs), 1):
                     ci = futs[fut]
                     try:

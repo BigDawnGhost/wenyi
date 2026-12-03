@@ -9,9 +9,9 @@ from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.shared import Pt, RGBColor
 from docx.table import Table
-from wenyi_core.assemble.writer import assemble
 from wenyi_core.config import Config
-from wenyi_core.ingest.docx_reader import read_docx
+from wenyi_core.formats.assemble.writer import assemble
+from wenyi_core.formats.ingest.docx_reader import read_docx
 from wenyi_core.models.document import Chapter, Segment
 from wenyi_core.storage.run_store import ExportSnapshotStore
 

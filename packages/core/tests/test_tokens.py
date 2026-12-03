@@ -1,7 +1,7 @@
 """Lossless, balanced token splitting with the shared real tokenizer."""
 
 import pytest
-from wenyi_core.ingest.tokens import count_tokens, split_balanced_tokens
+from wenyi_core.text.tokens import count_tokens, split_balanced_tokens
 
 
 @pytest.mark.parametrize(
@@ -51,3 +51,11 @@ def test_balanced_split_rejects_budget_smaller_than_one_codepoint():
     assert count_tokens("🙂") > 1
     with pytest.raises(ValueError, match="Unicode"):
         split_balanced_tokens("🙂", 1)
+
+
+def test_control_token_spellings_are_ordinary_text():
+    """A book about language models must not stop the tokenizer."""
+    text = "The <|endoftext|> marker ends a document. " * 8
+    assert count_tokens(text) > count_tokens("The marker ends a document. " * 8)
+    chunks = split_balanced_tokens(text, 40)
+    assert "".join(chunks) == text and len(chunks) > 1

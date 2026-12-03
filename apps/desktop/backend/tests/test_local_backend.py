@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 from wenyi_backend import paths
 from wenyi_backend.context import current_context, use_context
 from wenyi_backend.global_settings import load_settings, save_settings
-from wenyi_core.storage.io_path import plain_path
+from wenyi_core.files.io_path import plain_path
 from wenyi_desktop import paths as desktop_paths
 from wenyi_desktop.local_backend import LocalBackend
 from wenyi_desktop.main import DesktopServices, create_context

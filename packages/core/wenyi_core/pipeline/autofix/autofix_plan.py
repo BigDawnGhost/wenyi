@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from ...llm.routing import inference_snapshot
-from ...models.document import Chapter
-from ...review.autofix_models import AutofixCandidates, AutofixPlan, PublishLocation
-from ...review.models import ReviewOutcome, text_hash
-from ...review.run_store import ReviewRunStore
+from wenyi_core.llm.routing import inference_snapshot
+from wenyi_core.models import Chapter
+from wenyi_core.review import ReviewOutcome
+from wenyi_core.review.autofix_models import AutofixCandidates, AutofixPlan, PublishLocation
+from wenyi_core.review.models import text_hash
+from wenyi_core.review.run_store import ReviewRunStore
 
 
 def prepare_identity(debug: ReviewRunStore, llm_config) -> dict[str, Any]:

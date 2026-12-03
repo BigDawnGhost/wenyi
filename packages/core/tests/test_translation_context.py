@@ -4,18 +4,18 @@ import json
 import re
 
 import pytest
-from wenyi_core.agents.glossary_extractor import TranslatedSegmentEvidence
-from wenyi_core.agents.polisher import Polisher
-from wenyi_core.agents.translator import Translator
 from wenyi_core.config import Config
-from wenyi_core.ingest.tokens import count_tokens
 from wenyi_core.llm.providers.fake import FakeClient
 from wenyi_core.models.document import Chapter, Document, Segment
 from wenyi_core.models.glossary import GlossaryTerm
 from wenyi_core.pipeline.orchestrator import Orchestrator
 from wenyi_core.pipeline.translate.translation import TranslationService
+from wenyi_core.steps.agents.glossary_extractor import TranslatedSegmentEvidence
+from wenyi_core.steps.agents.polisher import Polisher
+from wenyi_core.steps.agents.translator import Translator
 from wenyi_core.storage.file import FileStorage
 from wenyi_core.storage.sqlite import SqliteStorage
+from wenyi_core.text.tokens import count_tokens
 
 from tests.fake_llm import routing_handler
 
@@ -134,7 +134,7 @@ def test_translation_history_rebuild_matches_incremental_updates(tmp_path, targe
     )
     store.save_chapter(chapter)
     store.save_manifest({"chapters": [{"index": 4}]})
-    history, corpus = TranslationService.load_translation_inputs(store)
+    history, corpus, _ = TranslationService.load_translation_inputs(store)
     incremental = {}
     TranslationService.update_translation_history(incremental, 4, 0, chapter.text_segments)
 
@@ -167,7 +167,7 @@ def test_translation_inputs_follow_chapter_order_and_text_positions(tmp_path):
         )
     store.save_manifest({"chapters": [{"index": 3}, {"index": "invalid"}, {"index": 1}]})
 
-    history, corpus = TranslationService.load_translation_inputs(store)
+    history, corpus, _ = TranslationService.load_translation_inputs(store)
 
     assert list(history) == [(1, 0), (3, 0)]
     assert corpus == "source 1\npending 1\nsource 3\npending 3"
@@ -383,11 +383,13 @@ def test_polish_continue_reuses_translation_transcript(config):
 
     client = FakeClient(handler=handler)
     translator = Translator(client, config)
-    targets = translator.translate_batch(["source"], next_source="continuation source")
-    assert targets == ["初译"]
-    assert translator.last_batch_turn is not None
+    targets, conversation, indices = translator.draft_batch(
+        ["source"], next_source="continuation source"
+    )
+    assert (targets, indices) == (["初译"], [0])
+    assert conversation is not None
     polished = Polisher(client, config).polish_continue(
-        translator.last_batch_turn,
+        conversation,
         n=1,
         next_source="continuation source",
     )

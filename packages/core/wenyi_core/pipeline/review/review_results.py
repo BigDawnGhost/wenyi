@@ -5,9 +5,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from ...review.conflicts import build_conflict_groups
-from ...review.run_store import ReviewRunStore
-from ...review.session import ReviewSessionState
+from wenyi_core.review.conflicts import build_conflict_groups
+from wenyi_core.review.run_store import ReviewRunStore
+from wenyi_core.review.session import ReviewSessionState
 
 
 def net_changes(

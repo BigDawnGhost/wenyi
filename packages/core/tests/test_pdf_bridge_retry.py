@@ -11,10 +11,10 @@ from typing import Any
 from unittest.mock import call, patch
 
 import httpx
-from wenyi_core.pdf_bridge import BabeldocBridgeClient
-from wenyi_core.pdf_bridge.client import BabeldocBridgeError, BabeldocBridgeUnavailableError
+from wenyi_core.formats.pdf_bridge import BabeldocBridgeClient
+from wenyi_core.formats.pdf_bridge.client import BabeldocBridgeError, BabeldocBridgeUnavailableError
 
-SLEEP_TARGET = "wenyi_core.pdf_bridge.client._sleep"
+SLEEP_TARGET = "wenyi_core.formats.pdf_bridge.client._sleep"
 BRIDGE_URL = "http://bridge.test"
 HEALTH_URL = BRIDGE_URL + "/health"
 EXTRACT_URL = BRIDGE_URL + "/extract"
@@ -70,7 +70,7 @@ class BridgeRetryTests(unittest.TestCase):
     def test_health_retries_transient_failures_then_succeeds(self):
         client = self._client()
         with (
-            patch("wenyi_core.pdf_bridge.client.httpx.get") as get,
+            patch("wenyi_core.formats.pdf_bridge.client.httpx.get") as get,
             patch(SLEEP_TARGET) as sleep,
         ):
             get.side_effect = [
@@ -86,7 +86,7 @@ class BridgeRetryTests(unittest.TestCase):
     def test_health_server_error_is_retryable(self):
         client = self._client()
         with (
-            patch("wenyi_core.pdf_bridge.client.httpx.get") as get,
+            patch("wenyi_core.formats.pdf_bridge.client.httpx.get") as get,
             patch(SLEEP_TARGET) as sleep,
         ):
             get.side_effect = [
@@ -101,7 +101,7 @@ class BridgeRetryTests(unittest.TestCase):
     def test_health_client_error_is_terminal(self):
         client = self._client()
         with (
-            patch("wenyi_core.pdf_bridge.client.httpx.get") as get,
+            patch("wenyi_core.formats.pdf_bridge.client.httpx.get") as get,
             patch(SLEEP_TARGET) as sleep,
         ):
             get.return_value = _plain_response(404, b"missing", "GET", HEALTH_URL)
@@ -115,7 +115,7 @@ class BridgeRetryTests(unittest.TestCase):
     def test_health_retries_exhausted_raises_unavailable(self):
         client = self._client()
         with (
-            patch("wenyi_core.pdf_bridge.client.httpx.get") as get,
+            patch("wenyi_core.formats.pdf_bridge.client.httpx.get") as get,
             patch(SLEEP_TARGET) as sleep,
         ):
             get.side_effect = httpx.ConnectError("down")
@@ -130,8 +130,11 @@ class BridgeRetryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             pdf = self._pdf(directory)
             with (
-                patch("wenyi_core.pdf_bridge.client.httpx.get", return_value=_health_response()),
-                patch("wenyi_core.pdf_bridge.client.httpx.post") as post,
+                patch(
+                    "wenyi_core.formats.pdf_bridge.client.httpx.get",
+                    return_value=_health_response(),
+                ),
+                patch("wenyi_core.formats.pdf_bridge.client.httpx.post") as post,
                 patch(SLEEP_TARGET),
             ):
                 post.side_effect = [
@@ -148,8 +151,11 @@ class BridgeRetryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             pdf = self._pdf(directory)
             with (
-                patch("wenyi_core.pdf_bridge.client.httpx.get", return_value=_health_response()),
-                patch("wenyi_core.pdf_bridge.client.httpx.post") as post,
+                patch(
+                    "wenyi_core.formats.pdf_bridge.client.httpx.get",
+                    return_value=_health_response(),
+                ),
+                patch("wenyi_core.formats.pdf_bridge.client.httpx.post") as post,
                 patch(SLEEP_TARGET) as sleep,
             ):
                 post.return_value = _plain_response(400, b"bad request", "POST", EXTRACT_URL)
@@ -165,8 +171,11 @@ class BridgeRetryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             pdf = self._pdf(directory)
             with (
-                patch("wenyi_core.pdf_bridge.client.httpx.get", return_value=_health_response()),
-                patch("wenyi_core.pdf_bridge.client.httpx.post") as post,
+                patch(
+                    "wenyi_core.formats.pdf_bridge.client.httpx.get",
+                    return_value=_health_response(),
+                ),
+                patch("wenyi_core.formats.pdf_bridge.client.httpx.post") as post,
                 patch(SLEEP_TARGET) as sleep,
             ):
                 post.return_value = _plain_response(
@@ -183,8 +192,11 @@ class BridgeRetryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             pdf = self._pdf(directory)
             with (
-                patch("wenyi_core.pdf_bridge.client.httpx.get", return_value=_health_response()),
-                patch("wenyi_core.pdf_bridge.client.httpx.post") as post,
+                patch(
+                    "wenyi_core.formats.pdf_bridge.client.httpx.get",
+                    return_value=_health_response(),
+                ),
+                patch("wenyi_core.formats.pdf_bridge.client.httpx.post") as post,
                 patch(SLEEP_TARGET) as sleep,
             ):
                 for failure in (
@@ -207,8 +219,11 @@ class BridgeRetryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             pdf = self._pdf(directory)
             with (
-                patch("wenyi_core.pdf_bridge.client.httpx.get", return_value=_health_response()),
-                patch("wenyi_core.pdf_bridge.client.httpx.post") as post,
+                patch(
+                    "wenyi_core.formats.pdf_bridge.client.httpx.get",
+                    return_value=_health_response(),
+                ),
+                patch("wenyi_core.formats.pdf_bridge.client.httpx.post") as post,
                 patch(SLEEP_TARGET),
             ):
                 post.side_effect = httpx.ConnectError("down")
@@ -223,7 +238,7 @@ class BridgeRetryTests(unittest.TestCase):
             output = Path(directory) / "out.pdf"
             with (
                 patch.object(client, "health", return_value={"capabilities": []}),
-                patch("wenyi_core.pdf_bridge.client.httpx.stream") as stream,
+                patch("wenyi_core.formats.pdf_bridge.client.httpx.stream") as stream,
                 patch(SLEEP_TARGET) as sleep,
             ):
                 stream.side_effect = [
@@ -248,7 +263,7 @@ class BridgeRetryTests(unittest.TestCase):
             output.write_bytes(b"previous")
             with (
                 patch.object(client, "health", return_value={"capabilities": []}),
-                patch("wenyi_core.pdf_bridge.client.httpx.stream") as stream,
+                patch("wenyi_core.formats.pdf_bridge.client.httpx.stream") as stream,
                 patch(SLEEP_TARGET) as sleep,
             ):
                 stream.return_value = _stream_context(_stream_response([], status=422))
@@ -268,7 +283,7 @@ class BridgeRetryTests(unittest.TestCase):
             output.write_bytes(b"previous")
             with (
                 patch.object(client, "health", return_value={"capabilities": []}),
-                patch("wenyi_core.pdf_bridge.client.httpx.stream") as stream,
+                patch("wenyi_core.formats.pdf_bridge.client.httpx.stream") as stream,
                 patch(SLEEP_TARGET),
             ):
                 stream.side_effect = httpx.ReadError("dropped")
@@ -281,7 +296,7 @@ class BridgeRetryTests(unittest.TestCase):
     def test_max_attempts_is_honored(self):
         client = self._client(max_attempts=2)
         with (
-            patch("wenyi_core.pdf_bridge.client.httpx.get") as get,
+            patch("wenyi_core.formats.pdf_bridge.client.httpx.get") as get,
             patch(SLEEP_TARGET) as sleep,
         ):
             get.side_effect = httpx.ConnectError("down")
@@ -293,7 +308,7 @@ class BridgeRetryTests(unittest.TestCase):
     def test_single_attempt_disables_retry(self):
         client = self._client(max_attempts=1)
         with (
-            patch("wenyi_core.pdf_bridge.client.httpx.get") as get,
+            patch("wenyi_core.formats.pdf_bridge.client.httpx.get") as get,
             patch(SLEEP_TARGET) as sleep,
         ):
             get.side_effect = httpx.ConnectError("down")

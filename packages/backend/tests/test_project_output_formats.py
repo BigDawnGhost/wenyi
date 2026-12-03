@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 from wenyi_backend.routers import configuration, projects
-from wenyi_core.assemble.writer_common import output_formats
+from wenyi_core.formats.assemble.writer_common import output_formats
 
 
 @pytest.mark.parametrize(

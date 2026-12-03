@@ -5,8 +5,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
-from wenyi_core.assemble.writer_common import default_output_format, output_backend
 from wenyi_core.config import Config
+from wenyi_core.formats.assemble.writer_common import default_output_format, output_backend
 from wenyi_core.storage.names import safe_component
 from wenyi_core.storage.protocol import Storage
 

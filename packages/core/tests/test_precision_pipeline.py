@@ -6,14 +6,14 @@ from dataclasses import replace
 from threading import Event, Lock
 
 import pytest
-from wenyi_core.agents.precision import PrecisionError
-from wenyi_core.alignment import target_digest
-from wenyi_core.pipeline import precision as precision_module
 from wenyi_core.pipeline.orchestrator import Orchestrator
+from wenyi_core.pipeline.translate import precision as precision_module
 from wenyi_core.pipeline.translate.precision import PrecisionBatchExecutor
 from wenyi_core.pipeline.translate.precision_records import load_precision_call
 from wenyi_core.pipeline.translate.translation import TranslationService
+from wenyi_core.steps.agents.precision import PrecisionError
 from wenyi_core.storage.precision_archive import PrecisionArchive
+from wenyi_core.text.alignment import target_digest
 
 from tests.fake_llm import MeteredFakeClient
 from tests.precision_fixtures import PrecisionHandler as Handler

@@ -135,7 +135,13 @@ PROVIDERS = register_providers(
 )
 
 
+# Only a Python program can supply the function this needs, so settings never offer it.
+FUNCTION_PROVIDER = ProviderSpec("function", "function", "FunctionProvider", "FunctionOptions")
+
+
 def provider_spec(kind: str) -> ProviderSpec:
+    if kind == FUNCTION_PROVIDER.kind:
+        return FUNCTION_PROVIDER
     try:
         return PROVIDERS[kind]
     except KeyError:

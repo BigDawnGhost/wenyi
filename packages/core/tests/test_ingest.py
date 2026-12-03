@@ -11,24 +11,23 @@ import zipfile
 import pytest
 from bs4 import BeautifulSoup
 from bs4.element import Tag
-from wenyi_core.assemble.html_renderer import _render_chapter_html
-from wenyi_core.glossary.store import source_matches_text
-from wenyi_core.ingest import epub_contexts
-from wenyi_core.ingest.epub_package import _decode_markup, _find_opf_path, _parse_opf
-from wenyi_core.ingest.epub_reader import peek_epub_title
-from wenyi_core.ingest.epub_toc import parse_toc_entries
-from wenyi_core.ingest.fb2_reader import read_fb2_binaries
-from wenyi_core.ingest.segmenter import (
-    _split_text,
+from wenyi_core.formats.assemble.html_renderer import _render_chapter_html
+from wenyi_core.formats.ingest import epub_contexts
+from wenyi_core.formats.ingest.epub_package import _decode_markup, _find_opf_path, _parse_opf
+from wenyi_core.formats.ingest.epub_reader import peek_epub_title
+from wenyi_core.formats.ingest.epub_toc import parse_toc_entries
+from wenyi_core.formats.ingest.fb2_reader import read_fb2_binaries
+from wenyi_core.formats.ingest.segmenter import (
     batch_segments,
     load_document,
     split_long_segments,
 )
-from wenyi_core.ingest.tokens import count_tokens
-from wenyi_core.markup.anchors import resolve_epub_href
-from wenyi_core.markup.ruby import strip_ruby_markers
-from wenyi_core.markup.segments import annotate_epub_resource
+from wenyi_core.formats.markup.anchors import resolve_epub_href
+from wenyi_core.formats.markup.segments import annotate_epub_resource
+from wenyi_core.glossary.store import source_matches_text
 from wenyi_core.models.document import KIND_HEADING, KIND_TEXT, Chapter, Segment
+from wenyi_core.text.ruby import strip_ruby_markers
+from wenyi_core.text.tokens import count_tokens, split_sentences
 
 from tests.sample_data import (
     write_cross_resource_toc_epub,
@@ -415,7 +414,7 @@ class TestSplitLongSegments(unittest.TestCase):
         self.assertFalse(ch.segments[0].cont)
 
     def test_oversized_single_sentence_hard_split(self):
-        chunks = _split_text(
+        chunks = split_sentences(
             "あ" * 50, 20
         )  # An oversized string without sentence-ending punctuation.
         self.assertTrue(all(count_tokens(c) <= 20 for c in chunks))
@@ -424,13 +423,13 @@ class TestSplitLongSegments(unittest.TestCase):
     def test_english_splits_on_sentence_punctuation(self):
         text = "Alpha beta gamma. Delta epsilon zeta! Eta theta iota?"
         # Budget 8 tokens: each sentence fits alone, but pairs exceed the budget.
-        chunks = _split_text(text, 8)
+        chunks = split_sentences(text, 8)
         self.assertEqual(chunks, ["Alpha beta gamma.", " Delta epsilon zeta!", " Eta theta iota?"])
         self.assertEqual("".join(chunks), text)
 
     def test_oversized_english_sentence_does_not_split_words(self):
         text = "alphabet bravo charlie delta"
-        chunks = _split_text(text, 4)
+        chunks = split_sentences(text, 4)
         self.assertEqual(chunks, ["alphabet bravo", " charlie delta"])
         self.assertEqual("".join(chunks), text)
         self.assertNotIn("char", chunks[0])

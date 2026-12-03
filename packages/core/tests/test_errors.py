@@ -85,12 +85,12 @@ def test_retryable_can_be_declared_per_subclass():
 
 def test_agent_errors_join_the_shared_base_but_keep_their_parents():
     """Agents raise these into CLI guards; both parents must keep matching."""
-    from wenyi_core.agents.annotation_aligner import AnnotationAlignmentError
-    from wenyi_core.agents.precision import PrecisionError
-    from wenyi_core.agents.review_actions import ReviewLoopProtocolError
-    from wenyi_core.agents.review_fixer import ReviewFixerProtocolError
-    from wenyi_core.agents.reviewer import ReviewOutputError
-    from wenyi_core.agents.title_translator import TitleOutputError
+    from wenyi_core.steps.agents.annotation_aligner import AnnotationAlignmentError
+    from wenyi_core.steps.agents.precision import PrecisionError
+    from wenyi_core.steps.agents.review_actions import ReviewLoopProtocolError
+    from wenyi_core.steps.agents.review_fixer import ReviewFixerProtocolError
+    from wenyi_core.steps.agents.reviewer import ReviewOutputError
+    from wenyi_core.steps.agents.title_translator import TitleOutputError
 
     value_errors = [
         AnnotationAlignmentError,
@@ -108,7 +108,7 @@ def test_agent_errors_join_the_shared_base_but_keep_their_parents():
 
 def test_agents_exceptions_are_catchable_by_the_cli_guard():
     """The CLI catches WenyiError so it can print one line instead of a traceback."""
-    from wenyi_core.agents.precision import PrecisionError
+    from wenyi_core.steps.agents.precision import PrecisionError
 
     try:
         raise PrecisionError("bad precision output")

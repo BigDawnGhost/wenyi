@@ -6,30 +6,29 @@ from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 
-from ...agents.glossary_extractor import TranslatedSegmentEvidence
-from ...agents.glossary_note import GlossaryNoteAgent, NoteWindow
-from ...glossary.store import GlossaryStore, source_matches_text, trusted_match_sources
-from ...i18n.policy.models import content_hash
-from ...llm.routing import inference_snapshot
-from ...models.document import Segment
-from ...models.glossary import GlossaryTerm
-from ...storage.protocol import Storage
+from wenyi_core import NoteWindow, TermNotes, TranslatedSegmentEvidence
+from wenyi_core.glossary import GlossaryStore
+from wenyi_core.glossary.store import source_matches_text, trusted_match_sources
+from wenyi_core.i18n.policy.models import content_hash
+from wenyi_core.llm.routing import inference_snapshot
+from wenyi_core.models import GlossaryTerm, Segment
+from wenyi_core.storage import Storage
 
 
 class GlossaryNotes:
     def __init__(
         self,
-        agent: GlossaryNoteAgent,
+        step: TermNotes,
         store: Storage,
         history: Mapping[tuple[int, int], TranslatedSegmentEvidence] | None = None,
     ):
-        self.agent = agent
+        self.step = step
         self.store = store
         self.history = history if history is not None else {}
         self.identity = [
             3,
-            agent.language_policy.task_fingerprint("glossary_note_system"),
-            inference_snapshot(agent.config.llm, ("glossary.note",)),
+            step.fingerprint,
+            inference_snapshot(step.config.llm, ("glossary.note",)),
             store.load_manifest().get("source_sha256"),
         ]
 
@@ -91,13 +90,13 @@ class GlossaryNotes:
 
         if jobs:
             with (
-                self.agent.client.interrupt_scope(),
+                self.step.llm.interrupt_scope(),
                 ThreadPoolExecutor(
-                    max_workers=min(len(jobs), self.agent.config.pipeline.glossary_note_workers)
+                    max_workers=min(len(jobs), self.step.config.pipeline.glossary_note_workers)
                 ) as pool,
             ):
                 futures = [
-                    pool.submit(self.agent.update, term, window, hits) for _, term, hits in jobs
+                    pool.submit(self.step.propose, term, window, hits) for _, term, hits in jobs
                 ]
                 failed = None
                 try:

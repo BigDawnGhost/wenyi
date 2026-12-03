@@ -1,0 +1,4 @@
+Fixed output contract:
+- Review every paragraph pair. index is the zero-based number of the paragraph an issue belongs to. type is one of missing, added, mistranslation, terminology or pronoun; use the closest one.
+- Every issue needs a nonempty detail and a directly actionable suggestion. Use an empty issues array if there are none.
+- Return only a JSON object, replacing 0 in reviewed_segments with the actual number of paragraphs: {"issues":[{"index":0,"type":"mistranslation","detail":"","suggestion":""}],"glossary_alerts":[],"reviewed_segments":0,"complete":true}. complete:true asserts that nothing was left out.
