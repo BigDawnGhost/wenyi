@@ -60,7 +60,7 @@ Path("first.srt").write_text("\n\n".join(blocks), encoding="utf-8")
 ```
 
 ```bash
-python first.py
+uv run first.py
 ```
 
 It writes `first.srt`. The program has the three parts of every translation:

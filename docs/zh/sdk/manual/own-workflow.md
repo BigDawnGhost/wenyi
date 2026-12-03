@@ -10,7 +10,7 @@
 所以把这个目录复制一份，就是一套完整的、属于你自己的流程：
 
 ```bash
-python -c "import shutil, wenyi_core.pipeline as p; shutil.copytree(p.__path__[0], 'my_workflow')"
+uv run python -c "import shutil, wenyi_core.pipeline as p; shutil.copytree(p.__path__[0], 'my_workflow')"
 ```
 
 ```python

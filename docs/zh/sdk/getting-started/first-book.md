@@ -35,7 +35,7 @@ project.write("book.zh.epub")
 ```
 
 ```bash
-python book.py
+uv run book.py
 ```
 
 > [!WARNING]

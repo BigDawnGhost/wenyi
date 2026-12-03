@@ -1,25 +1,24 @@
 # Set up
 
-You need Python 3.10 or newer. Make a folder for your programs, and install the package in a
-virtual environment:
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/). It creates the environment for
+your programs, and downloads Python if you do not have it. Then make a folder for your programs and
+add the package:
 
 ```bash
-mkdir my-translator
+uv init --bare my-translator
 cd my-translator
-python -m venv .venv
-source .venv/bin/activate
-pip install wenyi-core
+uv add wenyi-core
 ```
 
-In Windows PowerShell, activate with `.venv\Scripts\Activate.ps1` instead. If the command
-`python` is not found, try `python3`, or `py` on Windows.
+From now on, start every program with `uv run`. It uses the right Python and packages by itself, so
+there is nothing to activate.
 
 If a program stops with `module 'wenyi_core' has no attribute 'Engine'`, the installed
-release does not contain the SDK yet. Install the current source code instead. This needs Git
+release does not contain the SDK yet. Use the current source code instead. This needs Git
 and [Rust](https://rustup.rs):
 
 ```bash
-pip install "git+https://github.com/BigDawnGhost/wenyi.git#subdirectory=packages/core"
+uv add "git+https://github.com/BigDawnGhost/wenyi.git#subdirectory=packages/core"
 ```
 
 <a id="dry-run"></a>
@@ -46,7 +45,7 @@ print(engine.translate(["The ferry leaves at nine."])[0])
 ```
 
 ```bash
-python dry_run.py
+uv run dry_run.py
 ```
 
 You see two long messages. The first tells the model how to translate, the second contains

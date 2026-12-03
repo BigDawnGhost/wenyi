@@ -10,6 +10,10 @@ application.
 
 ## Use it from Python
 
+```bash
+uv add wenyi-core
+```
+
 ```python
 import wenyi_core as wy
 
@@ -20,7 +24,7 @@ for batch in project.pending("translate"):
 project.write("book.zh.epub")
 ```
 
-Set `DEEPSEEK_API_KEY` first. Run the script again after an interruption and it continues
+Set `DEEPSEEK_API_KEY` first and start the script with `uv run`. Run it again after an interruption and it continues
 with the next unfinished batch. The loop is yours to change: add a glossary, polishing, review,
 your own prompts, other models or a provider of your own, and units of any format you can read.
 This API is experimental and may change between releases.

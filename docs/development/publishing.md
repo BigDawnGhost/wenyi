@@ -98,8 +98,8 @@ for its locked native dependencies under their original licenses. After changing
 
 ```sh
 cargo fetch --locked --manifest-path packages/core/rust/Cargo.toml
-python scripts/release/core_native_notices.py  # Python 3.11+
-python scripts/release/core_native_notices.py --check
+uv run --no-project --python 3.12 scripts/release/core_native_notices.py
+uv run --no-project --python 3.12 scripts/release/core_native_notices.py --check
 ```
 
 CI compares the license metadata and file contents in the Core and CLI

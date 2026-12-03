@@ -10,7 +10,7 @@ with `from wenyi_core import Aligner, Analyst, Polisher, Reviewer`, and nothing 
 depends on them. So a copy of the folder is a complete workflow of your own:
 
 ```bash
-python -c "import shutil, wenyi_core.pipeline as p; shutil.copytree(p.__path__[0], 'my_workflow')"
+uv run python -c "import shutil, wenyi_core.pipeline as p; shutil.copytree(p.__path__[0], 'my_workflow')"
 ```
 
 ```python

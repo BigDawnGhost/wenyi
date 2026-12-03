@@ -58,7 +58,7 @@ Path("first.srt").write_text("\n\n".join(blocks), encoding="utf-8")
 ```
 
 ```bash
-python first.py
+uv run first.py
 ```
 
 它会写出 `first.srt`。任何翻译程序都由这三部分组成：

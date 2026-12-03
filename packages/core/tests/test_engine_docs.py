@@ -332,7 +332,7 @@ def test_shorter_samples_run_in_the_order_of_their_page(run, monkeypatch, page):
     if page == "manual/projects.md":
         run("review.py", sample_model())
     if page == "manual/own-workflow.md":
-        [command] = re.findall(r"^python -c \"(.*)\"$", blocks(page, "bash")[0], re.M)
+        [command] = re.findall(r"^uv run python -c \"(.*)\"$", blocks(page, "bash")[0], re.M)
         subprocess.run([sys.executable, "-c", command], check=True)
         monkeypatch.syspath_prepend(str(Path.cwd()))
     if page == "manual/models.md":

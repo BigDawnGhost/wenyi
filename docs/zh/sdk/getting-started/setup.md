@@ -1,23 +1,21 @@
 # 安装与准备
 
-需要 Python 3.10 或更高版本。新建一个文件夹存放你的程序，并在虚拟环境里安装：
+先安装 [uv](https://docs.astral.sh/uv/getting-started/installation/)。它负责为你的程序建立环境，
+电脑上没有 Python 时也会自动下载。然后新建一个文件夹存放程序，并添加这个包：
 
 ```bash
-mkdir my-translator
+uv init --bare my-translator
 cd my-translator
-python -m venv .venv
-source .venv/bin/activate
-pip install wenyi-core
+uv add wenyi-core
 ```
 
-Windows PowerShell 的激活命令是 `.venv\Scripts\Activate.ps1`。
-如果提示找不到 `python` 命令，试试 `python3`，在 Windows 上试试 `py`。
+以后每个程序都用 `uv run` 启动。它自己会用对 Python 和各个包，不需要激活环境。
 
 如果运行程序时提示 `module 'wenyi_core' has no attribute 'Engine'`，说明装到的
-发行版还不包含这套 SDK。请改为安装当前源码，这需要 Git 和 [Rust](https://rustup.rs)：
+发行版还不包含这套 SDK。请改用当前源码，这需要 Git 和 [Rust](https://rustup.rs)：
 
 ```bash
-pip install "git+https://github.com/BigDawnGhost/wenyi.git#subdirectory=packages/core"
+uv add "git+https://github.com/BigDawnGhost/wenyi.git#subdirectory=packages/core"
 ```
 
 <a id="dry-run"></a>
@@ -44,7 +42,7 @@ print(engine.translate(["The ferry leaves at nine."])[0])
 ```
 
 ```bash
-python dry_run.py
+uv run dry_run.py
 ```
 
 你会看到两段很长的消息：第一段告诉模型怎么翻译，第二段里有你的句子。

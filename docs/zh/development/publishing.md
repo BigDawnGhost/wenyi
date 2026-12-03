@@ -82,8 +82,8 @@ Wenyi 自有代码使用 SPDX 标识 `GPL-3.0-only`。各包目录的 `LICENSE` 
 
 ```sh
 cargo fetch --locked --manifest-path packages/core/rust/Cargo.toml
-python scripts/release/core_native_notices.py  # Python 3.11+
-python scripts/release/core_native_notices.py --check
+uv run --no-project --python 3.12 scripts/release/core_native_notices.py
+uv run --no-project --python 3.12 scripts/release/core_native_notices.py --check
 ```
 
 CI 检查 Core 和 CLI 的分发包（含修复后的平台 wheel）的许可元数据，并将正文与仓库逐字节比对。

@@ -4,15 +4,16 @@ Local command-line application for multilingual long-form translation, powered
 by `wenyi-core`. It supports terminology management, contextual translation,
 polishing, whole-book review, resumable workflows, and multiple document formats.
 
-Install into an activated Python 3.10+ virtual environment:
+Install it with [uv](https://docs.astral.sh/uv/) and Python 3.10+:
 
 ```bash
-uv pip install wenyi-cli
+uv tool install wenyi-cli
 wenyi --version
 wenyi --help
 ```
 
-The executable is `wenyi`; the module entry point is `python -m wenyi_cli`.
+The executable is `wenyi`. In a project that depends on `wenyi-cli`, the module entry point is
+`uv run python -m wenyi_cli`.
 The translation engine is installed automatically. API keys are read from
 environment variables; do not put credentials in configuration files.
 
