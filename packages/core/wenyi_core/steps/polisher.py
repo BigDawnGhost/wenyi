@@ -48,7 +48,7 @@ class Polisher(ModelStep):
             [marked[index].text for index in editable],
             glossary_terms=term_list(glossary),
             style=style,
-            next_source=following,
+            next_source=self._shown(following),
             sources=[str(pairs[index][0].text) for index in editable],
         )
         results = [target for _, target in pairs]
@@ -78,6 +78,7 @@ class Polisher(ModelStep):
         too, the draft is returned unchanged.
         """
         [agent] = self._agents
+        following = self._shown(following)
         if draft.conversation is not None and not self._config.replaces_prompt("polisher_system"):
             edited = agent.polish_continue(
                 draft.conversation, n=len(draft.indices), next_source=following

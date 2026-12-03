@@ -26,10 +26,10 @@ step.config  # -> Config
 step.languages  # -> tuple[str, str]
 ```
 
-The base class of every step. `model` is a name, a `Model` or a client. Steps that read source text
-also accept `readings`. `from_config` creates a step from a workflow's shared `Config` and frozen
-prompts. `refresh_languages` adopts the languages of that configuration again after they were
-detected.
+The base class of every step. `model` is a name, a `Model` or a client. Steps that write or check a
+translation also accept `readings`. `from_config` creates a step from a workflow's shared `Config`
+and frozen prompts. `refresh_languages` adopts the languages of that configuration again after they
+were detected.
 
 ## Translator
 

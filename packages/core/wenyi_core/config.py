@@ -16,12 +16,17 @@ from .i18n.policy.overrides import PromptOverride, apply_overrides
 from .i18n.policy.resolver import resolve_policy
 from .llm.configuration import LLMConfig
 
-# Prompts whose requests contain source text with the pronunciation printed above its words.
+# Prompts about a translation whose requests quote source text, where a caller decides how the
+# pronunciation printed above words appears. Summaries and terms are learned from the marked
+# hints instead: a glossary entry takes its reading from them.
 READING_TEMPLATES = (
     "translator_system",
     "precision_generation_system",
+    "polisher_system",
+    "polisher_continue_user",
     "reviewer_system",
     "review_agent_system",
+    "review_arbiter_system",
     "review_fixer_system",
 )
 

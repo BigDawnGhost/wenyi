@@ -69,7 +69,9 @@ an argument of `wy.Engine`.
 ## Pronunciation above words
 
 Japanese books in particular print readings above words (ruby, furigana). `readings` decides
-what the model sees of them. The document itself is never changed.
+what the model sees of them when it translates, polishes, reviews, verifies and revises. The
+document itself is never changed. Summaries, the style guide and terms are always made from the
+marked hints, because a term takes its [reading](../reference/glossary.md) from them.
 
 | Value | The model sees | Meant for |
 |---|---|---|

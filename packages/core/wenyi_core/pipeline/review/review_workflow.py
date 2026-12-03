@@ -15,7 +15,7 @@ import os
 from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
 
-from wenyi_core import Reviewer
+from wenyi_core import EvidenceReviewer, Reviewer, Reviser
 from wenyi_core.events import ProgressFn
 from wenyi_core.llm.retrying import is_resumable_provider_interrupt
 from wenyi_core.models import GlossaryTerm
@@ -42,9 +42,17 @@ class ReviewService:
     def __init__(self, runtime: PipelineRuntime, *, workflow_run_id: str | None = None):
         self._runtime = runtime
         self._workflow_run_id = workflow_run_id
-        self._chunks = ReviewChunkService(runtime.config, runtime.client, runtime.reviewer)
+        verifier = runtime.customization.step(EvidenceReviewer)
+        self._chunks = ReviewChunkService(
+            runtime.config, runtime.client, runtime.reviewer, verifier
+        )
         self._rounds = ReviewRoundService(
-            runtime.config, runtime.client, runtime.analyst.style_brief, self._chunks
+            runtime.config,
+            runtime.client,
+            runtime.analyst.style_brief,
+            self._chunks,
+            verifier,
+            runtime.customization.step(Reviser),
         )
 
     def session_terms(self, store: Storage) -> list[GlossaryTerm]:

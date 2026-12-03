@@ -6,6 +6,7 @@ import importlib
 import json
 import re
 import shutil
+import threading
 import zipfile
 from dataclasses import replace
 from pathlib import Path
@@ -14,13 +15,88 @@ import pytest
 import wenyi_core as wy
 from wenyi_core import Draft
 
-from tests.engine_books import BookModel, member, write_book
-from tests.engine_fixtures import ScriptedModel
+from tests.engine_books import MATH, BookModel, member, write_book
+from tests.engine_fixtures import ScriptedModel, fix_reply
 
 
 @pytest.fixture
 def book(tmp_path) -> Path:
     return write_book(tmp_path / "book.epub")
+
+
+def precise_reply(messages):
+    packet = json.loads(re.search(r"\{.*\}", messages[1]["content"], re.S)[0])  # type: ignore[index]
+    return {"translations": [f"译{source}" for source in packet["sources"]]}
+
+
+class DisputedBookModel(BookModel):
+    """Find the same fault in every block, and settle on another wording in each chapter."""
+
+    def __init__(self, subject: str = "One") -> None:
+        issue = {"index": 0, "type": "terminology", "detail": "d", "suggestion": "s"}
+        super().__init__(issues=[issue])
+        self.subject = subject
+        self.scripted._answers |= {
+            "glossary.extract": lambda m: {
+                "terms": [
+                    {"source": subject, "target": "译", "type": "person", "scope": "stable"},
+                ]
+            },
+            "glossary.note": lambda m: {"updates": []},
+            "review.verify": self.verify,
+            "autofix.verify": self.verify,
+            "review.arbitrate": self.arbitrate,
+            "review.fix": fix_reply(self.fix),
+            "autofix.fix": fix_reply(self.fix),
+        }
+
+    @staticmethod
+    def fix(user: str) -> str:
+        return user.split(" translation]\n", 1)[1].split("\n\nMake only", 1)[0] + "！"
+
+    def look_up(self, messages):
+        """Ask for passages before deciding, as a careful model does."""
+        if len(messages) > 2:
+            return None
+        requests = [
+            ("term_occurrences", {"term": self.subject, "context_radius": 1}),
+            ("segment_context", {"chapter": 0, "index": 0}),
+        ]
+        return {
+            "action": "request_evidence",
+            "requests": [
+                {"request_id": tool, "tool": tool, "arguments": arguments}
+                for tool, arguments in requests
+            ],
+            "complete": False,
+        }
+
+    def verify(self, messages):
+        user = messages[1]["content"]
+        chapter = re.findall(r"^Chapter: (\d+)", user, re.M)[0]
+        wording = {"kind": "term", "subject_source": self.subject, "proposed_value": f"第{chapter}"}
+        decision = {"verdict": "confirmed", "detail": "d", "suggestion": "s", "evidence_refs": []}
+        return self.look_up(messages) or {
+            "action": "final",
+            "decisions": [
+                {"candidate_id": identity, "consistency": wording, **decision}
+                for identity in dict.fromkeys(re.findall(r'"candidate_id": "([^"]+)"', user))
+            ],
+            "new_issues": [],
+            "complete": True,
+        }
+
+    def arbitrate(self, messages):
+        conflict = re.findall(r'"conflict_id": "([^"]+)"', messages[1]["content"])[0]
+        return self.look_up(messages) or {
+            "action": "final",
+            "conflict_id": conflict,
+            "status": "suggested",
+            "recommended_value": "第0",
+            "reason": "r",
+            "evidence_refs": [],
+            "complete": True,
+        }
 
 
 def workflow(model, tmp_path, *, prompts=None, readings="hint", **choices) -> wy.BookWorkflow:
@@ -178,6 +254,71 @@ def test_a_step_can_be_replaced(book, tmp_path):
     assert "机Second." in out.read_text(encoding="utf-8")
 
 
+# What the workflow calls on each step. A new step belongs here too.
+WORKFLOW_METHODS = {
+    wy.Aligner: ("align_unit",),
+    wy.Analyst: ("analyze", "digest_chapter", "book_synopsis"),
+    wy.EvidenceReviewer: ("review_chunk", "arbitrate"),
+    wy.Polisher: ("refine",),
+    wy.PrecisionTranslator: ("draft", "synthesize"),
+    wy.Reviewer: ("scan",),
+    wy.Reviser: ("propose",),
+    wy.TermExtractor: ("extract_and_store",),
+    wy.TermNotes: ("propose",),
+    wy.Translator: ("draft", "translate_titles"),
+}
+
+
+@pytest.mark.parametrize("mode", ["standard", "three_draft_synthesis"])
+def test_no_request_is_made_outside_a_replaced_step(book, tmp_path, mode):
+    public = {getattr(wy, name) for name in wy.__all__}
+    steps = {item for item in public if isinstance(item, type) and issubclass(item, wy.ModelStep)}
+    assert set(WORKFLOW_METHODS) == steps - {wy.ModelStep}
+    active = threading.local()
+
+    def replacement(base, names):
+        def method(name):
+            def call(self, *args, **options):
+                active.step = base
+                try:
+                    return getattr(base, name)(self, *args, **options)
+                finally:
+                    active.step = None
+
+            return call
+
+        return type(f"My{base.__name__}", (base,), {name: method(name) for name in names})
+
+    model = DisputedBookModel()
+    if mode == "three_draft_synthesis":
+        model.scripted._answers |= {
+            "translation.body": precise_reply,
+            "polish.body": precise_reply,
+        }
+    asked = set()
+
+    def handler(messages, operation, json_mode):
+        asked.add((operation, getattr(active, "step", None)))
+        return model.scripted.complete(messages, operation=operation)
+
+    model.handler = handler
+    workflow(
+        model,
+        tmp_path,
+        review=True,
+        steps={base: replacement(base, names) for base, names in WORKFLOW_METHODS.items()},
+        translation_mode=mode,
+        glossary_note_workers=1,
+        annotation_alignment_concurrency=1,
+    ).run(book, tmp_path / "out.epub")
+    assert {operation for operation, step in asked if step is None} == set()
+    unused = wy.PrecisionTranslator if mode == "standard" else wy.Polisher
+    assert {step for _, step in asked} == set(WORKFLOW_METHODS) - {unused}
+    assert {"review.arbitrate", "review.fix", "autofix.verify", "autofix.fix"} <= {
+        operation for operation, _ in asked
+    }
+
+
 def test_own_function_runs_the_whole_workflow(book, tmp_path):
     scripted = BookModel()
 
@@ -236,6 +377,44 @@ def test_readings_change_what_the_model_sees_but_not_the_book(tmp_path, readings
         assert "Keep bracketed glosses." in model.sent("translation.body")
 
 
+@pytest.mark.parametrize("readings, word", [("ignore", "強敵"), ("inline", "強敵（とも）")])
+def test_readings_apply_to_every_request_about_the_translation(tmp_path, readings, word):
+    """Neighbors, following text and looked-up passages are shown like the text itself."""
+    ruby = "<ruby>強敵<rt>とも</rt></ruby>"
+    page = f"<p>彼は{ruby}と{MATH}を見た。</p><p>{ruby}は強い。</p>"
+    book = write_book(tmp_path / "book.epub", {"1.xhtml": page, "2.xhtml": page})
+    model = DisputedBookModel("強敵")
+    engine = wy.Engine(model, "ja", "zh", readings=readings)
+    wy.BookWorkflow(engine, folder=tmp_path / "work").run(book, tmp_path / "out.epub")
+    for operation in (
+        "translation.body",
+        "polish.body",
+        "review.scan",
+        "review.verify",
+        "review.arbitrate",
+        "review.fix",
+        "autofix.verify",
+        "autofix.fix",
+    ):
+        sent = model.sent(operation)
+        assert word in sent and "強敵〘" not in sent, operation
+        assert "printed above" in sent, operation
+    # The formula's position counts the characters the model was shown.
+    for operation in ("review.scan", "review.verify", "review.fix", "autofix.verify"):
+        offsets = re.findall(r"source_offset\W+(\d+)", model.sent(operation))
+        assert set(offsets) == {str(len(f"彼は{word}と"))}, operation
+    # Terms take their reading from the marked hint, so learning them still sees it.
+    assert "強敵〘とも〙" in model.sent("glossary.extract")
+
+
+def test_readings_apply_to_the_text_after_a_polished_batch():
+    model = ScriptedModel(answers={"polish.body": lambda m: {"polished": ["润"]}})
+    engine = wy.Engine(model, "ja", "zh", readings="ignore")
+    engine.polish([wy.Unit("本文。", target="译")], following="強敵〘とも〙が来た。")
+    [request] = model.requests
+    assert "強敵が来た。" in request["user"] and "〘" not in request["user"]
+
+
 def test_readings_keep_objects_in_place(tmp_path):
     text = wy.RichTextBuilder().text("強敵〘とも〙が").placeholder("{x}").text("を見た〘みた〙。")
     text = replace(text.build(), readings=True)
@@ -246,7 +425,7 @@ def test_readings_keep_objects_in_place(tmp_path):
     )
     assert str(out) == "译強敵（とも）が{x}を見た（みた）。"
     with pytest.raises(TypeError, match="readings"):
-        wy.Polisher(model, "ja", "zh", readings="ignore")
+        wy.TermExtractor(model, "ja", "zh", readings="ignore")
 
 
 def test_precision_translation_honours_readings(tmp_path):

@@ -51,10 +51,17 @@ def order_buffered_events(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
 class ReviewChunkService:
     """Execute fixed chapter snapshots without owning session policy or book state."""
 
-    def __init__(self, config: Config, client: LLMClient, reviewer: Reviewer):
+    def __init__(
+        self,
+        config: Config,
+        client: LLMClient,
+        reviewer: Reviewer,
+        verifier: type[EvidenceReviewer],
+    ):
         self._config = config
         self._client = client
         self._reviewer = reviewer
+        self._verifier = verifier
 
     def review_chapter(
         self,
@@ -300,7 +307,7 @@ class ReviewChunkService:
                 and self._config.pipeline.review_agent_loop
                 and chapter_index is not None
             ):
-                outcome = EvidenceReviewer.from_config(self._client, self._config).review_chunk(
+                outcome = self._verifier.from_config(self._client, self._config).review_chunk(
                     evidence,
                     ReviewTraceStore(debug),
                     chapter=chapter_index,

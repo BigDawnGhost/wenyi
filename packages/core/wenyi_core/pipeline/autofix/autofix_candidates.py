@@ -6,7 +6,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 
-from wenyi_core import ProvisionalPatch
+from wenyi_core import EvidenceReviewer, ProvisionalPatch, Reviser
 from wenyi_core.config import Config
 from wenyi_core.events import ProgressFn
 from wenyi_core.llm.base import LLMClient
@@ -21,10 +21,19 @@ from .autofix_verification import AutofixVerification
 
 
 class AutofixCandidateService:
-    def __init__(self, config: Config, client: LLMClient, style_brief: Callable[[dict], str]):
+    def __init__(
+        self,
+        config: Config,
+        client: LLMClient,
+        style_brief: Callable[[dict], str],
+        verifier: type[EvidenceReviewer],
+        reviser: type[Reviser],
+    ):
         self.config = config
         self.client = client
         self.style_brief = style_brief
+        self.verifier = verifier
+        self.reviser = reviser
 
     def prepare(
         self,
@@ -155,6 +164,8 @@ class AutofixCandidateService:
             analysis,
             outcome,
             self.style_brief,
+            self.verifier,
+            self.reviser,
         )
         fixer_round = verification.fixer_round
         fix_job = verification.fix_job

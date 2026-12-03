@@ -36,11 +36,15 @@ class ReviewRoundService:
         client: LLMClient,
         style_brief: Callable[[dict[str, Any]], str],
         chunks: ReviewChunkService,
+        verifier: type[EvidenceReviewer],
+        reviser: type[Reviser],
     ):
         self._config = config
         self._client = client
         self._style_brief = style_brief
         self._chunks = chunks
+        self._verifier = verifier
+        self._reviser = reviser
 
     def review_round(
         self,
@@ -114,7 +118,7 @@ class ReviewRoundService:
             )
 
             def arbitrate(group: dict[str, Any]) -> dict[str, Any]:
-                return EvidenceReviewer.from_config(self._client, self._config).arbitrate(
+                return self._verifier.from_config(self._client, self._config).arbitrate(
                     evidence, ReviewTraceStore(debug), group
                 )
 
@@ -272,7 +276,7 @@ class ReviewRoundService:
             progress(0, fix_total, fix_label)
         style = self._style_brief(analysis)
         book_synopsis = str(analysis.get("book_synopsis", "") or "")
-        fixer = Reviser.from_config(self._client, self._config)
+        fixer = self._reviser.from_config(self._client, self._config)
 
         def propose(
             job: tuple[tuple[int, int], list[dict[str, Any]]],

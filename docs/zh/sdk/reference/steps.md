@@ -24,7 +24,7 @@ step.config  # -> Config
 step.languages  # -> tuple[str, str]
 ```
 
-所有步骤的基类。`model` 是名称、`Model` 或客户端。阅读原文的步骤还接受 `readings`。
+所有步骤的基类。`model` 是名称、`Model` 或客户端。撰写或检查译文的步骤还接受 `readings`。
 `from_config` 用流程共享的 `Config` 和冻结的提示词创建步骤；`refresh_languages`
 在识别出语言之后，重新采用配置里的语言。
 

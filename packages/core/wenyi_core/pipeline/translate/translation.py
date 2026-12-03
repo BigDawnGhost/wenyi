@@ -15,7 +15,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from wenyi_core import TermNotes, TranslatedSegmentEvidence
+from wenyi_core import PrecisionTranslator, TermNotes, TranslatedSegmentEvidence
 from wenyi_core.config import PipelineConfig
 from wenyi_core.events import ProgressFn, emit_progress
 from wenyi_core.glossary import GlossaryStore
@@ -84,7 +84,9 @@ class TranslationService:
         self._docx_styles = DocxStyleService(runtime)
         self._titles = TitleTranslationService(runtime.translator)
         self._batches = TranslationBatchExecutor(runtime.translator, runtime.polisher)
-        self._precision = PrecisionBatchExecutor(runtime.client, runtime.config)
+        self._precision = PrecisionBatchExecutor(
+            runtime.client, runtime.config, runtime.customization.step(PrecisionTranslator)
+        )
 
     def run(
         self,
@@ -276,7 +278,9 @@ class TranslationService:
             references=self._references(chapter, annotation_context_registry),
             notes=(
                 GlossaryNotes(
-                    TermNotes.from_config(self._runtime.client, self._runtime.config),
+                    self._runtime.customization.step(TermNotes).from_config(
+                        self._runtime.client, self._runtime.config
+                    ),
                     store,
                     translation_history,
                 )
