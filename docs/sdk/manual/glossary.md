@@ -11,12 +11,12 @@ targets = engine.translate(batch, glossary=names)
 Every project also has a glossary of its own, `project.glossary`. When you translate, polish or
 review a batch, the engine uses the terms of it that occur in the batch.
 
-To have the model build it, you must choose when. The two programs here show both opinions.
-They translate a text file; save any English story as `story.txt`.
+To have the model build it, you must choose when: before translating, or on the way.
 
 ## First read everything, then translate
 
-There is no ready-made method for this one, so the program brings its own prompt:
+There is no ready-made method for this one, so the program brings its own prompt. To run it, save
+any English story as `story.txt`:
 
 ```python
 # terms_first.py
@@ -50,22 +50,14 @@ project.write("terms_first.txt")
 
 ## Learn names from what was just translated
 
-`engine.extract_terms` compares source and translation and returns the terms that were used:
+The program in [getting started](../getting-started/consistent-names.md) does this:
 
 ```python
-# terms_along.py
-import wenyi_core as wy
-
-engine = wy.Engine("deepseek", "en", "zh")
-project = engine.open("terms_along.wenyi", "story.txt")
-
 for batch in project.pending("translate"):
-    batch.save(engine.translate(batch))
-    # Learn names from what was just translated.
-    for term in engine.extract_terms(batch):
+    targets = engine.translate(batch)
+    for term in engine.extract_terms(batch, targets):
         project.glossary.add(term)
-
-project.write("terms_along.txt")
+    batch.save(targets)
 ```
 
 ## Which one?
@@ -96,7 +88,7 @@ for term in engine.extract_terms(chapter, known=glossary):
 first or the latest choice wins is your decision, and so is asking a person:
 
 ```python
-for term in engine.extract_terms(batch):
+for term in engine.extract_terms(batch, targets):
     known = glossary.get(term.source)
     if known is not None and known.target != term.target:
         print(f"{term.source}: {known.target} or {term.target}?")
@@ -105,3 +97,6 @@ for term in engine.extract_terms(batch):
 
 `extract_terms` takes the translation from the units you pass. To prefer the first
 appearance in the work, pass the earlier units as `history=`.
+
+A term can also have other spellings, a gender and a type. See the example in
+[Japanese: readings and forms of address](japanese.md).

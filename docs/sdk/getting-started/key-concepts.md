@@ -8,40 +8,23 @@ translate   the same list, with a translation for each item
 write       that list → file
 ```
 
-The engine does the middle one. The ends belong to the format.
+The engine does the middle one. The ends belong to the format. You will meet these words on every
+page:
 
-## Unit
-
-One item of that list is a **unit** (`wy.Unit`): a subtitle, a paragraph, a line of game
-dialogue. You decide what a unit is. You also decide what to remember about it, such as a
-subtitle's timing, and put that in `unit.meta`. The engine stores `meta` and hands it back,
-but never looks inside.
-
-## Format
-
-A **format** is a few lines of code at each end: the first turn a file into a list of units,
-the others turn the list into a file. `wy.read` and `wy.write` do this for EPUB, Word and
-other common documents. For everything else you write your own. Because the engine only ever sees units,
-one translation loop serves every format.
-
-## Engine
-
-The **engine** (`wy.Engine`) knows which model you use and between which languages you
-translate. It has one method for each job: `translate`, `polish`, `review` and so on. You give it
-some units and get ordinary Python values back. It changes nothing by itself.
-
-There is no pipeline to configure. You write a loop, call a method when you want it, and use
-`if` when you do not.
-
-## Project
-
-A **project** is a file that remembers finished work. It hands out the units that are not done
-yet, in batches, and saves the results. Interrupt the program, and the next run continues where
-it stopped.
-
-## Workflow
-
-A **workflow** is the loop that calls the engine. Yours can be five lines long. The official
-one, which the applications use, is included as `wy.BookWorkflow`.
+- A **unit** (`wy.Unit`) is one item of that list: a subtitle, a paragraph, a line of game dialogue.
+  You decide what a unit is. Metadata such as a subtitle's timing goes into `unit.meta`, which the
+  engine stores but never looks at.
+- A **format** is a few lines of code at each end that turn a file into units, and units into a file.
+  EPUB, Word and other common documents are ready to use; you write the others. The engine only ever
+  sees units, so one translation loop serves every format.
+- The **engine** (`wy.Engine`) knows your model and the two languages. It has one method for each
+  job, such as `translate` and `review`. You give it units and get results back. It changes nothing
+  by itself.
+- A **project** (`wy.Project`) is a file that remembers finished work. It hands out what is left in
+  **batches** and saves the results, so an interrupted program can continue.
+- A **glossary** (`wy.Glossary`) records how names and fixed expressions are translated, so that a
+  name is the same from beginning to end. Every project has one.
+- A **workflow** is the loop that calls the engine. Yours can be five lines long. The official one is
+  included as `wy.BookWorkflow`.
 
 Next: [set up](setup.md) the package and try it without spending anything.

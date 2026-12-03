@@ -51,7 +51,7 @@ def test_both_languages_have_the_same_pages():
 
 @pytest.mark.parametrize("page", PAGES)
 def test_both_languages_show_the_same_code(page):
-    for language in ("python", "bash", "json"):
+    for language in ("python", "bash", "json", "html"):
         assert blocks(page, language) == blocks(page, language, CHINESE)
 
 
@@ -129,6 +129,8 @@ def run(tmp_path, monkeypatch):
     [game] = blocks(pages[1], "json")
     Path("sample.srt").write_text(subtitles, encoding="utf-8")
     Path("sample.json").write_text(game, encoding="utf-8")
+    [school] = blocks("manual/japanese.md", "html")
+    Path("school.html").write_text(school, encoding="utf-8")
     Path("story.txt").write_text("Alice left.\n\nIt was dark.\n\nAlice came back.\n")
 
     def start(name: str, model: LLMClient) -> dict:
@@ -157,33 +159,106 @@ def test_the_pretend_model_shows_what_is_sent(run, monkeypatch, capsys):
     assert shown.endswith("(a translation)\n")
 
 
-@pytest.mark.parametrize("name", ["first", "context", "progress", "italics"])
+@pytest.mark.parametrize("name", ["first", "context", "progress", "names", "italics"])
 def test_subtitle_programs_keep_numbers_and_timings(run, name):
     run(f"{name}.py", sample_model())
     assert timings(f"{name}.srt") == timings("sample.srt")
     assert "译Twice. My sister wrote it." in read(f"{name}.srt")
 
 
-def test_context_is_the_last_three_lines(run):
+def shown_names(request) -> dict[str, str]:
+    return dict(re.findall(r"^- (.+?) → (.+?)\(", request["user"], re.M))
+
+
+def test_context_is_the_last_three_lines_and_names_are_always_shown(run):
     run("context.py", model := sample_model())
     assert all("These are film subtitles." in request["system"] for request in model.bodies)
     counts = [request["context"].count("译") for request in model.bodies]
-    assert counts == [0, 1, 2, 3, 3]
+    assert counts == [0, 1, 2] + [3] * 21
+    assert all(shown_names(request)["Keeper"] == "守灯人" for request in model.bodies)
+    # The page explains the problem with these lines.
+    lines = [request["items"][0] for request in model.bodies]
+    assert [n for n, line in enumerate(lines, 1) if "Keeper" in line] == [5, 6, 15, 23, 24]
+    assert lines[1] == "Twice. My sister wrote it."
 
 
 def test_progress_is_kept_until_redo(run):
-    run("progress.py", sample_model())
+    run("progress.py", first := sample_model())
+    assert [len(request["items"]) for request in first.bodies] == [8, 9, 7]
     run("progress.py", again := sample_model())
     assert again.requests == []
-    everything, some = blocks("getting-started/save-progress.md")[1:]
-    exec(some, {})
+    [redo] = blocks("getting-started/save-progress.md")[1:]
+    exec(redo, {})
     run("progress.py", model := sample_model())
-    assert [request["items"] for request in model.bodies] == [
-        ["Did you read <i>The Lighthouse</i>?"]
+    assert [len(request["items"]) for request in model.bodies] == [8, 9, 7]
+
+
+class NamesModel(ScriptedModel):
+    """Follow the glossary in the request, and guess the names it does not contain."""
+
+    guesses = {"The Lighthouse": "《灯塔》", "Gull Rock": "鸥岩岛", "Long Tide": "长潮"}
+
+    def __init__(self):
+        super().__init__(answers={"glossary.extract": self.extract})
+
+    def extract(self, messages):
+        text = messages[-1]["content"]
+        return {
+            "terms": [
+                {"source": source, "target": target, "type": "term", "scope": "stable"}
+                for source, target in self.guesses.items()
+                if source in text
+            ]
+        }
+
+    def complete(self, messages, **options):
+        names = self.guesses | shown_names({"user": messages[-1]["content"]})
+
+        def translate(text):
+            for source, target in names.items():
+                text = text.replace(source, target)
+            return f"译{text}"
+
+        self._translate = translate
+        return super().complete(messages, **options)
+
+
+def test_names_are_learned_shown_where_they_occur_and_changed(run, capsys):
+    page = "getting-started/consistent-names.md"
+    run("names.py", first := NamesModel())
+    assert capsys.readouterr().out == blocks(page, "text")[1]
+    rows = re.findall(
+        r"^\| Lines (\d+)–(\d+) \| (.+?) \|", (ENGLISH / page).read_text("utf-8"), re.M
+    )
+    assert [len(request["items"]) for request in first.bodies] == [
+        int(end) - int(start) + 1 for start, end, _ in rows
     ]
-    exec(everything, {})
-    run("progress.py", model := sample_model())
-    assert sum(len(request["items"]) for request in model.bodies) == 5
+    assert [", ".join(shown_names(request)) for request in first.bodies] == [
+        names for _, _, names in rows
+    ]
+    before = read("names.srt")
+    assert before.count("长潮") == 2
+
+    run("rename.py", NamesModel())
+    assert capsys.readouterr().out.count("长潮") == 2
+    run("names.py", again := NamesModel())
+    assert [len(request["items"]) for request in again.bodies] == [1, 1]
+    assert read("names.srt") == before.replace("长潮", "大潮")
+    run("rename.py", NamesModel())
+    run("names.py", done := NamesModel())
+    assert done.requests == []
+
+
+def test_an_interruption_does_not_lose_names(run):
+    class Interrupted(NamesModel):
+        def extract(self, messages):
+            raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        run("names.py", Interrupted())
+    run("names.py", model := NamesModel())
+    assert [len(request["items"]) for request in model.bodies] == [8, 9, 7]
+    assert "Long Tide" in shown_names(model.bodies[1])
 
 
 def test_variables_survive_and_scenes_stay_apart(run):
@@ -198,7 +273,7 @@ def test_variables_survive_and_scenes_stay_apart(run):
 def test_italics_follow_their_words(run):
     run("italics.py", sample_model())
     assert "译Did you read <i>The Lighthouse</i>?" in read("italics.srt")
-    assert "<i>译Then you know how it ends.</i>" in read("italics.srt")
+    assert "<i>译There is always a Keeper.</i>" in read("italics.srt")
 
 
 def test_one_loop_serves_every_format():
@@ -242,19 +317,37 @@ def test_a_book_without_a_usable_summary_is_still_translated(run):
     }
 
 
-def test_terms_are_learned_before_or_while_translating(run):
+def test_terms_can_be_settled_before_translating(run):
     run("terms_first.py", first := sample_model())
     assert [request["operation"] for request in first.requests][0] == "my.names"
     assert "Alice → 艾丽丝" in first.bodies[0]["user"]
-    run("terms_along.py", along := sample_model())
-    assert "爱丽丝" not in along.bodies[0]["user"]
-    project = wy.Project("terms_along.wenyi")
-    assert [term.target for term in project.glossary] == ["爱丽丝"]
+    assert "译Alice came back." in read("terms_first.txt")
+    run("terms_first.py", again := sample_model())
+    assert again.requests == []
+
+
+def test_japanese_readings_and_forms_of_address(run):
+    learned = {"source": "湊君", "target": "凑同学", "type": "appellation", "scope": "stable"}
+    run(
+        "japanese.py", model := sample_model(**{"glossary.extract": lambda m: {"terms": [learned]}})
+    )
+    [request] = model.bodies
+    assert blocks("manual/japanese.md", "text") == [f"{request['items'][1]}\n"]
+    assert "Do not translate さん." in request["system"]
+    assert "先輩 → 前辈" in request["system"] and "ちゃん → 小X" in request["system"]
+    glossary = request["user"].split("[Glossary]")[1].split("\n\n")[0]
+    assert "- 小鳥遊 → 小鸟游(person, female) [Aliases:  タカナシ]" in glossary
+    assert "- 湊ちゃん → 小凑(appellation)" in glossary and "湊君" not in glossary
+    assert "たかなし" not in read("school.zh.html")
+
+    project = wy.Project("japanese.wenyi")
+
+    def found(text):
+        return [term.source for term in project.glossary.matching([text])]
+
+    assert found("タカナシ様") == ["小鳥遊"] and found("湊町") == ["湊"]
+    assert found("湊君") == ["湊", "湊君"]
     project.close()
-    for name in ("terms_first", "terms_along"):
-        assert "译Alice came back." in read(f"{name}.txt")
-        run(f"{name}.py", again := sample_model())
-        assert again.requests == []
 
 
 def test_polish_and_review_run_once_each(run, capsys):
@@ -316,7 +409,7 @@ def test_a_company_gateway_is_a_provider(run, monkeypatch, capsys):
 def test_every_program_is_run():
     source = Path(__file__).read_text(encoding="utf-8")
     names = {name.removesuffix(".py") for name in PROGRAMS}
-    assert len(names) == 13
+    assert len(names) == 15
     assert not [name for name in names if f'"{name}' not in source]
 
 

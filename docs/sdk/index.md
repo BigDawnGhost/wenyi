@@ -41,7 +41,7 @@ All three use the same engine, so an improvement you find in one works in the ot
 
 ## How this documentation is organized
 
-- **Getting started** is read in order. It begins with five subtitles and ends with a whole
+- **Getting started** is read in order. It begins with a short film scene and ends with a whole
   book. The programs run from top to bottom and are complete: copy one into a file and start
   it. If you have written a `for` loop in Python, you know enough. You do not need to know
   how language models or Wenyi's internals work.
