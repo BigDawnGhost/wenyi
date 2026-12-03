@@ -27,7 +27,9 @@ Closing the dialog during an upload does not cancel it, so the project may still
 
 Set up providers and models once in **Settings → Models & connections**. Then choose a model for each stage in **Stage models**, or in **Project settings** for one project only.
 
-1. Choose **Add provider** or **Edit**. Desktop accepts an [API key](desktop.md#api-keys); Web takes the name of an environment variable on the server.
+On Desktop, common providers only need an [API key](desktop.md#api-keys) pasted into the list. For any other provider, and on Web:
+
+1. Choose **Add provider** or **Edit**. Desktop accepts an API key; Web takes the name of an environment variable on the server.
 2. Enter a **model name**, or use the refresh control to fetch available names. Fetching uses no model tokens.
 3. Choose **Test connection** to check the models and see any error. You can test before saving.
 4. Choose **Save provider**.

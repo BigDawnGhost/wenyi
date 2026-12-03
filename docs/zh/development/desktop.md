@@ -79,8 +79,15 @@ Windows 上的 debug Python 覆盖值必须是已存在的可执行文件路径�
 不得根据就绪消息中的任意 PID 授权终止其他进程。
 
 凭据由 Desktop 凭据适配管理：可用时使用系统凭据库，否则仅存入会话内存并明确提示
-降级。禁止将密钥写入 SQLite、YAML/JSON、浏览器存储或诊断。可选 BabelDOC 插件保持
-独立进程并通过 HTTP 通信，不把其 AGPL 运行时加入主应用或 Core 依赖图。
+降级。禁止将密钥写入 SQLite、YAML/JSON、浏览器存储或诊断。
+[连接列表](../../../apps/desktop/frontend/src/ProviderConnections.tsx)是注入共享页面的
+Desktop 面板：先用免费的模型列表验证密钥，再登记连接，最后保存密钥；只有提供商明确拒绝的
+密钥才不保存。因此适配器的 `list_models` 必须使用需要密钥的接口，并将被拒绝的密钥报告为
+认证失败。
+
+WebView 不能跳转或打开外部页面。密钥页面通过原生命令打开：命令只接收提供商名称，再查找
+[固定地址](../../../apps/desktop/src/system_open.rs)，不得向它传入 URL。可选 BabelDOC 插件
+保持独立进程并通过 HTTP 通信，不把其 AGPL 运行时加入主应用或 Core 依赖图。
 
 ## 数据根目录所有权
 

@@ -94,7 +94,16 @@ an arbitrary PID from a readiness message.
 
 Credentials belong to the Desktop credential adapter: use the system vault when
 available and session memory with explicit degraded-state feedback otherwise.
-Never store keys in SQLite, YAML/JSON, browser storage or diagnostics. The optional
+Never store keys in SQLite, YAML/JSON, browser storage or diagnostics. The
+[connection list](../../apps/desktop/frontend/src/ProviderConnections.tsx) is a
+Desktop panel injected into the shared page. It checks a key with the free model
+listing, registers the connection, then stores the key, and refuses only a key the
+provider rejects. An adapter's `list_models` must therefore use an endpoint that
+requires the key and report a rejected one as an authentication failure.
+
+The WebView cannot navigate to or open external pages. Key pages open through a native
+command that accepts a provider name and looks up a
+[fixed address](../../apps/desktop/src/system_open.rs); never pass it a URL. The optional
 BabelDOC plugin stays in a separate process and communicates over HTTP; do not add
 its AGPL runtime to the main application or Core dependency graph.
 

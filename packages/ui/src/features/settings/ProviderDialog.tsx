@@ -9,7 +9,7 @@ import { Dialog } from "../../components/ui/misc";
 import { Select, SelectItem } from "../../components/ui/select";
 import { useI18n } from "../../i18n";
 import { toast } from "../../lib/toast";
-import { platform } from "../../platform";
+import { platform, type ProviderChanges } from "../../platform";
 import { LazyBoundary } from "../../routes/LazyBoundary";
 import { ModelNameField } from "./ModelNameField";
 import { ModelConnectivity } from "./ModelConnectivity";
@@ -17,12 +17,6 @@ import { isModelReferenced, object, splitModelRef, type Document, type Renames }
 import { SettingsRow, SETTINGS_CONTROL_CLASSNAME } from "./SettingsRow";
 import { SettingsGroupHeader } from "./SettingsSection";
 
-export type ProviderChanges = {
-  llm: Document;
-  models: Renames;
-  provider?: { from: string; to: string };
-  revision: number;
-};
 type ModelRow = { key: number; original?: string; provider: string; model: string; params: Document };
 const idPattern = "[a-zA-Z][a-zA-Z0-9_\\-]*";
 

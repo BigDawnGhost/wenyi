@@ -111,16 +111,7 @@ pub async fn desktop_diagnostics_open(
             .status()
             .directory
             .ok_or("Application logs are only in memory.")?;
-        #[cfg(windows)]
-        let mut command = std::process::Command::new("explorer.exe");
-        #[cfg(target_os = "macos")]
-        let mut command = std::process::Command::new("open");
-        #[cfg(not(any(windows, target_os = "macos")))]
-        let mut command = std::process::Command::new("xdg-open");
-        command
-            .arg(path)
-            .spawn()
-            .map_err(|_| "Cannot open the log folder.".to_string())?;
+        crate::system_open::open(path).map_err(|_| "Cannot open the log folder.".to_string())?;
         Ok(())
     })
     .await

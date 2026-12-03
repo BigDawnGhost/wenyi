@@ -36,10 +36,18 @@ Each Windows account keeps its own settings and projects in either case. Install
 
 ### Model connections
 
-Open **Settings → Models & connections**, add or edit a provider, enter its API key and any custom base URL, then choose **Save provider**. If the dialog stays open because the key was not saved, correct it and save again; the connection itself may already be saved.
+Open **Settings → Models & connections**. For DeepSeek, OpenAI, Gemini, OpenRouter, OpenCode Go and OrcaRouter:
+
+1. Choose **Get a key** to open the provider's website, and copy a key.
+2. Paste it next to the provider and press Enter. Wenyi checks the key by reading the model list, which uses no model tokens. A rejected key is not saved; if the provider cannot be reached, the key is saved and marked as unverified.
+3. DeepSeek and Gemini come with a recommended model. For the others, choose at least one model from the list that opens.
+
+If stages still use a provider without a key, a notice above the list offers to switch them to a model you can use.
+
+Expand a configured provider to choose models, replace its key, or open the full editor with its connection ID, base URL and connection test. For Ollama, vLLM, other compatible endpoints or a second account, choose **Add provider**, fill in the editor and choose **Save provider**. If the editor stays open because the key was not saved, correct it and save again; the connection itself may already be saved.
 
 - **Where keys are kept:** in the system credential store (macOS Keychain, Windows credentials, or a supported Linux Secret Service/KWallet). If it is unavailable, Wenyi warns you and keeps the key for the current session only. Keys are never written to project files, settings, or logs.
-- **View or remove a key:** use the eye control to reveal it. Clear the field and save to delete it.
+- **View or remove a key:** open the full editor and use the eye control to reveal it. Clear the field and save to delete it.
 - **Environment variables:** a connection that already uses one keeps using it until you save a manual key. Clearing the manual key does not switch back. Restart Desktop after changing a variable.
 
 A key change does not affect a task that is already running. To register models and test a connection, see [Choose models and workflow](workspace.md#choose-models-and-workflow).

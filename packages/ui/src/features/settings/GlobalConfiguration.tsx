@@ -3,7 +3,7 @@ import { Link, useLocation } from "react-router-dom";
 import { useIsMutating, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import type { GlobalConfig } from "../../api/types";
-import { platform } from "../../platform";
+import { platform, type ProviderChanges } from "../../platform";
 import { LazyBoundary } from "../../routes/LazyBoundary";
 import type { SettingsSectionId } from "../../routes/manifest";
 import { useI18n } from "../../i18n";
@@ -15,7 +15,6 @@ import { cn } from "../../lib/utils";
 import { ModelSelection } from "./ModelSelection";
 import { ExportSettings } from "./ExportSettings";
 import { ProviderSettings } from "./ProviderSettings";
-import type { ProviderChanges } from "./ProviderDialog";
 import { PdfSettings } from "./PdfSettings";
 import { SettingsGroup, SettingsSection } from "./SettingsSection";
 import { WorkflowSettings, workflowField } from "./WorkflowSettings";
@@ -125,6 +124,7 @@ export function GlobalConfiguration({ section }: { section: SettingsSectionId })
               capabilities={caps}
               disabled={disabled || editor.pending || editor.dirty}
               onSave={saveProvider}
+              onRoutes={routes => changeLlm({ ...llm, routes })}
             />}
           </SettingsSection>
         </div>
