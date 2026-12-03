@@ -30,9 +30,15 @@ _DRAFT_IDS = ("T1", "T2", "T3")
 class PrecisionBatchExecutor:
     """Own draft concurrency; the chapter service alone publishes synthesized results."""
 
-    def __init__(self, client: LLMClient, config: Config):
+    def __init__(
+        self,
+        client: LLMClient,
+        config: Config,
+        translator: type[PrecisionTranslator] = PrecisionTranslator,
+    ):
         self._client = client
         self._config = config
+        self._translator = translator
 
     def execute(
         self,
@@ -45,7 +51,13 @@ class PrecisionBatchExecutor:
         if not self._config.pipeline.polish:
             raise PrecisionError("Best-of-three translation requires polishing")
         return _PrecisionRun(
-            self._client, self._config, plan, store, checkpoint=checkpoint, progress=progress
+            self._client,
+            self._config,
+            plan,
+            store,
+            checkpoint=checkpoint,
+            progress=progress,
+            translator=self._translator,
         ).execute()
 
     @staticmethod
@@ -142,9 +154,11 @@ class _PrecisionRun:
         *,
         checkpoint: Callable[[], None] | None,
         progress: Callable[[str], None] | None,
+        translator: type[PrecisionTranslator] = PrecisionTranslator,
     ):
         self.client = client
         self.config = config
+        self.translator = translator
         if config.pipeline.glossary_note_workers:
             # Drafts consume guidance, not lookup history. Freeze only the note view they
             # can see so unrelated new citations cannot invalidate three paid drafts.
@@ -202,7 +216,7 @@ class _PrecisionRun:
         if self.records is None:
             raise PrecisionError("Precision replay metadata was not prepared")
         records = self.records
-        return PrecisionTranslator.from_config(
+        return self.translator.from_config(
             self.client,
             self.config,
             recorder=lambda op, messages, invoke, validate: records.record(

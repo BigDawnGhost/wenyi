@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 from typing import TYPE_CHECKING, Any
 
+from wenyi_core import EvidenceReviewer, Reviser
 from wenyi_core.events import ProgressFn
 from wenyi_core.llm.usage import validate_usage
 from wenyi_core.models import GlossaryTerm
@@ -34,7 +35,11 @@ class ReviewAutofixService:
         self._runtime = runtime
         self._publisher = AutofixPublisher(annotations, DocxStyleService(runtime))
         self._candidates = AutofixCandidateService(
-            runtime.config, runtime.client, runtime.analyst.style_brief
+            runtime.config,
+            runtime.client,
+            runtime.analyst.style_brief,
+            runtime.customization.step(EvidenceReviewer),
+            runtime.customization.step(Reviser),
         )
 
     @staticmethod

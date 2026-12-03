@@ -28,9 +28,9 @@ class ModelStep:
     ``instructions`` extend the built-in guidance. ``system`` replaces it, and the fixed
     output contract is appended so a custom prompt cannot break parsing. Both are literal
     text, not templates. ``genre`` selects the built-in wording: ``literary`` or
-    ``academic``. Steps that read source text also accept ``readings``: what to do with
-    pronunciation printed above words (see Readings). Instances keep no per-call state and may
-    be shared between threads.
+    ``academic``. Steps that write or check a translation also accept ``readings``: what to do
+    with pronunciation printed above words (see Readings). Instances keep no per-call state and
+    may be shared between threads.
     """
 
     _agent_types: ClassVar[tuple[type[Agent], ...]]
@@ -56,7 +56,7 @@ class ModelStep:
         overrides = self.prompt_overrides(Prompt(instructions, system))
         policy = Readings.resolve(readings)
         if policy is not None and not set(self._templates) & set(READING_TEMPLATES):
-            raise TypeError(f"{type(self).__name__} does not send source text with readings")
+            raise TypeError(f"{type(self).__name__} always sees marked readings")
         # Notes on glossary terms are read when a term has one; nothing generates them here.
         config = Config(
             source_lang=source,

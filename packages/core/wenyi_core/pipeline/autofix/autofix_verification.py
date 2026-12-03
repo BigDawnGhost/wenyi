@@ -31,12 +31,14 @@ class AutofixVerification:
         analysis: dict[str, Any],
         outcome: ReviewOutcome,
         style_brief: Callable[[dict], str],
+        verifier: type[EvidenceReviewer],
+        reviser: type[Reviser],
     ):
         self.evidence = evidence
         self.debug = debug
         self.all_terms = all_terms
-        self.reviewer = EvidenceReviewer.from_config(client, config, operation="autofix.verify")
-        self.fixer = Reviser.from_config(client, config, operation="autofix.fix")
+        self.reviewer = verifier.from_config(client, config, operation="autofix.verify")
+        self.fixer = reviser.from_config(client, config, operation="autofix.fix")
         # The opt-in note channel replaces legacy global character guidance only when enabled.
         self.style = style_brief(analysis)
         self.book_synopsis = str(analysis.get("book_synopsis", "") or "")

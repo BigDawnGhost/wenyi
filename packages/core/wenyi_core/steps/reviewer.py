@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Iterable, Mapping, MutableMapping, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from typing import Any
 
 from ..concurrency import parallel
@@ -12,6 +12,7 @@ from ..config import Config
 from ..i18n.policy.models import content_hash
 from ..llm.base import LLMClient
 from ..models.document import Chapter, Segment
+from ..models.glossary import GlossaryTerm
 from ..review.conflicts import (
     apply_review_arbitrations,
     build_conflict_groups,
@@ -19,9 +20,10 @@ from ..review.conflicts import (
 )
 from ..review.contracts import EvidenceQueries, ReviewTrace
 from ..review.evidence import BookEvidenceIndex
-from ..review.models import ReviewLoopOutcome
+from ..review.models import ReviewLoopOutcome, SegmentRef
 from ..text.markers import mark_pair, mark_revision
 from ..text.richtext import RichText
+from ..text.ruby import present_readings
 from ..text.tokens import count_tokens
 from ..text.units import Unit, as_translation, unit_list
 from .agents.prompts import readonly_object_context
@@ -229,12 +231,19 @@ class Reviser(ModelStep):
         **context: Any,
     ) -> ProvisionalPatch:
         """Propose one text-level patch bound to the exact translation it replaces."""
+        [shown], references = self._shown_all([source], context.get("object_contexts"))
+        if references is not None:
+            context["object_contexts"] = references
+        if "nearby_pairs" in context:
+            context["nearby_pairs"] = [
+                (self._shown(text), target) for text, target in context["nearby_pairs"]
+            ]
         return self._agents[0].propose(
             round_number,
             segment_ref,
             chapter,
             index,
-            self._shown(source),
+            shown,
             current_target,
             issues,
             **context,
@@ -392,6 +401,7 @@ class EvidenceReviewer(ModelStep):
         self, evidence: EvidenceQueries, trace: ReviewTrace, **chunk: Any
     ) -> ReviewLoopOutcome:
         """Verify one block's findings with a workflow's own evidence index and trace."""
+        evidence = self._shown_evidence(evidence)
         loop = ReviewAgentLoop(self._llm, self._config, evidence, trace, operation=self._operation)
         chunk["sources"] = [self._shown(source) for source in chunk["sources"]]
         return loop.review_chunk(**chunk)
@@ -400,7 +410,57 @@ class EvidenceReviewer(ModelStep):
         self, evidence: EvidenceQueries, trace: ReviewTrace, conflict: dict[str, Any]
     ) -> dict[str, Any]:
         """Recommend one value for contradictory proposals, or leave the conflict unresolved."""
+        evidence = self._shown_evidence(evidence)
         return ReviewConflictArbiter(self._llm, self._config, evidence, trace).arbitrate(conflict)
+
+    def _shown_evidence(self, evidence: EvidenceQueries) -> EvidenceQueries:
+        show = self._config.show_reading
+        return evidence if show is None else _ShownEvidence(evidence, show)
+
+
+class _ShownEvidence:
+    """Look up passages as usual, but show their readings the way the caller wants."""
+
+    def __init__(self, evidence: EvidenceQueries, show: Callable[[str], str]) -> None:
+        self._evidence = evidence
+        self._show = show
+
+    def execute(self, request: dict[str, Any]) -> dict[str, Any]:
+        return self._passages(self._evidence.execute(request))
+
+    def evidence_refs(self, value: Any) -> set[str]:
+        return self._evidence.evidence_refs(value)
+
+    def segment_ref(self, chapter: int, text_index: int) -> SegmentRef | None:
+        segment = self._evidence.segment_ref(chapter, text_index)
+        if segment is None:
+            return None
+        return replace(segment, source=present_readings(segment.source, [], self._show)[0])
+
+    def object_contexts(
+        self, chapter: int, text_index: int, count: int = 1
+    ) -> list[list[dict[str, str]]]:
+        """Move object offsets along with the shown text."""
+        contexts = self._evidence.object_contexts(chapter, text_index, count)
+        shown = []
+        for index, rows in enumerate(contexts, text_index):
+            segment = self._evidence.segment_ref(chapter, index)
+            source = "" if segment is None else segment.source
+            shown.append(present_readings(source, rows, self._show)[1])
+        return shown
+
+    def canonical_term(self, query: str) -> tuple[GlossaryTerm | None, list[str]]:
+        return self._evidence.canonical_term(query)
+
+    def _passages(self, value: Any) -> Any:
+        if isinstance(value, dict):
+            return {
+                key: present_readings(item, [], self._show)[0]
+                if key == "source" and isinstance(item, str)
+                else self._passages(item)
+                for key, item in value.items()
+            }
+        return [self._passages(item) for item in value] if isinstance(value, list) else value
 
 
 class _NoTrace:

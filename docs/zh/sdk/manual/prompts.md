@@ -64,7 +64,9 @@ targets = engine.translate(batch, context=context, style=style)
 
 ## 标在文字上方的读音
 
-日文书籍常在文字上方标注读音（ruby，也叫振假名）。`readings` 决定模型看到什么，文档本身不会改变。
+日文书籍常在文字上方标注读音（ruby，也叫振假名）。`readings` 决定模型在翻译、润色、审校、核实和修订时
+看到什么，文档本身不会改变。概要、文风说明和术语始终根据带标记的提示生成，
+因为术语的[读音](../reference/glossary.md)就取自这些提示。
 
 | 值 | 模型看到 | 适合 |
 |---|---|---|
