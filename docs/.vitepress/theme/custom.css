@@ -75,6 +75,12 @@
   --vp-button-brand-active-text: #1b1b1b;
 }
 
+/* The navigation's scrollbar blends into the sidebar instead of showing a white track. */
+.VPSidebar {
+  scrollbar-width: thin;
+  scrollbar-color: var(--vp-c-border) transparent;
+}
+
 /* Give top-level article lists the same rail and inset as nested VitePress lists. */
 .VPSidebarItem.level-0 > .item > .text {
   font-size: 1rem;
