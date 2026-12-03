@@ -22,6 +22,7 @@ _No changes recorded._
   - llm: classify HTTPX2 failures from the OpenAI SDK
   - epub: reject lxml 6.2.0, which drops XML namespaces
 - Documentation
+  - site: keep the sidebar consistent and soften its scrollbar
   - sdk: teach consistent names and add a Japanese example
   - site: remove spaces from line breaks in Chinese text
   - use uv for every environment and run command
