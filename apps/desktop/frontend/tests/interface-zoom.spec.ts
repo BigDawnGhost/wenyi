@@ -45,6 +45,10 @@ test("applies zoom presets, restores the selected preset, and can reset from ano
 
   // At 125% the minimum-size native window has about 819 by 480 CSS pixels.
   await page.setViewportSize({ width: 819, height: 480 });
+  const content = page.locator('[data-slot="content"]');
+  expect(
+    await content.evaluate((element) => element.scrollWidth - element.clientWidth),
+  ).toBeLessThanOrEqual(0);
   const bounds = await zoom.boundingBox();
   expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(819);
   await zoom.click();
@@ -60,21 +64,6 @@ test("applies zoom presets, restores the selected preset, and can reset from ano
   await expect(zoom).toHaveText("100%");
   await page.reload();
   await expect(zoom).toHaveText("100%");
-});
-
-test("reflows settings at the minimum window size without clipping the content", async ({ page }) => {
-  await setup(page);
-  // 125% zoom in the minimum 1024 px native window leaves about 819 CSS px.
-  await page.setViewportSize({ width: 819, height: 480 });
-  await page.getByRole("link", { name: "PDF", exact: true }).click();
-  const card = page.getByTestId("babeldoc-plugin");
-  await expect(card).toBeVisible();
-  const content = page.locator('[data-slot="content"]');
-  expect(
-    await content.evaluate((element) => element.scrollWidth - element.clientWidth),
-  ).toBeLessThanOrEqual(0);
-  const bounds = await card.boundingBox();
-  expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(819);
 });
 
 test("retains the previous zoom when saving fails, and allows retry", async ({ page }) => {

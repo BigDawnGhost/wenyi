@@ -115,7 +115,7 @@ Wenyi reopens with the last normal window size and position, including whether t
 
 ## Interface zoom
 
-Choose 80%, 90%, 100%, 110%, or 125% in **Settings → General → Interface zoom**. Press **Ctrl+0** or **Cmd+0** to return to 100%. At larger scales the layout reflows to fit the current window; if space is still tight, collapse the sidebar, widen the window, or scroll the content pane. On macOS this requires version 11 or later.
+Choose 80%, 90%, 100%, 110%, or 125% in **Settings → General → Interface zoom**. Press **Ctrl+0** or **Cmd+0** to return to 100%. At larger scales settings reflow; workspace pages reflow when the content pane is wide enough and otherwise scroll inside it. If space is still tight, collapse the sidebar, widen the window, or scroll the content pane. On macOS this requires version 11 or later.
 
 ## Status notifications
 

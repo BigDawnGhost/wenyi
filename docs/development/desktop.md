@@ -134,8 +134,9 @@ missing or invalid data falls back to 100%. Zoom is independent of project
 configuration and network availability. The settings row reads the live WebView
 scale. Before persisting a change, the host confirms the scale on the WebView's
 UI thread; failed changes do not overwrite the saved preference. The host never
-resizes the window for zoom. The shared page imposes no fixed minimum width: it
-fills the available pane and reflows when a larger scale narrows the viewport.
+resizes the window for zoom. Below the md breakpoint, workspace pages keep their
+desktop columns and scroll inside the content pane; wider viewports and settings
+reflow when a larger scale narrows the available width.
 
 The native host also persists the last normal window bounds, maximized state and
 full-screen state in `<data-root>/runtime/window-state.json`. It restores them

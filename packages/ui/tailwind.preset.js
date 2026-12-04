@@ -81,6 +81,7 @@ export default {
         dialog: "calc(100% - 32px)",
       },
       minWidth: {
+        page: "752px",
         connectivity: "560px",
       },
       minHeight: {
