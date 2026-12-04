@@ -243,9 +243,10 @@ export function AppLayout() {
         className="relative flex-1 min-h-0 min-w-0 overflow-auto"
       >
         {/* The route gate keeps the shell mounted while a lazy chunk loads and
-            confines route failures to the content area. Preserve desktop columns
-            in narrow windows and scroll only this pane (704px content + 48px padding). */}
-        <div className="min-h-full min-w-page">
+            confines route failures to the content area. Very narrow workspace
+            windows keep their desktop minimum and scroll only this pane; wider
+            or zoomed viewports, and settings, reflow to stay visible. */}
+        <div className={cn("min-h-full", !settings && "max-md:min-w-page")}>
           <RouteGate>
             <SelectDismissScope dismissKey={`${location.key}:${location.hash}`}>
               <Outlet />

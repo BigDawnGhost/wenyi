@@ -24,6 +24,7 @@ mod system_open;
 #[cfg(any(windows, test))]
 mod uninstall;
 mod updates;
+mod window_state;
 
 use crate::mutex::lock;
 use std::sync::{
@@ -353,6 +354,7 @@ fn main() {
         .manage(Arc::new(diagnostics_ui::ExportControl::default()))
         .manage(engine)
         .manage(interface_zoom::InterfaceZoom::new(&workspace))
+        .manage(window_state::WindowState::new(&workspace))
         .manage(updates::Updates::new())
         .plugin(tauri_plugin_updater::Builder::new()
             .pubkey(env!("WENYI_UPDATER_PUBLIC_KEY"))
@@ -421,11 +423,13 @@ fn main() {
                 }
                 publish(&handle, &backend_state);
             });
-            // The shared shell reserves 752 logical px for content plus the 240 px
-            // expanded sidebar, so a narrower minimum would clip settings behind a
-            // horizontal scrollbar; 1024 leaves room for both scrollbar styles.
+            // Keep a 1024 logical px minimum so the expanded sidebar and a usable
+            // page column fit at 100% zoom. Zoom does not change this native
+            // minimum; the shared page reflows instead of resizing the window.
             let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-                .title("Wenyi").inner_size(1280.0, 850.0).min_inner_size(1024.0, 600.0)
+                .title("Wenyi")
+                .inner_size(window_state::DEFAULT_WIDTH, window_state::DEFAULT_HEIGHT)
+                .min_inner_size(window_state::MIN_WIDTH, window_state::MIN_HEIGHT)
                 .visible(false)
                 .data_directory(webview_data)
                 .initialization_script(lock(&startup_state).script())
@@ -439,8 +443,17 @@ fn main() {
                     }
                 })
                 .build()?;
+            let window_state = app.state::<window_state::WindowState>();
+            let restore = window_state.restore(&window);
+            window_state.track(&window);
             app.state::<interface_zoom::InterfaceZoom>().restore(&window);
             window.show()?;
+            if restore.maximized {
+                let _ = window.maximize();
+            }
+            if restore.fullscreen {
+                let _ = window.set_fullscreen(true);
+            }
             setup_tray.store(background::install(app.handle())?, Ordering::SeqCst);
             let handle = app.handle().clone();
             updates::check_on_startup(&handle);
@@ -511,6 +524,9 @@ fn main() {
                 event: tauri::WindowEvent::CloseRequested { api, .. },
                 ..
             } if label == "main" => {
+                if let Some(window) = handle.get_webview_window("main") {
+                    handle.state::<window_state::WindowState>().flush(&window);
+                }
                 api.prevent_close();
                 if !closing.load(Ordering::SeqCst) {
                     background::close(handle, tray_available.load(Ordering::SeqCst));
@@ -533,6 +549,9 @@ fn main() {
             _ => false,
         };
         if begin_shutdown(requested, &closing) {
+            if let Some(window) = handle.get_webview_window("main") {
+                handle.state::<window_state::WindowState>().flush(&window);
+            }
             handle.state::<notifications::Center>().stop();
             handle.state::<native_drop::Grants>().clear();
             handle.state::<native_export::Saves>().close();
