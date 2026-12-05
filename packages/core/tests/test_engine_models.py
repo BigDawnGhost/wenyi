@@ -94,12 +94,11 @@ def test_options_need_no_knowledge_of_the_adapter():
     }
     assert options("deepseek", thinking="off")["thinking"] is False
     assert options("openai/x", thinking="low")["reasoning_effort"] == "low"
-    styled = {"reasoning_style": "deepseek"}
-    assert options("ollama/x", thinking="high", options=styled)["reasoning_effort"] == "high"
+    assert options("ollama/x", thinking="high")["think"] == "high"
     with pytest.raises(ValueError, match="does not support thinking='huge'; use off, "):
         options("deepseek", thinking="huge")
     with pytest.raises(ValueError, match="does not support thinking='low'; set it in options"):
-        options("ollama/x", thinking="low")
+        options("gemini/gemini-2.5-flash", thinking="low")
     with pytest.raises(ValueError, match="Reserved model option: api_key"):
         options("deepseek", options={"api_key": "x"})
 

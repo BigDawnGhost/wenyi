@@ -291,7 +291,7 @@ class TestProviderRequestKwargs(unittest.TestCase):
             reasoning_style="openrouter",
         )
 
-        self.assertEqual(deepseek["reasoning_effort"], "medium")
+        self.assertEqual(deepseek["reasoning_effort"], "high")
         self.assertEqual(
             deepseek["extra_body"],
             {"thinking": {"type": "enabled", "budget": 8192}},
@@ -395,6 +395,10 @@ class TestProviderFactory(unittest.TestCase):
 
     def test_builds_each_provider_from_its_own_module(self):
         from wenyi_core.llm.factory import build_client
+        from wenyi_core.llm.providers.anthropic import AnthropicClient
+        from wenyi_core.llm.providers.anthropic_compatible import (
+            AnthropicCompatibleClient,
+        )
         from wenyi_core.llm.providers.ollama import OllamaClient
         from wenyi_core.llm.providers.openai import OpenAIClient
         from wenyi_core.llm.providers.openai_compatible import (
@@ -411,6 +415,8 @@ class TestProviderFactory(unittest.TestCase):
             ("openai-compatible", OpenAICompatibleClient, "https://example.test/v1"),
             ("ollama", OllamaClient, None),
             ("vllm", VLLMClient, None),
+            ("anthropic", AnthropicClient, None),
+            ("anthropic-compatible", AnthropicCompatibleClient, "https://example.test"),
         )
         for provider, expected_type, base_url in cases:
             with self.subTest(provider=provider):
@@ -445,7 +451,7 @@ class TestProviderFactory(unittest.TestCase):
         assert isinstance(ollama.adapter("default"), OllamaClient)
         assert isinstance(vllm.adapter("default"), VLLMClient)
 
-        self.assertEqual(ollama.adapter("default").base_url, "http://localhost:11434/v1")
+        self.assertEqual(ollama.adapter("default").base_url, "http://localhost:11434")
         self.assertEqual(vllm.adapter("default").base_url, "http://localhost:8000/v1")
         self.assertFalse(ollama.adapter("default").requires_api_key)
         self.assertFalse(vllm.adapter("default").requires_api_key)
@@ -470,13 +476,11 @@ class TestProviderFactory(unittest.TestCase):
         with pytest.raises(ValueError, match="base_url"):
             build_client(self._config("openai-compatible"))
 
-    def test_compatible_clients_use_configured_reasoning_style(self):
+    def test_compatible_client_uses_configured_reasoning_style(self):
         from wenyi_core.llm.factory import build_client
-        from wenyi_core.llm.providers.ollama import OllamaClient
         from wenyi_core.llm.providers.openai_compatible import (
             OpenAICompatibleClient,
         )
-        from wenyi_core.llm.providers.vllm import VLLMClient
 
         compatible = build_client(
             self._config(
@@ -485,18 +489,17 @@ class TestProviderFactory(unittest.TestCase):
                 reasoning_style="deepseek",
             )
         )
-        ollama = build_client(self._config("ollama", reasoning_style="openai"))
-        vllm = build_client(self._config("vllm", reasoning_style="openrouter"))
         compatible_adapter = compatible.adapter("default")
-        ollama_adapter = ollama.adapter("default")
-        vllm_adapter = vllm.adapter("default")
         assert isinstance(compatible_adapter, OpenAICompatibleClient)
-        assert isinstance(ollama_adapter, OllamaClient)
-        assert isinstance(vllm_adapter, VLLMClient)
-
         self.assertEqual(compatible_adapter.reasoning_style, "deepseek")
-        self.assertEqual(ollama_adapter.reasoning_style, "openai")
-        self.assertEqual(vllm_adapter.reasoning_style, "openrouter")
+
+    def test_ollama_and_vllm_reject_openai_compatible_reasoning_style(self):
+        from wenyi_core.llm.factory import build_client
+
+        for kind in ("ollama", "vllm"):
+            with self.subTest(kind=kind):
+                with pytest.raises(ValueError, match="reasoning_style"):
+                    build_client(self._config(kind, reasoning_style="openai"))
 
 
 if __name__ == "__main__":
