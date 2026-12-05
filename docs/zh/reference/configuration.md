@@ -150,7 +150,7 @@ llm:
 在项目表单更换主模型时，会显式清除不兼容的思考强度，并将新主模型从备用列表中移除。
 保存项目 YAML 时会存下解析后的路由和用量预算；未填写的字段在校验或保存时继承。
 
-思考强度只覆盖本阶段的主模型。同一个模型可在不同阶段使用不同强度，例如 `translation.body: {model: deepseek/deepseek-flash, thinking: high}` 与 `language.detect: {model: deepseek/deepseek-flash, thinking: "off"}`。DeepSeek 支持 `off`、`low`、`high`、`max`；其他适配器提供各自的选项，具体远端模型接受哪些值以提供商为准。Gemini 3 的阶段强度会在本次操作中取代模型的思考预算。若高级请求字段已指定思考参数，则沿用这些参数，不再设置阶段覆盖。备用模型使用各自登记的设置。
+思考强度只覆盖本阶段的主模型。同一个模型可在不同阶段使用不同强度，例如 `translation.body: {model: deepseek/deepseek-flash, thinking: high}` 与 `language.detect: {model: deepseek/deepseek-flash, thinking: "off"}`。在提供商支持阶段覆盖时，Wenyi 提供 `off`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max`；各提供商再映射为自己的请求值，具体远端模型接受哪些值以提供商为准。DeepSeek 会归一化强度；Ollama 映射到 `think`；vLLM 映射到 `reasoning_effort`。Gemini 2.5 没有阶段等级覆盖，需在模型选项中设置 `thinking_budget`。Gemini 3 及以后的阶段强度会在本次操作中取代模型的思考预算，并使用该模型支持的等级。若高级请求字段已指定思考参数，则沿用这些参数，不再设置阶段覆盖。备用模型使用各自登记的设置。
 
 例如保留预设中的翻译路由，另选润色与取证模型：
 
@@ -190,39 +190,96 @@ llm:
 | `openrouter` | `https://openrouter.ai/api/v1` | `OPENROUTER_API_KEY` |
 | `opencode-go` | `https://opencode.ai/zen/go/v1` | `OPENCODE_API_KEY` |
 | `gemini` | 原生 API，`https://generativelanguage.googleapis.com` | 未指定自定义变量时，先 `GEMINI_API_KEY`，再 `GOOGLE_API_KEY` |
+| `anthropic` | `https://api.anthropic.com`（Messages API） | `ANTHROPIC_API_KEY` |
 | `openai-compatible` | 必须显式设置 `base_url` | 可选 `api_key_env` |
+| `anthropic-compatible` | 必须显式设置 `base_url` | 可选 `api_key_env` |
 | `orcarouter` | `https://api.orcarouter.ai/v1` | `ORCAROUTER_API_KEY` |
-| `ollama` | `http://localhost:11434/v1` | 可选 `api_key_env` |
+| `ollama` | 原生 API，`http://localhost:11434` | 可选 `api_key_env` |
 | `vllm` | `http://localhost:8000/v1` | 可选 `api_key_env` |
 | `fake` | 无网络 | 无 |
 
 | 模型选项 | 适用类型 | 默认值／约束 |
 |---|---|---|
-| `thinking` | DeepSeek、OpenAI、OpenRouter | `true` |
-| `thinking` | OpenCode Go 与兼容类型 | `false` |
-| `reasoning_effort` | 上述类型 | `high`；远端接受的值依端点／模型而定。 |
-| `extra_body` | DeepSeek、OpenAI、OpenRouter、OpenCode Go、Gemini | `{}`，端点专属请求扩展。 |
-| `thinking_level` | Gemini | 默认不设置，与 `thinking_budget` 互斥。 |
-| `thinking_budget` | Gemini | 默认不设置，与 `thinking_level` 互斥。 |
-| `temperature` | Gemini | 默认不设置。 |
-| `json_response_fallback` | 兼容类型 | `none`；网关在该字段返回有效 JSON 时可显式选 `reasoning_content`。 |
-| `request_overrides` | 兼容类型 | `{}`，端点专属请求扩展。 |
+| `thinking` | DeepSeek、OpenAI、OpenRouter、OrcaRouter | `true` |
+| `thinking` | OpenCode Go、`openai-compatible` | `false` |
+| `thinking` | vLLM | 默认不设置（交给服务端）；`true` 启用，`false` 发送 `none` |
+| `thinking` | Anthropic | `adaptive`；可用 `enabled` 配合 `budget_tokens`、`adaptive` 或 `off` |
+| `reasoning_effort` | DeepSeek、OpenAI、OpenRouter、OrcaRouter、OpenCode Go、`openai-compatible`、vLLM | `high`；Wenyi 统一等级为 `off`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max`，各提供商再映射到自己的请求值。 |
+| `reasoning_max_tokens` | OpenRouter | 默认不设置；与 `reasoning_effort` 互斥。 |
+| `reasoning_context`、`reasoning_mode`、`reasoning_exclude` | OpenRouter | 默认不设置；透传到 `reasoning` 对象。 |
+| `thinking_level` | Gemini 3 及以后 | 默认不设置；可选值依模型而定；Gemini 2.5 不使用该字段。 |
+| `thinking_budget` | Gemini 2.5 | 默认不设置；Gemini 3 及以后不使用该字段，Gemini 4 会拒绝。 |
+| `temperature` | Gemini、Anthropic | 默认不设置。 |
+| `think` | Ollama | 默认不设置；`true`、`false` 或 `/api/show` 返回的模型专属等级。 |
+| `parameters` | Ollama | `{}`；原生请求选项，如 `temperature`、`num_predict`。 |
+| `chat_template_kwargs` | vLLM | `{}`；请求级模板参数可覆盖 `reasoning_effort` 的判断。 |
+| `budget_tokens` | Anthropic | 默认不设置；`thinking: enabled` 时必填，至少 1024，且小于 `max_output_tokens`。 |
+| `effort` | Anthropic | `high`；配合 `thinking: adaptive`，通过 `output_config.effort` 发送。 |
+| `thinking_display` | Anthropic | 默认不设置；`summarized` 或 `omitted`。 |
+| `top_p`、`top_k` | Anthropic | 默认不设置；手动扩展思考时省略。 |
+| `extra_body` | DeepSeek、OpenAI、OpenRouter、OpenCode Go、OrcaRouter、vLLM、Gemini | `{}`，端点专属请求扩展。 |
+| `json_response_fallback` | `openai-compatible` | `none`；网关在该字段返回有效 JSON 时可显式选 `reasoning_content`。 |
+| `request_overrides` | `openai-compatible`、`anthropic-compatible`、Ollama、Anthropic | `{}`，端点专属请求扩展；不能替换受保护字段。 |
 
-“兼容类型”指 `openai-compatible`、`orcarouter`、`ollama` 和 `vllm`。
-它们还支持**连接级** `llm.providers.<id>.reasoning_style`：
-`none`（默认）、`deepseek`、`openai` 或 `openrouter`。
-`fake` 不接受模型选项。OpenCode Go 自动发送 Wenyi 身份／会话请求头。
+`openai-compatible` 还支持**连接级**
+`llm.providers.<id>.reasoning_style`：`none`（默认）、`deepseek`、`openai`
+或 `openrouter`。`anthropic-compatible` 支持 `base_url`、可选
+`api_key_env` 和可选 `anthropic_version`。Ollama 与 vLLM 使用各自的原生选项，
+不再接受 `reasoning_style`。`fake` 不接受模型选项。
+OpenCode Go 自动发送 Wenyi 身份／会话请求头。
 
-DeepSeek 推理强度支持 `low`、`high` 和 `max`；
-`thinking: false` 关闭思考并省略强度参数。
+#### 推理控制
+
+Wenyi 保持一套稳定等级：`off`、`minimal`、`low`、`medium`、`high`、
+`xhigh`、`max`。各提供商按自己的字段转换：
+
+- DeepSeek 发送 `thinking.type` 和 `reasoning_effort`：`minimal`、`low`
+  映射为 `low`，`medium`、`high` 映射为 `high`，`xhigh`、`max` 映射为
+  `max`；`off` 关闭思考并省略强度。
+- OpenAI 在 Chat Completions 发送 `reasoning_effort`（`off` 对应 `none`），
+  输出上限使用 `max_completion_tokens`。较新模型可能拒绝部分等级。
+- OpenRouter 发送 `reasoning` 对象；`effort` 与 `max_tokens` 互斥，
+  `context`、`mode`、`exclude` 可选。`off` 发送 `enabled: false`。
+- OrcaRouter 发送 `reasoning_effort`，提供 `minimal`、`low`、`medium`、
+  `high`、`max`；`off` 与 `xhigh` 并非通用值，因此不提供。
+- OpenCode Go 保守地只提供 `low`、`medium`、`high`。
+- Ollama 原生 `/api/chat` 使用 `think`（布尔值或模型专属等级）。
+- vLLM 发送 `reasoning_effort`：`low`、`medium`、`high` 启用思考，
+  `none` 关闭思考；`chat_template_kwargs` 可覆盖模板判断。
+- Gemini 2.5 使用 `thinking_budget`；Gemini 3 及以后使用 `thinking_level`，
+  Gemini 4 拒绝 `thinking_budget`。可选等级依模型而定。
+
 未显式设置输出上限时，DeepSeek 文档所列服务默认值为非思考 8K、
 思考 64K、`max` 强度 128K；当前服务限制以
 [请求参数](https://api-docs.deepseek.com/api/create-chat-completion/)为准。
 
 流程操作不会暗中添加输出 token 上限，包括摘要与注释定位。
 省略 `max_output_tokens` 时不传上限，使用服务默认值，不代表无限输出。
-使用 OpenAI 兼容传输的适配器在 thinking 开启时拒绝低于 4096 的显式上限。
-连通性探测使用独立的小预算。
+Anthropic 是例外：Messages API 要求 `max_tokens`，因此未配置上限时
+Wenyi 使用 8192。Anthropic 手动扩展思考还要求 `budget_tokens` 小于
+`max_output_tokens`。不再有通用的 4096 token 下限。连通性探测使用独立的小预算。
+
+### Anthropic 与 Messages 兼容连接
+
+`anthropic` 调用 `POST /v1/messages`，使用 `x-api-key`、`anthropic-version`
+（默认 `2023-06-01`）和 `content-type`。system 消息移到顶层 `system` 字段，
+其余消息保留 user/assistant 角色。请求构造支持：
+
+- 手动思考：`thinking: {type: enabled, budget_tokens: N}`。预算至少 1024，
+  且小于 `max_tokens`；思考 token 计入 `max_tokens`，必要时提高上限。
+- 自适应思考：`thinking: {type: adaptive}`，通过
+  `output_config.effort` 控制深度。Wenyi 把 `minimal` 映射为 `low`，
+  `low` 到 `max` 原样发送。部分新模型默认或只接受自适应思考，并拒绝
+  `thinking: {type: disabled}` 或手动预算。
+- 关闭思考：`thinking: {type: disabled}`。模型是否接受该值仍由端点决定。
+
+当 Anthropic 返回 `usage.output_tokens_details.thinking_tokens` 时，用量账本
+以 `thinking_tokens` 记录。`anthropic-compatible` 复用同一套 Messages 请求
+构造，连接显式 `base_url`，可选 `api_key_env` 与 `anthropic_version`；
+`base_url` 应填写 API 根地址（例如 `https://gateway.example`），因为 Wenyi
+会追加 `/v1/messages`。它不会把请求转换成 Chat Completions。原始
+`request_overrides` 可补充网关字段，但不能替换模型、消息／system 内容、凭据、
+流式开关或输出上限。
 
 原始扩展字典不能覆盖模型身份、消息、流式开关、JSON 模式、凭据、超时／重试或输出上限。
 离线校验不能证明远端模型支持某个形式上有效的参数。

@@ -32,8 +32,9 @@ engine = wy.Engine(model, "en", "zh")
 如果密钥来自别处，例如密钥库或设置页面，就用 `api_key` 传入，不要把密钥直接写在程序里。
 不传 `api_key` 时读取环境变量。引擎从不保存密钥。
 
-`thinking="off"` 回答更快、更便宜，`thinking="high"` 花的时间更长。如果提供商不认识这个值，
-错误信息会列出它认识的。
+`thinking="off"` 回答更快、更便宜，`thinking="high"` 花的时间更长。所有提供商共用
+`off`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max` 这些等级，再由各提供商映射到
+自己的请求字段。如果提供商或模型不认识这个值，错误信息会列出它认识的。
 
 `options` 随每次请求一起发送，含义由提供商决定。
 

@@ -51,7 +51,7 @@ stage overrides before validating credentials.
 
 `ping` is opt-in and consumes tokens, even though its usage is not recorded in a
 book ledger. It makes a short request without retries, normally with an output
-budget of 16 tokens or the provider minimum (for example 4096 for thinking).
+budget of 16 tokens or the provider minimum (for example, Anthropic's required`max_tokens` or a manual thinking budget that must stay below it).
 An empty or truncated response still proves reachability, not task quality.
 Any failed profile makes the command exit with status 1; failures are categorized
 without echoing raw provider responses.
