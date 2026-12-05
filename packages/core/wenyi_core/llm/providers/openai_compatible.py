@@ -27,12 +27,28 @@ class CompatibleConnectionOptions(BaseModel):
 
 
 _THINKING = {
-    "deepseek": effort_control("off", "low", "high", "max", raw_field="request_overrides"),
+    "deepseek": effort_control(
+        "off", "minimal", "low", "medium", "high", "xhigh", "max", raw_field="request_overrides"
+    ),
     "openai": effort_control(
-        "off", "minimal", "low", "medium", "high", "xhigh", raw_field="request_overrides"
+        "off",
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+        raw_field="request_overrides",
     ),
     "openrouter": effort_control(
-        "off", "minimal", "low", "medium", "high", "xhigh", raw_field="request_overrides"
+        "off",
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+        raw_field="request_overrides",
     ),
 }
 
@@ -56,9 +72,11 @@ def _reasoning_body(
     kwargs: dict[str, Any] = {}
     extra_body: dict[str, Any] = {}
     if reasoning_style == "deepseek":
+        from .deepseek import normalize_deepseek_effort
+
         extra_body["thinking"] = {"type": "enabled" if options.thinking else "disabled"}
         if options.thinking:
-            kwargs["reasoning_effort"] = options.reasoning_effort
+            kwargs["reasoning_effort"] = normalize_deepseek_effort(options.reasoning_effort)
     elif reasoning_style == "openai":
         kwargs["reasoning_effort"] = options.reasoning_effort if options.thinking else "none"
     elif reasoning_style == "openrouter":

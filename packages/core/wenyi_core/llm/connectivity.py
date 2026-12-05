@@ -211,11 +211,16 @@ def _probe(
         # Credential validation messages name the environment variable, never its value.
         return result(False, "missing_credential", str(error))
 
+    # Respect provider rules such as an Anthropic manual thinking budget that must stay
+    # below max_tokens, while keeping the probe otherwise minimal.
+    probe_hint = PROBE_OUTPUT_TOKENS
+    budget = getattr(request_model.options, "budget_tokens", None)
+    if isinstance(budget, int) and budget >= probe_hint:
+        probe_hint = budget + 1
     context = RequestContext(
         operation=route.operation,
         profile=route.profile,
-        # Respect provider rules such as the minimum output size for thinking modes.
-        max_tokens=adapter_type.output_limit(request_model.options, PROBE_OUTPUT_TOKENS, None),
+        max_tokens=adapter_type.output_limit(request_model.options, probe_hint, None),
         emit=lambda event, **data: None,
         record_usage=lambda sample: None,
         attempt_scope=nullcontext,
