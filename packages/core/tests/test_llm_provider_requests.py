@@ -158,6 +158,7 @@ def test_openrouter_rejects_effort_and_reasoning_max_tokens_together():
 
 def test_openrouter_route_override_rejects_existing_reasoning_max_tokens():
     control = provider_spec("openrouter").adapter_type().thinking_control
+    assert control is not None
     options = OpenRouterOptions(reasoning_max_tokens=2000).model_dump()
     overridden = control.apply(options, "high")
     with pytest.raises(ValidationError, match="mutually exclusive"):
@@ -178,8 +179,10 @@ def test_orcarouter_sends_its_unified_effort_field(level):
 @pytest.mark.parametrize("level", ("off", "xhigh"))
 def test_orcarouter_does_not_offer_non_universal_levels(level):
     client = OrcaRouterClient(ProviderConfig(kind="orcarouter"))
+    control = client.thinking_control
+    assert control is not None
     with pytest.raises(ValueError, match="not supported"):
-        client.thinking_control.apply({}, level)
+        control.apply({}, level)
 
 
 def test_orcarouter_omits_effort_when_thinking_is_disabled():
@@ -231,7 +234,9 @@ def test_ollama_normalizes_native_usage():
     ],
 )
 def test_ollama_route_levels_are_normalized(level, wire):
-    applied = OllamaClient.thinking_control.apply({}, level)
+    control = OllamaClient.thinking_control
+    assert control is not None
+    applied = control.apply({}, level)
     body = ollama_body(ResolvedModel("qwen3", OllamaOptions(**applied)), MESSAGES)
     assert body["think"] == wire
 
@@ -388,6 +393,7 @@ def test_anthropic_rejects_budget_at_or_above_max_tokens():
 
 def test_anthropic_route_levels_map_to_adaptive_effort():
     control = AnthropicClient.thinking_control
+    assert control is not None
     assert control.apply({"thinking": "adaptive", "effort": "high"}, "off")["thinking"] == "off"
     applied = control.apply({"thinking": "adaptive", "effort": "high"}, "minimal")
     assert (applied["thinking"], applied["effort"]) == ("adaptive", "low")
@@ -525,10 +531,12 @@ def test_anthropic_compatible_requires_base_url_and_keeps_messages_shape():
         AnthropicCompatibleClient(ProviderConfig(kind="anthropic-compatible"))
 
     client = AnthropicCompatibleClient(
-        ProviderConfig(
-            kind="anthropic-compatible",
-            base_url="https://gateway.example",
-            anthropic_version="2024-01-01",
+        ProviderConfig.model_validate(
+            {
+                "kind": "anthropic-compatible",
+                "base_url": "https://gateway.example",
+                "anthropic_version": "2024-01-01",
+            }
         )
     )
     assert client.anthropic_version == "2024-01-01"

@@ -206,7 +206,7 @@ class AnthropicClient(ProviderAdapter):
 
     def __init__(self, cfg, *, credentials: tuple[str | None] | None = None):
         super().__init__(cfg, credentials=credentials)
-        self.anthropic_version = self.connection_options.model_validate(
+        self.anthropic_version = AnthropicConnectionOptions.model_validate(
             cfg.model_extra or {}
         ).anthropic_version
 

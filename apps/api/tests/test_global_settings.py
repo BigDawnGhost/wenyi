@@ -71,7 +71,7 @@ def test_shared_registry_persists_and_projects_only_save_selections(api):
     )
 
 
-@pytest.mark.parametrize("primary", ["fake/plain", "openai/gpt-5"])
+@pytest.mark.parametrize("primary", ["fake/plain", "gemini/gemini-3-pro-preview"])
 def test_project_model_switch_requires_explicit_clear_of_incompatible_thinking(api, primary):
     client, _ = api
     operation = "translation.body"
@@ -79,8 +79,8 @@ def test_project_model_switch_requires_explicit_clear_of_incompatible_thinking(a
     global_config = client.get("/settings").json()
     global_config["effective"]["llm"] = {
         "preset": "deepseek",
-        "providers": {"fake": {"kind": "fake"}, "openai": {"kind": "openai"}},
-        "models": {"fake/plain": {}, "openai/gpt-5": {}},
+        "providers": {"fake": {"kind": "fake"}, "gemini": {"kind": "gemini"}},
+        "models": {"fake/plain": {}, "gemini/gemini-3-pro-preview": {}},
         "routes": {operation: {"model": default_model, "thinking": "max", "fallbacks": [primary]}},
         "budget": {"max_requests": 21, "max_tokens": 400},
     }
