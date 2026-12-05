@@ -5,6 +5,7 @@ export const hostedProviders: Readonly<Record<string, string>> = {
   deepseek: "DeepSeek",
   openai: "OpenAI",
   gemini: "Gemini",
+  anthropic: "Anthropic",
   openrouter: "OpenRouter",
   "opencode-go": "OpenCode Go",
   orcarouter: "OrcaRouter",

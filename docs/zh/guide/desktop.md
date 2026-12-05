@@ -36,11 +36,11 @@ Windows 安装时有两种范围可选：
 
 ### 模型连接
 
-打开**设置 → 模型与接口**。DeepSeek、OpenAI、Gemini、OpenRouter、OpenCode Go 和 OrcaRouter 只需填写密钥：
+打开**设置 → 模型与接口**。DeepSeek、OpenAI、Gemini、Anthropic、OpenRouter、OpenCode Go 和 OrcaRouter 只需填写密钥：
 
 1. 点击**获取密钥**，在提供商网站上创建并复制密钥。
 2. 把密钥粘贴到对应的提供商旁，按回车。文译会读取模型列表来验证密钥，不消耗模型 token。密钥被拒绝时不会保存；暂时连不上提供商时仍会保存，并提示未能验证。
-3. DeepSeek 和 Gemini 自带推荐模型。其他提供商会打开模型列表，请至少选择一个。
+3. DeepSeek、Gemini 和 Anthropic 自带推荐模型。其他提供商会打开模型列表，请至少选择一个。
 
 如果有阶段仍在使用没有密钥的提供商，列表上方会提示，并可一键改用可用的模型。
 

@@ -80,7 +80,7 @@ def test_reopening_catalog_repairs_only_conflicting_inherited_route_fields(tmp_p
 
     workspace = tmp_path / "workspace"
     operation = "translation.body"
-    primary = "openai/gpt-5"
+    primary = "orcarouter/router-model"
     strategy = {"template": "标准翻译"}
     original = {
         "llm": {"routes": {operation: {"model": primary}, "review.verify": {"model": primary}}}
@@ -88,12 +88,12 @@ def test_reopening_catalog_repairs_only_conflicting_inherited_route_fields(tmp_p
     defaults = {
         "llm": {
             "preset": "deepseek",
-            "providers": {"openai": {"kind": "openai"}},
+            "providers": {"orcarouter": {"kind": "orcarouter"}},
             "models": {primary: {}},
             "routes": {
                 operation: {
                     "model": "deepseek/deepseek-flash",
-                    "thinking": "max",
+                    "thinking": "xhigh",
                     "fallbacks": [primary],
                 },
                 "review.verify": {"model": "deepseek/deepseek-flash", "thinking": "low"},
@@ -172,7 +172,15 @@ def test_reopening_catalog_removes_old_choices_from_both_model_pickers(tmp_path,
             "deepseek/deepseek-flash": {
                 "provider": "deepseek",
                 "model": "deepseek-flash",
-                "thinking_levels": ["off", "low", "high", "max"],
+                "thinking_levels": [
+                    "off",
+                    "minimal",
+                    "low",
+                    "medium",
+                    "high",
+                    "xhigh",
+                    "max",
+                ],
                 "thinking_value": "high",
             }
         }

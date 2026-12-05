@@ -34,8 +34,10 @@ Pass `api_key` if your program gets the key from somewhere else, such as a key s
 settings page. Do not write a key into the program itself. Without `api_key`, the environment
 variable is used. The engine never stores keys.
 
-`thinking="off"` answers faster and costs less, `thinking="high"` takes longer. If a provider
-does not know the value, the error message lists those it does.
+`thinking="off"` answers faster and costs less, `thinking="high"` takes longer. All
+providers share the levels `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, and
+`max`, and each provider maps them to its own request fields. If a provider or model
+does not know a value, the error message lists those it does.
 
 `options` are sent along with every request. What they mean is up to the provider.
 

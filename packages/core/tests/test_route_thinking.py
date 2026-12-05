@@ -58,7 +58,7 @@ def test_shared_model_can_use_distinct_effort_with_or_without_output_hint():
     client.complete([], operation="translation.body", max_tokens=256)
     client.complete([], operation="review.scan", max_tokens=256)
     assert calls[0]["reasoning_effort"] == "max"
-    assert calls[0]["max_tokens"] == 4096
+    assert calls[0]["max_tokens"] == 256
     assert calls[1]["extra_body"]["thinking"]["type"] == "disabled"
     assert "reasoning_effort" not in calls[1]
     assert calls[1]["max_tokens"] == 256
@@ -102,7 +102,7 @@ def test_fallback_uses_its_own_model_settings():
 @pytest.mark.parametrize(
     ("preset", "model", "options", "level"),
     [
-        ("deepseek", "deepseek/deepseek-flash", {}, "medium"),
+        ("deepseek", "deepseek/deepseek-flash", {}, "nano"),
         ("fake", "fake/fake", {}, "high"),
         ("gemini", "gemini/gemini-2.5-flash", {}, "high"),
         (

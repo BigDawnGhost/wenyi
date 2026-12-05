@@ -143,17 +143,6 @@ class OpenAICompatibleBaseClient(ProviderAdapter, Generic[OptionsT]):
         """Read ``GET /models``; the OpenAI SDK pages through gateways that paginate."""
         return [str(item.id) for item in self._ensure_client().models.list() if item.id]
 
-    @classmethod
-    def output_limit(cls, options: BaseModel, hint: int | None, explicit: int | None) -> int | None:
-        thinking = bool(getattr(options, "thinking", False))
-        if explicit is not None:
-            if thinking and explicit < 4096:
-                raise ValueError(
-                    "Thinking mode requires max_output_tokens >= 4096; disable thinking or increase the explicit limit"
-                )
-            return explicit
-        return max(hint, 4096) if thinking and hint is not None else hint
-
     def _normalize_usage(self, usage: Any, *, max_tokens: int | None = None) -> UsageSample | None:
         return normalize_openai_usage(usage, max_tokens=max_tokens)
 

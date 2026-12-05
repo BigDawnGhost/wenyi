@@ -204,7 +204,13 @@ class TestConfigFileCreation(unittest.TestCase):
         cfg = Config.from_dict(
             {
                 "llm": {
-                    "providers": {"local": {"kind": "ollama", "reasoning_style": "deepseek"}},
+                    "providers": {
+                        "local": {
+                            "kind": "openai-compatible",
+                            "base_url": "https://example.invalid/v1",
+                            "reasoning_style": "deepseek",
+                        }
+                    },
                     "models": {"local/m": {}},
                     "routes": {op: {"model": "local/m"} for op in Config().llm.routes},
                 }

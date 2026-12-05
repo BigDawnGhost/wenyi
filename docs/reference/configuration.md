@@ -161,7 +161,7 @@ in the project form explicitly clears an incompatible thinking override and remo
 the new primary from the fallback list. Saving project YAML stores the resolved route
 and budget values; omitted fields inherit at validation/save time.
 
-Thinking overrides affect only the operation's primary model. The same registered model can use different efforts across operations, for example `translation.body: {model: deepseek/deepseek-flash, thinking: high}` and `language.detect: {model: deepseek/deepseek-flash, thinking: "off"}`. DeepSeek offers `off`, `low`, `high`, and `max`; other adapters provide their own choices, and the endpoint ultimately determines which values its model accepts. Gemini 3 overrides replace the model's thinking budget with a level for that operation. If raw request overrides already set thinking fields, use those settings instead of a stage override. Fallbacks use their own registered settings.
+Thinking overrides affect only the operation's primary model. The same registered model can use different efforts across operations, for example `translation.body: {model: deepseek/deepseek-flash, thinking: high}` and `language.detect: {model: deepseek/deepseek-flash, thinking: "off"}`. Wenyi offers `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, and `max` where the provider supports overrides; each provider maps them to its own wire values, and the endpoint ultimately determines which values its model accepts. DeepSeek normalizes effort; Ollama maps the override to `think`; vLLM maps it to `reasoning_effort`. Gemini 2.5 has no level override and uses `thinking_budget` in model options. Gemini 3 and later replace the model's budget with a model-specific level for that operation. If raw request overrides already set thinking fields, use those settings instead of a stage override. Fallbacks use their own registered settings.
 
 For example, keep the preset's translation route and use another model for
 polishing and evidence verification:
@@ -200,42 +200,104 @@ Only `models ping` sends live probes; see the [CLI reference](cli.md#model-comma
 | `openrouter` | `https://openrouter.ai/api/v1` | `OPENROUTER_API_KEY` |
 | `opencode-go` | `https://opencode.ai/zen/go/v1` | `OPENCODE_API_KEY` |
 | `gemini` | Native API, `https://generativelanguage.googleapis.com` | `GEMINI_API_KEY`, then `GOOGLE_API_KEY` when no custom variable is set |
+| `anthropic` | `https://api.anthropic.com` (Messages API) | `ANTHROPIC_API_KEY` |
 | `openai-compatible` | Explicit `base_url` required | Optional `api_key_env` |
+| `anthropic-compatible` | Explicit `base_url` required | Optional `api_key_env` |
 | `orcarouter` | `https://api.orcarouter.ai/v1` | `ORCAROUTER_API_KEY` |
-| `ollama` | `http://localhost:11434/v1` | Optional `api_key_env` |
+| `ollama` | Native API, `http://localhost:11434` | Optional `api_key_env` |
 | `vllm` | `http://localhost:8000/v1` | Optional `api_key_env` |
 | `fake` | No network | None |
 
 | Model option | Applicable kinds | Default / constraints |
 |---|---|---|
-| `thinking` | DeepSeek, OpenAI, OpenRouter | `true` |
-| `thinking` | OpenCode Go and compatible kinds | `false` |
-| `reasoning_effort` | All preceding kinds | `high`; accepted remote values depend on the endpoint/model. |
-| `extra_body` | DeepSeek, OpenAI, OpenRouter, OpenCode Go, Gemini | `{}`; endpoint-specific request extensions. |
-| `thinking_level` | Gemini | Unset; mutually exclusive with `thinking_budget`. |
-| `thinking_budget` | Gemini | Unset; mutually exclusive with `thinking_level`. |
-| `temperature` | Gemini | Unset. |
-| `json_response_fallback` | Compatible kinds | `none`, or explicit `reasoning_content` for gateways returning valid JSON there. |
-| `request_overrides` | Compatible kinds | `{}`; endpoint-specific request extensions. |
+| `thinking` | DeepSeek, OpenAI, OpenRouter, OrcaRouter | `true` |
+| `thinking` | OpenCode Go, `openai-compatible` | `false` |
+| `thinking` | vLLM | Unset (server default); `true` enables, `false` sends `none` |
+| `thinking` | Anthropic | `adaptive`; use `enabled` with `budget_tokens`, `adaptive`, or `off` |
+| `reasoning_effort` | DeepSeek, OpenAI, OpenRouter, OrcaRouter, OpenCode Go, `openai-compatible`, vLLM | `high`; Wenyi levels are `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, and `max`, and each provider maps them to its wire value. |
+| `reasoning_max_tokens` | OpenRouter | Unset; mutually exclusive with `reasoning_effort` |
+| `reasoning_context`, `reasoning_mode`, `reasoning_exclude` | OpenRouter | Unset; forwarded inside the `reasoning` object |
+| `thinking_level` | Gemini 3 and later | Unset; accepted values depend on the model; Gemini 2.5 does not use this field |
+| `thinking_budget` | Gemini 2.5 | Unset; Gemini 3 and later do not use this field, and Gemini 4 rejects it |
+| `temperature` | Gemini, Anthropic | Unset |
+| `think` | Ollama | Unset; `true`, `false`, or a model-defined level from `/api/show` |
+| `parameters` | Ollama | `{}`; native request options such as `temperature` and `num_predict` |
+| `chat_template_kwargs` | vLLM | `{}`; request-level template values override `reasoning_effort` |
+| `budget_tokens` | Anthropic | Unset; required with `thinking: enabled`, at least 1024, and lower than `max_output_tokens` |
+| `effort` | Anthropic | `high`; used with `thinking: adaptive` through `output_config.effort` |
+| `thinking_display` | Anthropic | Unset; `summarized` or `omitted` |
+| `top_p`, `top_k` | Anthropic | Unset; omitted when manual extended thinking is enabled |
+| `extra_body` | DeepSeek, OpenAI, OpenRouter, OpenCode Go, OrcaRouter, vLLM, Gemini | `{}`; endpoint-specific request extensions. |
+| `json_response_fallback` | `openai-compatible` | `none`, or explicit `reasoning_content` for gateways returning valid JSON there. |
+| `request_overrides` | `openai-compatible`, `anthropic-compatible`, Ollama, Anthropic | `{}`; endpoint-specific request extensions that cannot replace protected fields. |
 
-“Compatible kinds” means `openai-compatible`, `orcarouter`, `ollama`, and `vllm`.
-They additionally accept **connection-level**
+`openai-compatible` also accepts **connection-level**
 `llm.providers.<id>.reasoning_style`: `none` (default), `deepseek`, `openai`,
-or `openrouter`. `fake` accepts no model options.
+or `openrouter`. `anthropic-compatible` accepts `base_url`, optional
+`api_key_env`, and optional `anthropic_version`. Ollama and vLLM have their own
+native options and do not accept `reasoning_style`. `fake` accepts no model options.
 OpenCode Go sends Wenyi identification/session headers automatically.
 
-DeepSeek supports effort values `low`, `high`, and `max`; `thinking: false`
-disables thinking and omits effort. When no explicit output cap is configured,
-the service defaults documented by DeepSeek are 8K without thinking, 64K with
-thinking, or 128K at `max` effort; consult its
+#### Reasoning controls
+
+Wenyi keeps one stable vocabulary: `off`, `minimal`, `low`, `medium`, `high`,
+`xhigh`, and `max`. Providers and models translate it to their own fields:
+
+- DeepSeek sends `thinking.type` plus `reasoning_effort`. It maps `minimal` and
+  `low` to `low`, `medium` and `high` to `high`, and `xhigh` and `max` to `max`;
+  `off` disables thinking and omits effort.
+- OpenAI sends `reasoning_effort` on Chat Completions (`none` for `off`) and uses
+  `max_completion_tokens` for output limits. Newer models may reject some levels.
+- OpenRouter sends a `reasoning` object. `effort` and `max_tokens` are mutually
+  exclusive; `context`, `mode`, and `exclude` are optional. `off` sends
+  `enabled: false`.
+- OrcaRouter sends `reasoning_effort` and offers `minimal`, `low`, `medium`,
+  `high`, and `max`; `off` and `xhigh` are not universal and are not offered.
+- OpenCode Go keeps `low`, `medium`, and `high` as a conservative public assumption.
+- Ollama's native `/api/chat` uses `think` (boolean or model-defined level).
+- vLLM sends `reasoning_effort`: `low`, `medium`, and `high` enable thinking and
+  `none` disables it. `chat_template_kwargs` can override the template decision.
+- Gemini 2.5 uses `thinking_budget`; Gemini 3 and later use `thinking_level`, and
+  Gemini 4 rejects `thinking_budget`. Supported levels vary by model.
+
+DeepSeek's documented service defaults apply when no output cap is configured:
+8K without thinking, 64K with thinking, or 128K at `max` effort; consult its
 [request parameters](https://api-docs.deepseek.com/api/create-chat-completion/)
-for current service limits.
+for current limits.
 
 Workflow operations do not silently add output-token caps, including summaries
 and annotation alignment. Without `max_output_tokens`, the request omits the cap
-and uses the service default—not unlimited output. OpenAI-compatible transport
-adapters reject an explicit cap below 4096 when thinking is enabled.
+and uses the service default—not unlimited output. Anthropic is the exception:
+the Messages API requires `max_tokens`, so Wenyi uses 8192 when no cap is
+configured. Manual Anthropic thinking additionally requires `budget_tokens`
+lower than `max_output_tokens`. There is no generic 4096-token floor.
 Connectivity probes have a separate small budget.
+
+### Anthropic and Messages-compatible connections
+
+`anthropic` calls `POST /v1/messages` with `x-api-key`, `anthropic-version`
+(default `2023-06-01`), and `content-type`. System messages move to the
+top-level `system` field; other turns keep the user/assistant roles. The
+request builder supports:
+
+- Manual thinking: `thinking: {type: enabled, budget_tokens: N}`. The budget must
+  be at least 1024 and lower than `max_tokens`. Thinking tokens count toward
+  `max_tokens`, so raise the cap when needed.
+- Adaptive thinking: `thinking: {type: adaptive}` with
+  `output_config.effort`. Wenyi maps `minimal` to `low`; `low` through `max` pass
+  through. Some newer models require or default to adaptive thinking and reject
+  `thinking: {type: disabled}` or manual budgets.
+- Disabled thinking: `thinking: {type: disabled}`. The endpoint still decides
+  whether its model accepts this value.
+
+When Anthropic reports `usage.output_tokens_details.thinking_tokens`, the usage
+ledger records it as `thinking_tokens`. `anthropic-compatible` reuses the same
+Messages request builder against an explicit `base_url`, with optional
+`api_key_env` and `anthropic_version`; set `base_url` to the API root (for
+example `https://gateway.example`) because Wenyi appends `/v1/messages`. It never
+converts requests to Chat Completions. Raw `request_overrides` may add gateway
+fields but cannot replace the model, messages/system content, credentials,
+streaming, or output limit.
 
 Raw extension dictionaries cannot replace model identity, messages, streaming,
 JSON mode, credentials, timeouts/retries, or output caps. Offline validation
