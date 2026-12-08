@@ -56,6 +56,24 @@ def _strict_value(candidate: str) -> Any:
         return _PARSE_FAILED
 
 
+def _strip_markdown_fence(raw: str) -> str | None:
+    """Return the inner text when ``raw`` is wrapped in a single outer JSON/plain Markdown fence."""
+    ticks = len(raw) - len(raw.lstrip("`"))
+    if ticks < 3:
+        return None
+    fence = "`" * ticks
+    if len(raw) < 2 * ticks or not raw.endswith(fence):
+        return None
+    inner = raw[ticks:-ticks]
+    if inner[:4].lower() == "json":
+        if len(inner) <= 4 or not inner[4].isspace():
+            return None
+        inner = inner[4:]
+    elif not inner or not (inner[0].isspace() or inner[0] in "{["):
+        return None
+    return inner.strip()
+
+
 def _is_boundary_only_repair(raw: str, repaired_value: Any) -> bool:
     """Recognize repairs that expose an unchanged strict JSON value.
 
@@ -76,13 +94,8 @@ def _is_boundary_only_repair(raw: str, repaired_value: Any) -> bool:
         if candidate is not _PARSE_FAILED and _same_json_value(candidate, repaired_value):
             return True
 
-    lines = raw.splitlines()
-    if (
-        len(lines) >= 3
-        and lines[0].strip().lower() in {"```", "```json"}
-        and lines[-1].strip() == "```"
-    ):
-        candidate = _strict_value("\n".join(lines[1:-1]).strip())
+    if (inner := _strip_markdown_fence(raw)) is not None:
+        candidate = _strict_value(inner)
         if candidate is not _PARSE_FAILED and _same_json_value(candidate, repaired_value):
             return True
     return False
