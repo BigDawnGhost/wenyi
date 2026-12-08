@@ -51,15 +51,30 @@ def _resolve_ambiguous(decoded: list[tuple[str, str]]) -> tuple[str, str]:
     )
 
 
+# Check 4-byte UTF-32 BOMs before 2-byte UTF-16 BOMs because BOM_UTF32_LE starts with BOM_UTF16_LE.
+_BOM_ENCODINGS = (
+    ((codecs.BOM_UTF32_LE, codecs.BOM_UTF32_BE), "utf-32"),
+    ((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE), "utf-16"),
+)
+
+
 def decode_source(data: bytes) -> tuple[str, str]:
     """Return ``(text, encoding_name)`` for raw source bytes or raise :class:`IngestError`.
 
-    UTF-8 (with or without BOM) is accepted as-is. Legacy candidates are tried strictly;
-    multiple diverging decodes resolve only when exactly one candidate produced
+    UTF-8 (with or without BOM) and BOM-tagged UTF-16/UTF-32 are accepted directly; invalid
+    bytes under a matched UTF-16/UTF-32 BOM raise :class:`IngestError`. Legacy candidates are
+    tried strictly; multiple diverging decodes resolve only when exactly one candidate produced
     full-width kana (the reliable Shift-JIS signal), otherwise the ambiguity is raised.
     """
-    if data.startswith(codecs.BOM_UTF16_LE) or data.startswith(codecs.BOM_UTF16_BE):
-        return data.decode("utf-16"), "utf-16"
+    for boms, encoding in _BOM_ENCODINGS:
+        if any(data.startswith(bom) for bom in boms):
+            try:
+                return data.decode(encoding), encoding
+            except UnicodeDecodeError as error:
+                raise IngestError(
+                    f"Source file has a {encoding.upper()} BOM but contains invalid bytes; "
+                    "convert the file to UTF-8 first"
+                ) from error
     try:
         return data.decode("utf-8-sig"), "utf-8"
     except UnicodeDecodeError:
