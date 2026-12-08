@@ -78,6 +78,30 @@ class TestParseJsonLooseRepairs(unittest.TestCase):
         self.assertEqual(repaired.repair_kind, "boundary_only")
         self.assertTrue(repaired.safe_for_complete_payload)
 
+    def test_inline_and_multi_backtick_json_fences_are_boundary_only_repairs(self):
+        for raw in (
+            '```json\n{"complete":true}```',
+            '```json {"complete":true} ```',
+            '```{"complete":true}```',
+            '````json\n{"complete":true}\n````',
+        ):
+            with self.subTest(raw=raw):
+                repaired = parse_json_result(raw)
+                self.assertEqual(repaired.value, {"complete": True})
+                self.assertEqual(repaired.repair_kind, "boundary_only")
+                self.assertTrue(repaired.safe_for_complete_payload)
+
+    def test_incomplete_prose_or_non_json_fences_remain_structural(self):
+        for raw in (
+            '```json\n{"complete":true,"issues":[```',
+            'Result:\n```json\n{"complete":true}\n```',
+            '```python\n{"complete":true}\n```',
+        ):
+            with self.subTest(raw=raw):
+                repaired = parse_json_result(raw)
+                self.assertEqual(repaired.repair_kind, "structural")
+                self.assertFalse(repaired.safe_for_complete_payload)
+
     def test_inner_ascii_quotes_repaired(self):
         # Regression from a model response containing unescaped English quotation marks.
         raw = '{"translations":["磨到那份锱铢必较里暗含的"小气"二字无声地烫上面颊。"]}'
