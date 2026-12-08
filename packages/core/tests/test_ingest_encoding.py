@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import codecs
 import tempfile
 import unittest
 from pathlib import Path
@@ -50,6 +51,39 @@ class TestDecodeSource(unittest.TestCase):
         with self.assertRaises(IngestError) as caught:
             decode_source(data)
         self.assertIn("ambiguous", str(caught.exception))
+
+    def test_utf32_boms_decode_cleanly_without_matching_utf16(self):
+        sample = "第一章\n\n你好。"
+        for bom, codec in (
+            (codecs.BOM_UTF32_LE, "utf-32-le"),
+            (codecs.BOM_UTF32_BE, "utf-32-be"),
+        ):
+            with self.subTest(codec=codec):
+                text, encoding = decode_source(bom + sample.encode(codec))
+                self.assertEqual(encoding, "utf-32")
+                self.assertEqual(text, sample)
+                self.assertNotIn("\x00", text)
+
+    def test_utf16_boms_decode_cleanly(self):
+        for bom, codec in (
+            (codecs.BOM_UTF16_LE, "utf-16-le"),
+            (codecs.BOM_UTF16_BE, "utf-16-be"),
+        ):
+            with self.subTest(codec=codec):
+                text, encoding = decode_source(bom + "标题".encode(codec))
+                self.assertEqual(encoding, "utf-16")
+                self.assertEqual(text, "标题")
+
+    def test_malformed_utf16_and_utf32_bom_bytes_raise_ingest_error(self):
+        for payload in (
+            codecs.BOM_UTF16_LE + b"\x00",
+            codecs.BOM_UTF16_LE + b"\x00\xd8",
+            codecs.BOM_UTF32_LE + b"\x01\x02",
+        ):
+            with self.subTest(payload=payload):
+                with self.assertRaises(IngestError) as caught:
+                    decode_source(payload)
+                self.assertIn("convert the file to UTF-8", str(caught.exception))
 
 
 class TestTextReaderLegacyEncodings(unittest.TestCase):
