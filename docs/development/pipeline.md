@@ -343,9 +343,18 @@ Validate the exact output count, string types and permitted blank-target policy.
 No-translation inputs retain their source text. Draft/synthesis output recovery gets
 one initial attempt plus `align_retry_limit` retries for the failing stage:
 structural failures add the rejected reply and corrective feedback; truncation
-keeps the request unchanged. Do not silently split, zip away missing segments,
-substitute a sibling, or add an accuracy judge. Provider and storage failures are
-not new precision-specific transport retry loops.
+keeps the request unchanged.
+
+A reply can also keep the requested count while every translation sits on its
+neighbour's segment. Glossary entities resolved to a fixed target and present in only
+one or two segments of the batch act as positional anchors: when those targets track a
+one-segment offset instead of their own segment, the reply is rejected and retried with
+the same corrective feedback. When a stage still cannot produce a mappable reply, the
+chapter service halves the batch and plans, translates and publishes each half on its
+own, so a failing request costs one smaller request instead of a paused run. Do not
+silently split a reply's array, zip away missing segments, substitute a sibling, or add
+an accuracy judge. Provider and storage failures are not new precision-specific
+transport retry loops.
 
 Prepare a recoverable publication record before writing formal targets. Verify
 source hashes, segment identities and expected targets before commit; reconcile an

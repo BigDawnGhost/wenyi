@@ -8,10 +8,11 @@ from dataclasses import dataclass
 
 from ...errors import WenyiError
 from ...glossary import rendering
+from ...glossary.store import GlossaryStore, source_matches_text
 from ...llm.base import Messages
 from ...llm.json_parser import JsonParseError, parse_json_loose
 from ...llm.retrying import TruncatedResponseError
-from ...models.glossary import GlossaryTerm
+from ...models.glossary import SOURCE_ONLY_TYPES, GlossaryTerm
 from ...text.alignment.objects import marked_sources
 from . import prompts
 from .base import Agent
@@ -22,9 +23,71 @@ PrecisionCallRecorder = Callable[
     tuple[list[str], str],
 ]
 
+# A misaligned reply keeps the requested count, so only content can expose it. Glossary
+# entities carry a fixed target and appear in one or two segments of a batch, which makes
+# them a positional probe: a one-segment shift moves every anchor off its own segment.
+_MIN_ANCHOR_MATCHES = 4
+_MIN_ANCHOR_MARGIN = 3
+
 
 class PrecisionError(WenyiError, ValueError):
     """A precision response cannot safely be used for document backfill."""
+
+
+class PrecisionOutputError(PrecisionError):
+    """A received reply exists but cannot be mapped onto the batch's segments."""
+
+
+def _distinctive_anchors(inputs: PrecisionInputs) -> list[tuple[str, tuple[int, ...]]]:
+    """Return fixed glossary targets and the segments that must contain them.
+
+    Only terms naming one or two segments of this batch participate: a repeated address
+    such as "Mac" cannot tell a shifted reply from an aligned one.
+    """
+    occurrences: dict[str, list[int]] = {}
+    for index, source in enumerate(inputs.sources):
+        for term in GlossaryStore.terms_in(list(inputs.terms), source):
+            occurrences.setdefault(term.source, []).append(index)
+    anchors: list[tuple[str, tuple[int, ...]]] = []
+    for term in inputs.terms:
+        if term.type in SOURCE_ONLY_TYPES:
+            continue
+        target = term.target.strip()
+        if not target or target == term.source.strip():
+            continue
+        indices = tuple(occurrences.get(term.source, ()))
+        if 1 <= len(indices) <= 2:
+            anchors.append((target, indices))
+    return anchors
+
+
+def _segment_shift(inputs: PrecisionInputs, targets: list[str]) -> int:
+    """Return a one-segment offset when glossary anchors follow the wrong segment.
+
+    A reply that starts one segment early or late keeps the requested count, so this is
+    the only structural evidence available without asking the model to judge itself.
+    """
+    if len(targets) < 3:
+        return 0
+    anchors = _distinctive_anchors(inputs)
+    if not anchors:
+        return 0
+
+    def matches(offset: int) -> int:
+        total = 0
+        for target, indices in anchors:
+            for index in indices:
+                slot = index + offset
+                if 0 <= slot < len(targets) and source_matches_text(target, targets[slot]):
+                    total += 1
+        return total
+
+    aligned = matches(0)
+    for offset in (-1, 1):
+        shifted = matches(offset)
+        if shifted >= _MIN_ANCHOR_MATCHES and shifted >= aligned + _MIN_ANCHOR_MARGIN:
+            return offset
+    return 0
 
 
 @dataclass(frozen=True)
@@ -113,7 +176,15 @@ class PrecisionAgent(Agent):
                 data = parse_json_loose(raw)
                 # Match standard translation: accept both {"translations": [...]} and a bare array.
                 items = data.get("translations") if isinstance(data, dict) else data
-                return self._targets(inputs, items)
+                targets = self._targets(inputs, items)
+                offset = _segment_shift(inputs, targets)
+                if offset:
+                    direction = "early" if offset < 0 else "late"
+                    raise PrecisionOutputError(
+                        "Precision output is misaligned by one segment: translations sit "
+                        f"one segment {direction} relative to their sources"
+                    )
+                return targets
 
             try:
                 if self._recorder:
@@ -156,20 +227,20 @@ class PrecisionAgent(Agent):
     def _targets(inputs: PrecisionInputs, targets: object) -> list[str]:
         """Validate structure and restore protected sources without splitting."""
         if not isinstance(targets, list):
-            raise PrecisionError("Precision output did not include a translations array")
+            raise PrecisionOutputError("Precision output did not include a translations array")
         if len(targets) != len(inputs.sources):
-            raise PrecisionError(
+            raise PrecisionOutputError(
                 "Precision output count does not match the document segments: "
                 f"expected {len(inputs.sources)}, got {len(targets)}"
             )
         output: list[str] = []
         for index, (source, target) in enumerate(zip(inputs.sources, targets)):
             if not isinstance(target, str):
-                raise PrecisionError(f"Precision output {index} must be a string")
+                raise PrecisionOutputError(f"Precision output {index} must be a string")
             if not Translator._needs_translation(source):
                 target = source
             elif not inputs.allow_empty_translations and not target.strip():
-                raise PrecisionError(f"Precision output {index} must not be blank")
+                raise PrecisionOutputError(f"Precision output {index} must not be blank")
             output.append(target)
         return output
 
