@@ -7,6 +7,7 @@ Errors that mean "try again or change something":
 | `wy.TranslationError` | The model repeatedly returned no usable translation. Nothing was saved; try again, use smaller batches or another model. |
 | `wy.ReviewOutputError` | A review reply is incomplete. Review fewer units at once. |
 | `wy.PrecisionError` | A draft or the synthesis of a `precise` translation stayed unusable. |
+| `wy.PrecisionOutputError` | A `precise` reply kept the requested count but could not be mapped onto its segments; the batch is retried in halves. |
 | `wy.TitleOutputError` | A step that translates titles received the wrong number of them. |
 | `wenyi_core.llm.json_parser.JsonParseError` | The reply to `ask_json` or `describe_style` is not JSON. |
 | The provider's own error | A request failed and repeating it did not help, for example because the key was rejected. |

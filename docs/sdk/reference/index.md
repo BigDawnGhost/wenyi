@@ -24,5 +24,5 @@ Argument types are in the source files and in the hints of your editor.
 | [Glossary](glossary.md) | `Glossary`, `Term` |
 | [Reading and writing](documents.md) | `read`, `write` |
 | [Built-in workflow](workflow.md) | `BookWorkflow`, `BookResult` |
-| [Errors](errors.md) | `TranslationError`, `ReviewOutputError`, `PrecisionError`, `TitleOutputError` |
+| [Errors](errors.md) | `TranslationError`, `ReviewOutputError`, `PrecisionError`, `PrecisionOutputError`, `TitleOutputError` |
 | [Steps](steps.md) | `ModelStep`, `Translator`, `PrecisionTranslator`, `Aligner`, `Polisher`, `Reviewer`, `EvidenceReviewer`, `Reviser`, `TermExtractor`, `TermNotes`, `Analyst`, `detect_language`, `Draft`, `PrecisionInputs`, `ProvisionalPatch`, `ReviewFixerProtocolError`, `NoteWindow`, `TranslatedSegmentEvidence` |
