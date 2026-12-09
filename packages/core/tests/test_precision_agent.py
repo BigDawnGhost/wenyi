@@ -397,3 +397,27 @@ def test_a_single_missing_anchor_does_not_reject_the_reply():
     worker, client = agent({"translations": drifted})
     assert worker.translate(anchored_packet()) == drifted
     assert len(client.calls) == 1
+
+
+def test_repeated_neighbour_translation_is_rejected_and_recovers():
+    duplicated = list(ALIGNED_TARGETS)
+    duplicated[0] = duplicated[1]
+    attempts = 0
+
+    def respond(*_):
+        nonlocal attempts
+        attempts += 1
+        return json.dumps({"translations": duplicated if attempts == 1 else ALIGNED_TARGETS})
+
+    worker, client = agent(handler=respond)
+    assert worker.translate(anchored_packet()) == ALIGNED_TARGETS
+    assert len(client.calls) == 2
+    correction = client.calls[1]["messages"][-1]
+    assert "repeats the next segment's translation" in correction["content"]
+
+
+def test_short_identical_neighbours_stay_legal():
+    reply = ["嗯。", "嗯。"]
+    worker, client = agent({"translations": reply})
+    assert worker.translate(inputs("Yeah.", "Yes.")) == reply
+    assert len(client.calls) == 1

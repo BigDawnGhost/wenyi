@@ -28,6 +28,9 @@ PrecisionCallRecorder = Callable[
 # them a positional probe: a one-segment shift moves every anchor off its own segment.
 _MIN_ANCHOR_MATCHES = 4
 _MIN_ANCHOR_MARGIN = 3
+# Repeating a neighbour's translation is another count-preserving failure. Short replies
+# such as "Yes." and "Yeah." may translate identically, so only substantial text counts.
+_MIN_REPEAT_CHARS = 12
 
 
 class PrecisionError(WenyiError, ValueError):
@@ -88,6 +91,25 @@ def _segment_shift(inputs: PrecisionInputs, targets: list[str]) -> int:
         if shifted >= _MIN_ANCHOR_MATCHES and shifted >= aligned + _MIN_ANCHOR_MARGIN:
             return offset
     return 0
+
+
+def _repeated_neighbour(inputs: PrecisionInputs, targets: list[str]) -> int:
+    """Return the earlier index of a pair that repeats one translation verbatim.
+
+    A reply can also keep the count by copying a neighbouring translation into the segment
+    that lost its own text. Distinct sources with identical substantial output are not a
+    legitimate coincidence.
+    """
+    for index in range(len(targets) - 1):
+        current, following = targets[index].strip(), targets[index + 1].strip()
+        if (
+            current
+            and current == following
+            and len(current) >= _MIN_REPEAT_CHARS
+            and inputs.sources[index].strip() != inputs.sources[index + 1].strip()
+        ):
+            return index
+    return -1
 
 
 @dataclass(frozen=True)
@@ -183,6 +205,11 @@ class PrecisionAgent(Agent):
                     raise PrecisionOutputError(
                         "Precision output is misaligned by one segment: translations sit "
                         f"one segment {direction} relative to their sources"
+                    )
+                repeated = _repeated_neighbour(inputs, targets)
+                if repeated >= 0:
+                    raise PrecisionOutputError(
+                        f"Precision output {repeated} repeats the next segment's translation"
                     )
                 return targets
 
