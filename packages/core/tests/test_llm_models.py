@@ -207,6 +207,55 @@ def test_openrouter_lists_through_the_endpoint_that_checks_the_key(
     assert requested == paths
 
 
+def test_nodecode_lists_chat_models_and_reports_auth_errors(monkeypatch):
+    import openai
+
+    def respond(request):
+        if request.headers["Authorization"] != f"Bearer {SECRET}":
+            return httpx2.Response(
+                401,
+                json={"error": {"type": "authentication_error", "message": "Invalid API key"}},
+            )
+        return httpx2.Response(
+            200,
+            json={
+                "object": "list",
+                "data": [
+                    {"id": "nodecode-cyber-v1", "object": "model", "kind": "chat"},
+                    {"id": "nodecode-image-v1", "object": "model", "kind": "image"},
+                    {"id": "custom-chat-model", "object": "model"},
+                ],
+            },
+        )
+
+    real = openai.OpenAI
+    monkeypatch.setattr(
+        openai,
+        "OpenAI",
+        lambda **options: real(
+            **options, http_client=httpx2.Client(transport=httpx2.MockTransport(respond))
+        ),
+    )
+
+    ok_result = list_connection_models(
+        ProviderConfig(kind="nodecode"), credential=SECRET, use_credential=True
+    )
+    assert (ok_result.ok, ok_result.models) == (
+        True,
+        ("custom-chat-model", "nodecode-cyber-v1"),
+    )
+
+    bad_result = list_connection_models(
+        ProviderConfig(kind="nodecode"), credential="sk-nc-wrong", use_credential=True
+    )
+    assert (bad_result.ok, bad_result.category, bad_result.status_code) == (
+        False,
+        "authentication_failed",
+        401,
+    )
+    assert "sk-nc-wrong" not in str(bad_result.describe())
+
+
 def test_invalid_timeout_and_control_characters_are_rejected():
     with pytest.raises(ValueError, match="Timeout"):
         list_connection_models(_connection(), timeout=0)

@@ -202,6 +202,7 @@ Only `models ping` sends live probes; see the [CLI reference](cli.md#model-comma
 | `gemini` | Native API, `https://generativelanguage.googleapis.com` | `GEMINI_API_KEY`, then `GOOGLE_API_KEY` when no custom variable is set |
 | `openai-compatible` | Explicit `base_url` required | Optional `api_key_env` |
 | `orcarouter` | `https://api.orcarouter.ai/v1` | `ORCAROUTER_API_KEY` |
+| `nodecode` | `https://api.nodecode.ai/v1` | `NODECODE_API_KEY` |
 | `ollama` | `http://localhost:11434/v1` | Optional `api_key_env` |
 | `vllm` | `http://localhost:8000/v1` | Optional `api_key_env` |
 | `fake` | No network | None |
@@ -218,11 +219,14 @@ Only `models ping` sends live probes; see the [CLI reference](cli.md#model-comma
 | `json_response_fallback` | Compatible kinds | `none`, or explicit `reasoning_content` for gateways returning valid JSON there. |
 | `request_overrides` | Compatible kinds | `{}`; endpoint-specific request extensions. |
 
-“Compatible kinds” means `openai-compatible`, `orcarouter`, `ollama`, and `vllm`.
+“Compatible kinds” means `openai-compatible`, `orcarouter`, `nodecode`, `ollama`, and `vllm`.
 They additionally accept **connection-level**
 `llm.providers.<id>.reasoning_style`: `none` (default), `deepseek`, `openai`,
 or `openrouter`. `fake` accepts no model options.
 OpenCode Go sends Wenyi identification/session headers automatically.
+For `nodecode`, see the
+[Nodecode Cyber v1 documentation](https://nodecode.ai/docs/cyber)
+for available models (such as `nodecode-cyber-v1`) and endpoint details.
 
 DeepSeek supports effort values `low`, `high`, and `max`; `thinking: false`
 disables thinking and omits effort. When no explicit output cap is configured,
