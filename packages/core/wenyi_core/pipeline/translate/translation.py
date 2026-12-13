@@ -15,7 +15,12 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from wenyi_core import PrecisionTranslator, TermNotes, TranslatedSegmentEvidence
+from wenyi_core import (
+    PrecisionOutputError,
+    PrecisionTranslator,
+    TermNotes,
+    TranslatedSegmentEvidence,
+)
 from wenyi_core.config import PipelineConfig
 from wenyi_core.events import ProgressFn, emit_progress
 from wenyi_core.glossary import GlossaryStore
@@ -363,8 +368,27 @@ class TranslationService:
     def _translate_batch(self, run: _ChapterRun, start: int, batch: list[Segment]) -> None:
         """Translate, save, align and learn terms, in the order that survives interruption."""
         store, ci = run.store, run.chapter.index
-        plan = self._plan_batch(run, start, batch)
-        batch = self._save_batch(run, plan, batch)
+        try:
+            plan = self._plan_batch(run, start, batch)
+            batch = self._save_batch(run, plan, batch)
+        except PrecisionOutputError:
+            # The request is sound; the reply cannot be mapped onto these segments. The
+            # failing request already spent its retry budget, so halve it and finish the
+            # batch instead of pausing the run for a manual resume.
+            if len(batch) < 2:
+                raise
+            middle = len(batch) // 2
+            store.log_event(
+                "precision_batch_split",
+                chapter=ci,
+                start_index=start,
+                count=len(batch),
+                left=middle,
+                reason="structural_output",
+            )
+            self._translate_batch(run, start, batch[:middle])
+            self._translate_batch(run, start + middle, batch[middle:])
+            return
         self._align_batch_context(store, run.chapter, run.segments, start, len(batch))
         store.log_event(
             "batch_translated",
