@@ -96,6 +96,7 @@ function navigation(locale: 'en' | 'zh') {
             { text: zh ? '选择模型' : 'Choose models', link: `${manual}models` },
             { text: zh ? '提示词与上下文' : 'Prompts and context', link: `${manual}prompts` },
             { text: zh ? '编写格式' : 'Write a format', link: `${manual}formats` },
+            { text: zh ? 'PDF 文件' : 'PDF files', link: `${manual}pdf` },
             { text: zh ? '项目与步骤' : 'Projects and steps', link: `${manual}projects` },
             { text: zh ? '术语表' : 'Glossaries', link: `${manual}glossary` },
             { text: zh ? '日文：读音与称呼' : 'Japanese: readings and address', link: `${manual}japanese` },

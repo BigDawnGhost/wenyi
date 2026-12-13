@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from ...files.publish import publish_target
+from ...files.source_hash import source_sha256
 from ...models import KIND_HEADING, KIND_TEXT, Chapter, Document, Segment
 from ...models.contexts import OBJECT_RELATION
 from ...text.alignment.objects import ObjectResolution, object_marker, resolve_objects
@@ -27,6 +28,7 @@ from ..pdf_bridge import BabeldocBridgeClient, BabeldocBridgeError
 
 BABELDOC_META = "babeldoc"
 BABELDOC_ID_META = "babeldoc_id"
+_EXTRACT_NAME = "babeldoc_extract.json"
 
 
 def _selected_page_indices(pages: str | None, page_count: int) -> list[int]:
@@ -399,44 +401,97 @@ def read_pdf_babeldoc(
 ) -> Document:
     """Call bridge ``/extract`` and map paragraphs into TOC-based chapters."""
     inspection = _PdfInspection(path)
+    payload = _extract(inspection, path, bridge_url, pages, timeout)
+    if cache_dir:
+        _save_extract(Path(cache_dir) / _EXTRACT_NAME, payload)
+    return _document(payload, inspection, path, source_lang, target_lang, bridge_url, pages)
+
+
+def read_pdf_babeldoc_once(
+    path: str,
+    source_lang: str,
+    target_lang: str,
+    *,
+    bridge_url: str,
+    pages: str | None,
+    cache_dir: str,
+    timeout: float,
+    renew: bool = False,
+) -> Document:
+    """Read a PDF for callers that keep no document of their own between reading and writing.
+
+    The extract of the same file and pages is reused, together with the bridge session it
+    belongs to. ``renew`` asks the bridge again, for a session that is gone.
+    """
+    digest = source_sha256(path)
+    saved = Path(cache_dir) / digest / _EXTRACT_NAME
+    payload = None if renew else _saved_extract(saved, pages)
+    inspection = _PdfInspection(path)
+    if payload is None:
+        payload = _extract(inspection, path, bridge_url, pages, timeout)
+        if source_sha256(path) != digest:
+            raise BabeldocBridgeError("The PDF changed while the bridge was reading it. Retry.")
+        _save_extract(saved, {"pages": pages, "extract": payload})
+    return _document(payload, inspection, path, source_lang, target_lang, bridge_url, pages)
+
+
+def _extract(
+    inspection: _PdfInspection, path: str, bridge_url: str, pages: str | None, timeout: float
+) -> dict[str, Any]:
+    """Ask the bridge, and accept only an answer that a document can be built from."""
     if inspection.is_image_only(pages):
         raise BabeldocBridgeError(
             "BabelDOC found only scanned images with no extractable text layer on the selected PDF pages. "
             "Use the MinerU backend (pipeline.pdf_backend: mineru), "
             "or add a searchable text layer with OCR before using babeldoc."
         )
-    client = BabeldocBridgeClient(bridge_url, timeout=timeout)
-    payload = client.extract(path, pages=pages)
+    payload = BabeldocBridgeClient(bridge_url, timeout=timeout).extract(path, pages=pages)
     session_id = payload.get("session_id")
-    paragraphs_doc = payload.get("paragraphs") or {}
-    paragraphs = paragraphs_doc.get("paragraphs") or []
+    paragraphs = (payload.get("paragraphs") or {}).get("paragraphs") or []
     if not isinstance(session_id, str) or not session_id:
         raise BabeldocBridgeError("bridge extract returned no session_id")
     if not isinstance(paragraphs, list) or not paragraphs:
         raise BabeldocBridgeError("bridge extract returned no paragraphs")
+    return payload
 
-    if cache_dir:
-        # An interrupted dump must never leave a truncated extract behind: the
-        # cache is published by replacement, so a failure keeps the old file or none.
-        cache_path = Path(cache_dir) / "babeldoc_extract.json"
-        with publish_target(cache_path) as temp:
-            with open(temp, "w", encoding="utf-8") as handle:
-                json.dump(payload, handle, ensure_ascii=False, indent=2)
 
+def _save_extract(path: Path, data: dict[str, Any]) -> None:
+    # An interrupted dump must never leave a truncated extract behind: the
+    # cache is published by replacement, so a failure keeps the old file or none.
+    with publish_target(path) as temp:
+        with open(temp, "w", encoding="utf-8") as handle:
+            json.dump(data, handle, ensure_ascii=False, indent=2)
+
+
+def _saved_extract(path: Path, pages: str | None) -> dict[str, Any] | None:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError):
+        return None
+    return data["extract"] if data["pages"] == pages else None
+
+
+def _document(
+    payload: dict[str, Any],
+    inspection: _PdfInspection,
+    path: str,
+    source_lang: str,
+    target_lang: str,
+    bridge_url: str,
+    pages: str | None,
+) -> Document:
+    """Build chapters from an extract, consuming its paragraphs."""
     title = Path(path).stem
     try:
         toc_starts = inspection.chapter_starts()
-    except BabeldocBridgeError:
-        toc_starts = []
     except Exception:
         toc_starts = []
 
     # Release the decoded extract payload while chapters are assembled: the
     # paragraph list is consumed slot by slot instead of staying alive
     # alongside the growing document.
-    del payload, paragraphs_doc
     chapters = _chapters_from_paragraphs(
-        _releasing_paragraphs(paragraphs),
+        _releasing_paragraphs(payload["paragraphs"]["paragraphs"]),
         book_title=title,
         toc_starts=toc_starts,
     )
@@ -450,7 +505,7 @@ def read_pdf_babeldoc(
         chapters=chapters,
         meta={
             BABELDOC_META: True,
-            "babeldoc_session_id": session_id,
+            "babeldoc_session_id": payload["session_id"],
             "babeldoc_bridge_url": bridge_url.rstrip("/"),
             "babeldoc_pages": pages,
             "pdf_export": "babeldoc",

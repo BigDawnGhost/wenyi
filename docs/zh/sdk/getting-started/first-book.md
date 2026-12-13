@@ -2,7 +2,7 @@
 
 EPUB 或 Word 文件的读写不用自己写。把文档的名字交给 `engine.open`，它会读取；
 `project.write` 把译文写进这本书的副本。支持 EPUB、DOCX、HTML、FB2、Markdown 和纯文本，
-PDF 也可以读取，但要先[由外部服务转换](../reference/documents.md#pdf)。
+[PDF 文件](../manual/pdf.md)也可以，但要借助另一个程序。
 
 把下面的程序存成 `book.py`，旁边放一本名为 `book.epub` 的书：
 
@@ -71,6 +71,7 @@ SDK 的各个部分你都见过了。之后需要什么就看什么：
 | 翻译自己的格式 | [编写格式](../manual/formats.md) |
 | 改变告诉模型的内容 | [提示词与上下文](../manual/prompts.md) |
 | 在翻译前定好译名，或裁定分歧 | [术语表](../manual/glossary.md) |
+| 翻译 PDF 并保留页面 | [PDF 文件](../manual/pdf.md) |
 | 翻译日文小说 | [日文：读音与称呼](../manual/japanese.md) |
 | 改进并检查译文 | [润色、审校与修订](../manual/review.md) |
 | 对同一份文本执行多个步骤 | [项目与步骤](../manual/projects.md) |

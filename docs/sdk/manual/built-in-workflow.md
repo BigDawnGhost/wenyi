@@ -106,7 +106,8 @@ your class does.
 All other keywords are settings of the official workflow, for example `polish=False`,
 `review=False` or `translation_mode="three_draft_synthesis"`. They are listed in the
 [configuration reference](../../reference/configuration.md#pipeline), and the
-[translation pipeline](../../guide/pipeline.md) explains what they cost.
+[translation pipeline](../../guide/pipeline.md) explains what they cost. A
+[PDF can keep its pages](pdf.md#in-the-built-in-workflow) with two of them.
 
 The program sets `review=False`. Without it, the workflow also reviews and corrects the
 book, which takes considerably more requests.

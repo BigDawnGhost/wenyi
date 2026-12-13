@@ -40,12 +40,15 @@ wy.Engine.from_config(
 ## 打开项目
 
 ```python
-engine.open(path, content=None, select=None, steps=None)  # -> Project
+engine.open(
+    path, content=None, select=None, steps=None, pdf=None
+)  # -> Project
 ```
 
 打开 `path` 处的项目文件，没有就新建一个，返回 [`Project`](project.md)。`content` 是
 [`read`](documents.md#read) 能读取的文档名，或者单元列表，每次运行都要传入。
 `select` 是一个函数，对文档的每个段落回答是否翻译，其余内容保持原文。
+`pdf` 是一个 [`PdfBridge`](documents.md#pdf)，用来保留 PDF 的页面。
 
 ## 翻译
 

@@ -251,6 +251,7 @@ Run the separate `wenyi-babeldoc-bridge` service and select
 `pipeline.babeldoc_pages` optionally selects 1-based pages. Wenyi does not import
 BabelDOC or include its AGPL runtime in Core/CLI; extraction and fillback use HTTP.
 Review the external service's deployment and licensing requirements separately.
+Programs that use the Python SDK choose the bridge [in their code](../sdk/manual/pdf.md).
 
 Extraction creates a new bridge session. Wenyi automatically retries connection setup
 failures, but does not resend the PDF after a read/write failure or an HTTP error:
