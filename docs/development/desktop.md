@@ -133,7 +133,27 @@ before showing the window. Only the supported integer percentages are accepted;
 missing or invalid data falls back to 100%. Zoom is independent of project
 configuration and network availability. The settings row reads the live WebView
 scale. Before persisting a change, the host confirms the scale on the WebView's
-UI thread; failed changes do not overwrite the saved preference.
+UI thread; failed changes do not overwrite the saved preference. The host never
+resizes the window for zoom. Below the md breakpoint, workspace pages keep their
+desktop columns and scroll inside the content pane; wider viewports and settings
+reflow when a larger scale narrows the available width.
+
+The native host also persists the last normal window bounds, maximized state and
+full-screen state in `<data-root>/runtime/window-state.json`. It restores them
+before showing the window, clamps the size and position to the current monitor
+work area, and opens on the nearest display when the saved display is
+unavailable. Without valid saved state, the first window is centered on the
+primary monitor at 80% of its work-area width and 85% of its height, kept
+between 1024 × 600 and 1440 × 960 logical pixels. When a work area cannot hold
+the 1024 × 600 minimum, the native minimum is lowered to fit it for that launch.
+If no usable monitor is reported, the saved size, maximized and full-screen state
+still apply while the platform places the window, so defaults never replace the
+saved state. Size is stored in logical pixels and position in physical pixels
+when the platform reports it; the minimized state is not saved.
+Wayland compositors do not expose or accept a global window position, so size,
+maximized and full-screen state are restored while the compositor places the
+window. Resize and move writes are trailing-debounced until the window settles,
+and identical bounds are not rewritten.
 
 Resolve projects through the
 [catalog's project-directory resolver](../../apps/desktop/backend/wenyi_desktop/local_backend.py#L157),
