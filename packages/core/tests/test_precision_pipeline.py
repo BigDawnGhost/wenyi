@@ -417,3 +417,29 @@ def test_cli_exports_and_resumes_with_four_body_calls(tmp_path, monkeypatch):
         assert result.exit_code == 0, result.output
     assert "润" in output.read_text(encoding="utf-8")
     assert handler.counts == {"translate": 3, "synthesis": 1}
+
+
+def test_structural_output_failure_splits_the_batch_instead_of_pausing(tmp_path):
+    """A reply that cannot be mapped onto its batch shrinks the request, not the run."""
+    store = _store(tmp_path, sources=("one", "two", "three", "four", "five"))
+    config = _config(tmp_path)
+
+    def respond(messages, tier, json_mode):
+        task_message = next(m for m in messages if "Task (JSON):\n" in m["content"])
+        task = json.loads(task_message["content"].split("Task (JSON):\n")[1])
+        sources = json.loads(messages[1]["content"].split("\n", 1)[1])["sources"]
+        kind = "synthesis" if "drafts" in task else "translate"
+        values = [
+            f"{'润' if kind == 'synthesis' else '译'}{index}" for index in range(len(sources))
+        ]
+        if len(sources) > 2:
+            values = values[:-1]  # keep the wrong count so large batches cannot pass
+        return json.dumps({"translations": values})
+
+    client = MeteredFakeClient(handler=respond)
+    Orchestrator(config, client)._translation.run(store, book_synopsis="synopsis")
+    chapter = store.load_chapter(0)
+    assert all(segment.target for segment in chapter.text_segments)
+    splits = store.list_events(event_type="precision_batch_split")
+    assert [event["count"] for event in splits] == [5, 3]
+    assert [event["left"] for event in splits] == [2, 1]

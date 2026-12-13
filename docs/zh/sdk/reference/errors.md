@@ -7,6 +7,7 @@
 | `wy.TranslationError` | 模型多次没有给出可用译文。本批没有保存任何内容，可以重试、缩小批次或换一个模型。 |
 | `wy.ReviewOutputError` | 审校回答不完整。请减少一次审校的单元数。 |
 | `wy.PrecisionError` | `precise` 翻译的某份初稿或综合结果始终不可用。 |
+| `wy.PrecisionOutputError` | `precise` 回复数量正确但无法对应到请求的片段；该批次会被拆成两半重试。 |
 | `wy.TitleOutputError` | 翻译标题的步骤收到的标题数量不对。 |
 | `wenyi_core.llm.json_parser.JsonParseError` | `ask_json` 或 `describe_style` 收到的回答不是 JSON。 |
 | 提供商自己的错误 | 请求失败且重试无效，例如密钥被拒绝。 |
