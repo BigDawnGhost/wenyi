@@ -41,10 +41,10 @@ function navigation(locale: 'en' | 'zh') {
       text: zh ? '开始使用' : 'Getting started',
       items: [
         { text: zh ? '概览' : 'Overview', link: guide },
-        { text: 'Desktop', link: `${guide}desktop` },
+        { text: zh ? 'Desktop 指南' : 'Desktop guide', link: `${guide}desktop` },
         { text: zh ? 'Desktop 数据与恢复' : 'Desktop data & recovery', link: `${guide}desktop-data` },
         { text: zh ? 'Web 部署' : 'Web deployment', link: `${guide}web` },
-        { text: 'CLI', link: `${guide}cli` },
+        { text: zh ? 'CLI 指南' : 'CLI guide', link: `${guide}cli` },
       ],
     },
     {
@@ -58,7 +58,7 @@ function navigation(locale: 'en' | 'zh') {
       text: zh ? '设置与格式' : 'Settings & formats',
       items: [
         { text: zh ? '配置项' : 'Configuration', link: `${reference}configuration` },
-        { text: zh ? '命令行' : 'Command line', link: `${reference}cli` },
+        { text: zh ? 'CLI 参考' : 'CLI reference', link: `${reference}cli` },
         { text: zh ? '格式与导出' : 'Formats and exports', link: `${reference}formats` },
       ],
     },
