@@ -205,6 +205,7 @@ MinerU 不支持重建 PDF；之后改为 BabelDOC 配置，也不能补出版�
 `pipeline.babeldoc_pages` 可选择从 1 起计的页码。
 文译不 import BabelDOC，也不在 Core/CLI 中包含其 AGPL 运行时；
 提取和回填仅经 HTTP。外部服务的部署及许可证要求需另行核对。
+使用 Python SDK 的程序[在代码里选择 bridge](../sdk/manual/pdf.md)。
 
 提取会创建新的 bridge 会话。文译会自动重试建立连接时的失败，但上传或读取响应失败、
 或收到 HTTP 错误后，不再自动重发 PDF，因为 bridge 可能已经创建了会话。

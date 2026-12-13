@@ -37,7 +37,7 @@ This API is experimental and may change between releases.
 
 PDF layout preservation uses an optional, independently installed
 `wenyi-babeldoc-bridge` service over HTTP. BabelDOC is not a dependency of this
-package.
+package. See [PDF files](https://github.com/BigDawnGhost/wenyi/blob/main/docs/sdk/manual/pdf.md).
 
 - [Wenyi source (GPL-3.0-only)](https://github.com/BigDawnGhost/wenyi)
 - [Core's third-party native notices](https://github.com/BigDawnGhost/wenyi/blob/main/packages/core/THIRD_PARTY_NOTICES.md)

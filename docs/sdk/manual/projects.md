@@ -60,6 +60,8 @@ Now a misspelled step name is an error instead of a new step. You can also inser
 into the list later. The results you have stay, until the new step saves something below
 them: what was built on the old text is then discarded, with a warning in the log.
 
+<a id="redo"></a>
+
 ## Do something again
 
 `project.redo("polish")` discards the results of that step, and of all later steps, because

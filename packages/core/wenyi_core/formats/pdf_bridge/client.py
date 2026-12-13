@@ -69,6 +69,19 @@ class BabeldocBridgeUnavailableError(BabeldocBridgeError):
     retryable = True
 
 
+class BabeldocSessionLostError(BabeldocBridgeError):
+    """The bridge can no longer render from this layout session; only a new extract can help."""
+
+
+def _session_is_lost(status: int, detail: str) -> bool:
+    """Bridges up to 0.3.0 report a session they cannot use as a server error, later ones as 410."""
+    return (
+        status == 410
+        or (status == 404 and "session not found" in detail)
+        or (status == 500 and "session restore failed" in detail)
+    )
+
+
 class _BridgeHTTPFailure(Exception):
     """Internal marker carrying an HTTP status through the retry classifier."""
 
@@ -281,9 +294,16 @@ class BabeldocBridgeClient:
                 timeout=self.timeout,
             ) as response:
                 if response.status_code >= 400:
+                    detail = _error_preview(response)
+                    if _session_is_lost(response.status_code, detail):
+                        raise BabeldocSessionLostError(
+                            f"The BabelDOC bridge cannot use the saved layout of this PDF: {detail}\n"
+                            "Restore the session directory and the version of the bridge, or "
+                            "import the PDF again."
+                        )
                     raise _BridgeHTTPFailure(
                         response.status_code,
-                        f"fillback failed with HTTP {response.status_code}: {_error_preview(response)}",
+                        f"fillback failed with HTTP {response.status_code}: {detail}",
                     )
                 # A failed download must not replace a previous PDF with a partial response.
                 with publish_target(out_path) as temporary, temporary.open("wb") as output:

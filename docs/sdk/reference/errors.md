@@ -9,6 +9,7 @@ Errors that mean "try again or change something":
 | `wy.PrecisionError` | A draft or the synthesis of a `precise` translation stayed unusable. |
 | `wy.TitleOutputError` | A step that translates titles received the wrong number of them. |
 | `wenyi_core.llm.json_parser.JsonParseError` | The reply to `ask_json` or `describe_style` is not JSON. |
+| `wenyi_core.formats.pdf_bridge.BabeldocBridgeError` | A [bridge](../manual/pdf.md#when-it-does-not-work) cannot be reached, or cannot read or write a PDF. |
 | The provider's own error | A request failed and repeating it did not help, for example because the key was rejected. |
 | `RuntimeError` from `Engine` | The environment variable with the API key is not set. |
 | `wenyi_core.errors.SchemaTooNew` | A newer version of Wenyi created the project file. |
