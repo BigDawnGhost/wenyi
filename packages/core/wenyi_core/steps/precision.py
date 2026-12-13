@@ -17,7 +17,6 @@ from .agents.precision import (
     PrecisionCallRecorder,
     PrecisionError,
     PrecisionInputs,
-    PrecisionOutputError,
 )
 from .agents.prompts import protected_object_guidance
 from .base import ModelStep, TermsLike, term_list
@@ -26,7 +25,6 @@ __all__ = [
     "PrecisionCallRecorder",
     "PrecisionError",
     "PrecisionInputs",
-    "PrecisionOutputError",
     "PrecisionTranslator",
 ]
 

@@ -34,12 +34,7 @@ if TYPE_CHECKING:
     from .steps.base import ModelStep
     from .steps.customization import Prompt, Readings
     from .steps.polisher import Polisher
-    from .steps.precision import (
-        PrecisionError,
-        PrecisionInputs,
-        PrecisionOutputError,
-        PrecisionTranslator,
-    )
+    from .steps.precision import PrecisionError, PrecisionInputs, PrecisionTranslator
     from .steps.reviewer import (
         EvidenceReviewer,
         Issue,
@@ -80,7 +75,6 @@ __all__ = [
     "Polisher",
     "PrecisionError",
     "PrecisionInputs",
-    "PrecisionOutputError",
     "PrecisionTranslator",
     "Project",
     "Prompt",
@@ -130,7 +124,6 @@ _EXPORTS = {
     "Polisher": "steps.polisher",
     "PrecisionError": "steps.precision",
     "PrecisionInputs": "steps.precision",
-    "PrecisionOutputError": "steps.precision",
     "PrecisionTranslator": "steps.precision",
     "Project": "project",
     "Prompt": "steps.customization",
