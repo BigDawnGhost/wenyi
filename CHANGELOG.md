@@ -12,6 +12,24 @@ Historical releases remain available in the repository's GitHub Releases pages.
 ## Unreleased
 _No changes recorded._
 
+## v1.9.1 - 2026-12-13
+- Features
+  - desktop: size the first window to the screen
+  - sdk: keep the pages of a PDF through the BabelDOC bridge
+  - desktop: remember window state and reflow zoomed layouts
+  - desktop: set up common providers by pasting an API key
+  - llm: let model listing verify an API key
+- Bug fixes
+  - desktop: keep saved window state when no monitor is reported
+  - precision: reject replies that repeat a neighbour's translation
+  - precision: detect segment-shifted replies and recover failing batches
+  - ingest: handle UTF-32 BOMs and wrap invalid UTF-16/32 BOM decode errors
+  - desktop: reflow workspace at wider zoomed viewports
+- Reverts
+  - precision: back out segment-shift detection and batch splitting
+- Documentation
+  - sdk: document PrecisionOutputError in the error reference
+
 ## v1.9.0 - 2026-12-03
 - Features
   - sdk: extract terms before a batch is saved
