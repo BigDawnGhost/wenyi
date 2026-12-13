@@ -119,6 +119,17 @@ struct Placement {
     fullscreen: bool,
 }
 
+#[derive(Debug, PartialEq)]
+enum Plan {
+    /// Fit saved bounds, or the first-launch size, to a current work area.
+    Place(Placement),
+    /// No usable monitor: keep the saved size and display state, and let the
+    /// platform place the window because the saved position may be off-screen.
+    Keep(Bounds),
+    /// Nothing to restore: record the window as it opens.
+    Capture,
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Restore {
     pub(crate) maximized: bool,
@@ -179,52 +190,54 @@ impl WindowState {
         *lock(&self.inner.window) = Some(window.clone());
         let document = read_document(&self.inner.root);
         if let Some(document) = &document {
-            *lock(&self.inner.saved) = Some(Bounds {
-                width: document.width,
-                height: document.height,
-                x: document.x,
-                y: document.y,
-                scale: document.scale,
-                maximized: document.maximized,
-                fullscreen: document.fullscreen,
-            });
+            *lock(&self.inner.saved) = Some(Bounds::from(document));
         }
-        // Missing or invalid state is a first launch: fit and center the default size.
-        let areas = work_areas(window);
-        if let Some(placement) = resolve(document.as_ref(), &areas, frame(window)) {
-            // Lower the minimum first so the native size request is not refused.
-            let _ = window.set_min_size(Some(LogicalSize::new(
-                placement.min_width,
-                placement.min_height,
-            )));
-            let _ = window.set_size(PhysicalSize::new(placement.width, placement.height));
-            if let (Some(x), Some(y)) = (placement.x, placement.y) {
-                let _ = window.set_position(PhysicalPosition::new(x, y));
-            }
-            self.store(
-                Bounds {
-                    width: placement.logical_width,
-                    height: placement.logical_height,
-                    x: placement.x,
-                    y: placement.y,
-                    scale: placement.scale,
+        let restore = match plan(document.as_ref(), &work_areas(window), frame(window)) {
+            Plan::Place(placement) => {
+                // Lower the minimum first so the native size request is not refused.
+                let _ = window.set_min_size(Some(LogicalSize::new(
+                    placement.min_width,
+                    placement.min_height,
+                )));
+                let _ = window.set_size(PhysicalSize::new(placement.width, placement.height));
+                if let (Some(x), Some(y)) = (placement.x, placement.y) {
+                    let _ = window.set_position(PhysicalPosition::new(x, y));
+                }
+                self.store(
+                    Bounds {
+                        width: placement.logical_width,
+                        height: placement.logical_height,
+                        x: placement.x,
+                        y: placement.y,
+                        scale: placement.scale,
+                        maximized: placement.maximized,
+                        fullscreen: placement.fullscreen,
+                    },
+                    false,
+                );
+                Restore {
                     maximized: placement.maximized,
                     fullscreen: placement.fullscreen,
-                },
-                false,
-            );
-            self.mark_dirty();
-            if placement.maximized {
-                let _ = window.maximize();
+                }
             }
-            return Restore {
-                maximized: placement.maximized,
-                fullscreen: placement.fullscreen,
-            };
-        }
-        self.inner.capture(window);
+            Plan::Keep(bounds) => {
+                let _ = window.set_size(LogicalSize::new(bounds.width, bounds.height));
+                self.store(bounds, false);
+                Restore {
+                    maximized: bounds.maximized,
+                    fullscreen: bounds.fullscreen,
+                }
+            }
+            Plan::Capture => {
+                self.inner.capture(window);
+                Restore::default()
+            }
+        };
         self.mark_dirty();
-        Restore::default()
+        if restore.maximized {
+            let _ = window.maximize();
+        }
+        restore
     }
 
     pub(crate) fn track(&self, window: &WebviewWindow) {
@@ -327,6 +340,20 @@ impl From<Bounds> for Document {
     }
 }
 
+impl From<&Document> for Bounds {
+    fn from(document: &Document) -> Self {
+        Self {
+            width: document.width,
+            height: document.height,
+            x: document.x,
+            y: document.y,
+            scale: document.scale,
+            maximized: document.maximized,
+            fullscreen: document.fullscreen,
+        }
+    }
+}
+
 fn read_document(root: &Path) -> Option<Document> {
     native_preferences::read::<Document>(root, FILE)
         .ok()
@@ -341,6 +368,22 @@ fn valid(document: &Document) -> bool {
         && document.height > 0.0
         && document.scale.is_finite()
         && document.scale > 0.0
+}
+
+fn plan(document: Option<&Document>, areas: &[WorkArea], frame: Frame) -> Plan {
+    if let Some(placement) = resolve(document, areas, frame) {
+        return Plan::Place(placement);
+    }
+    // Never replace valid saved state with the builder default when monitors
+    // are unavailable at startup.
+    match document {
+        Some(document) if valid(document) => Plan::Keep(Bounds {
+            width: document.width.max(MIN_WIDTH),
+            height: document.height.max(MIN_HEIGHT),
+            ..Bounds::from(document)
+        }),
+        _ => Plan::Capture,
+    }
 }
 
 /// Places saved bounds, or the default size centered on the primary display
@@ -817,5 +860,28 @@ mod tests {
             assert!(x >= 0 && x + placement.width as i32 + frame.width <= 1280);
             assert!(y >= 0 && y + placement.height as i32 + frame.height <= 672);
         }
+    }
+
+    #[test]
+    fn keeps_saved_state_when_no_monitor_is_usable() {
+        let mut saved = document();
+        saved.maximized = true;
+        // Neither an empty list nor monitors without geometry leave anything to fit.
+        for areas in [vec![], vec![area(0, 0, 0, 0, 1.0)]] {
+            assert_eq!(
+                plan(Some(&saved), &areas, Frame::default()),
+                Plan::Keep(Bounds::from(&saved))
+            );
+        }
+        assert_eq!(plan(None, &[], Frame::default()), Plan::Capture);
+
+        let mut small = document();
+        small.width = 800.0;
+        small.height = 400.0;
+        let Plan::Keep(bounds) = plan(Some(&small), &[], Frame::default()) else {
+            panic!("saved state was not kept");
+        };
+        assert_eq!((bounds.width, bounds.height), (MIN_WIDTH, MIN_HEIGHT));
+        assert_eq!((bounds.x, bounds.y), (Some(100), Some(80)));
     }
 }
