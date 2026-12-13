@@ -8,7 +8,7 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
-use tauri::{PhysicalPosition, PhysicalSize, WebviewWindow, WindowEvent};
+use tauri::{LogicalSize, PhysicalPosition, PhysicalSize, WebviewWindow, WindowEvent};
 
 use crate::{mutex::lock, native_preferences};
 
@@ -17,8 +17,15 @@ const VERSION: u8 = 1;
 const SAVE_DELAY: Duration = Duration::from_millis(500);
 pub(crate) const MIN_WIDTH: f64 = 1024.0;
 pub(crate) const MIN_HEIGHT: f64 = 600.0;
+// Builder size before the work area is known, and when no monitor is reported.
 pub(crate) const DEFAULT_WIDTH: f64 = 1280.0;
-pub(crate) const DEFAULT_HEIGHT: f64 = 850.0;
+pub(crate) const DEFAULT_HEIGHT: f64 = 720.0;
+// The first launch takes this share of the work area, kept within these bounds,
+// so small screens keep a margin and large screens get more room.
+const FIRST_WIDTH_SHARE: f64 = 0.8;
+const FIRST_HEIGHT_SHARE: f64 = 0.85;
+const FIRST_MAX_WIDTH: f64 = 1440.0;
+const FIRST_MAX_HEIGHT: f64 = 960.0;
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -54,6 +61,7 @@ struct WorkArea {
     width: u32,
     height: u32,
     scale: f64,
+    primary: bool,
 }
 
 impl WorkArea {
@@ -103,6 +111,9 @@ struct Placement {
     y: Option<i32>,
     logical_width: f64,
     logical_height: f64,
+    /// Logical minimum, lowered only when the work area cannot hold the default.
+    min_width: f64,
+    min_height: f64,
     scale: f64,
     maximized: bool,
     fullscreen: bool,
@@ -166,7 +177,8 @@ impl WindowState {
 
     pub(crate) fn restore(&self, window: &WebviewWindow) -> Restore {
         *lock(&self.inner.window) = Some(window.clone());
-        if let Some(document) = read_document(&self.inner.root) {
+        let document = read_document(&self.inner.root);
+        if let Some(document) = &document {
             *lock(&self.inner.saved) = Some(Bounds {
                 width: document.width,
                 height: document.height,
@@ -176,33 +188,39 @@ impl WindowState {
                 maximized: document.maximized,
                 fullscreen: document.fullscreen,
             });
-            let areas = work_areas(window);
-            if let Some(placement) = resolve(&document, &areas, frame(window)) {
-                let _ = window.set_size(PhysicalSize::new(placement.width, placement.height));
-                if let (Some(x), Some(y)) = (placement.x, placement.y) {
-                    let _ = window.set_position(PhysicalPosition::new(x, y));
-                }
-                self.store(
-                    Bounds {
-                        width: placement.logical_width,
-                        height: placement.logical_height,
-                        x: placement.x,
-                        y: placement.y,
-                        scale: placement.scale,
-                        maximized: placement.maximized,
-                        fullscreen: placement.fullscreen,
-                    },
-                    false,
-                );
-                self.mark_dirty();
-                if placement.maximized {
-                    let _ = window.maximize();
-                }
-                return Restore {
+        }
+        // Missing or invalid state is a first launch: fit and center the default size.
+        let areas = work_areas(window);
+        if let Some(placement) = resolve(document.as_ref(), &areas, frame(window)) {
+            // Lower the minimum first so the native size request is not refused.
+            let _ = window.set_min_size(Some(LogicalSize::new(
+                placement.min_width,
+                placement.min_height,
+            )));
+            let _ = window.set_size(PhysicalSize::new(placement.width, placement.height));
+            if let (Some(x), Some(y)) = (placement.x, placement.y) {
+                let _ = window.set_position(PhysicalPosition::new(x, y));
+            }
+            self.store(
+                Bounds {
+                    width: placement.logical_width,
+                    height: placement.logical_height,
+                    x: placement.x,
+                    y: placement.y,
+                    scale: placement.scale,
                     maximized: placement.maximized,
                     fullscreen: placement.fullscreen,
-                };
+                },
+                false,
+            );
+            self.mark_dirty();
+            if placement.maximized {
+                let _ = window.maximize();
             }
+            return Restore {
+                maximized: placement.maximized,
+                fullscreen: placement.fullscreen,
+            };
         }
         self.inner.capture(window);
         self.mark_dirty();
@@ -325,8 +343,10 @@ fn valid(document: &Document) -> bool {
         && document.scale > 0.0
 }
 
-fn resolve(document: &Document, areas: &[WorkArea], frame: Frame) -> Option<Placement> {
-    if !valid(document) {
+/// Places saved bounds, or the default size centered on the primary display
+/// when `document` is `None`, inside a current monitor's work area.
+fn resolve(document: Option<&Document>, areas: &[WorkArea], frame: Frame) -> Option<Placement> {
+    if document.is_some_and(|document| !valid(document)) {
         return None;
     }
     let areas: Vec<WorkArea> = areas
@@ -339,11 +359,13 @@ fn resolve(document: &Document, areas: &[WorkArea], frame: Frame) -> Option<Plac
     if areas.is_empty() {
         return None;
     }
-    let center = document.x.zip(document.y).map(|(x, y)| {
-        (
-            f64::from(x) + document.width * document.scale / 2.0,
-            f64::from(y) + document.height * document.scale / 2.0,
-        )
+    let center = document.and_then(|document| {
+        document.x.zip(document.y).map(|(x, y)| {
+            (
+                f64::from(x) + document.width * document.scale / 2.0,
+                f64::from(y) + document.height * document.scale / 2.0,
+            )
+        })
     });
     let area = match center {
         Some((center_x, center_y)) => areas
@@ -359,45 +381,62 @@ fn resolve(document: &Document, areas: &[WorkArea], frame: Frame) -> Option<Plac
         None => areas
             .iter()
             .copied()
-            .find(|area| area.contains(0.0, 0.0))
+            .find(|area| area.primary)
+            .or_else(|| areas.iter().copied().find(|area| area.contains(0.0, 0.0)))
             .or_else(|| areas.first().copied()),
     }?;
     let frame_width = frame.width.max(0);
     let frame_height = frame.height.max(0);
-    let available_width = (f64::from(area.width) - f64::from(frame_width)).max(0.0) / area.scale;
-    let available_height = (f64::from(area.height) - f64::from(frame_height)).max(0.0) / area.scale;
-    let logical_width = document
-        .width
-        .clamp(MIN_WIDTH, available_width.max(MIN_WIDTH));
-    let logical_height = document
-        .height
-        .clamp(MIN_HEIGHT, available_height.max(MIN_HEIGHT));
+    let available_width =
+        ((f64::from(area.width) - f64::from(frame_width)).max(0.0) / area.scale).max(1.0);
+    let available_height =
+        ((f64::from(area.height) - f64::from(frame_height)).max(0.0) / area.scale).max(1.0);
+    // Small or high-scale work areas cannot hold the usual minimum; fit them instead.
+    let min_width = MIN_WIDTH.min(available_width);
+    let min_height = MIN_HEIGHT.min(available_height);
+    let (target_width, target_height) = match document {
+        Some(document) => (document.width, document.height),
+        None => (
+            (f64::from(area.width) / area.scale * FIRST_WIDTH_SHARE)
+                .clamp(MIN_WIDTH, FIRST_MAX_WIDTH),
+            (f64::from(area.height) / area.scale * FIRST_HEIGHT_SHARE)
+                .clamp(MIN_HEIGHT, FIRST_MAX_HEIGHT),
+        ),
+    };
+    let logical_width = target_width.clamp(min_width, available_width);
+    let logical_height = target_height.clamp(min_height, available_height);
     let width = (logical_width * area.scale)
         .round()
         .clamp(1.0, f64::from(u32::MAX)) as u32;
     let height = (logical_height * area.scale)
         .round()
         .clamp(1.0, f64::from(u32::MAX)) as u32;
-    let (x, y) = match (document.x, document.y) {
-        (Some(source_x), Some(source_y)) => {
-            let outer_width = width as i32 + frame_width;
-            let outer_height = height as i32 + frame_height;
-            let max_x = area.x + area.width as i32 - outer_width;
-            let max_y = area.y + area.height as i32 - outer_height;
-            (
-                Some(if max_x >= area.x {
-                    source_x.clamp(area.x, max_x)
-                } else {
-                    area.x
-                }),
-                Some(if max_y >= area.y {
-                    source_y.clamp(area.y, max_y)
-                } else {
-                    area.y
-                }),
-            )
-        }
-        _ => (None, None),
+    let outer_width = width as i32 + frame_width;
+    let outer_height = height as i32 + frame_height;
+    let (x, y) = match document {
+        Some(document) => match (document.x, document.y) {
+            (Some(source_x), Some(source_y)) => {
+                let max_x = area.x + area.width as i32 - outer_width;
+                let max_y = area.y + area.height as i32 - outer_height;
+                (
+                    Some(if max_x >= area.x {
+                        source_x.clamp(area.x, max_x)
+                    } else {
+                        area.x
+                    }),
+                    Some(if max_y >= area.y {
+                        source_y.clamp(area.y, max_y)
+                    } else {
+                        area.y
+                    }),
+                )
+            }
+            _ => (None, None),
+        },
+        None => (
+            Some(area.x + (area.width as i32 - outer_width).max(0) / 2),
+            Some(area.y + (area.height as i32 - outer_height).max(0) / 2),
+        ),
     };
     Some(Placement {
         width,
@@ -406,13 +445,16 @@ fn resolve(document: &Document, areas: &[WorkArea], frame: Frame) -> Option<Plac
         y,
         logical_width,
         logical_height,
+        min_width,
+        min_height,
         scale: area.scale,
-        maximized: document.maximized,
-        fullscreen: document.fullscreen,
+        maximized: document.is_some_and(|document| document.maximized),
+        fullscreen: document.is_some_and(|document| document.fullscreen),
     })
 }
 
 fn work_areas(window: &WebviewWindow) -> Vec<WorkArea> {
+    let primary = window.primary_monitor().ok().flatten();
     window
         .available_monitors()
         .unwrap_or_default()
@@ -425,6 +467,9 @@ fn work_areas(window: &WebviewWindow) -> Vec<WorkArea> {
                 width: work.size.width,
                 height: work.size.height,
                 scale: monitor.scale_factor(),
+                primary: primary.as_ref().is_some_and(|primary| {
+                    primary.position() == monitor.position() && primary.size() == monitor.size()
+                }),
             }
         })
         .collect()
@@ -470,6 +515,7 @@ mod tests {
             width,
             height,
             scale,
+            primary: false,
         }
     }
 
@@ -489,7 +535,7 @@ mod tests {
     #[test]
     fn restores_saved_geometry_inside_the_work_area() {
         let placement = resolve(
-            &document(),
+            Some(&document()),
             &[area(0, 0, 1920, 1080, 1.0)],
             Frame {
                 width: 16,
@@ -510,15 +556,24 @@ mod tests {
         let mut small = document();
         small.width = 800.0;
         small.height = 400.0;
-        let placement = resolve(&small, &[area(0, 0, 1920, 1080, 1.0)], Frame::default()).unwrap();
+        let placement = resolve(
+            Some(&small),
+            &[area(0, 0, 1920, 1080, 1.0)],
+            Frame::default(),
+        )
+        .unwrap();
         assert_eq!(placement.width, 1024);
         assert_eq!(placement.height, 600);
+        assert_eq!(
+            (placement.min_width, placement.min_height),
+            (MIN_WIDTH, MIN_HEIGHT)
+        );
 
         let mut large = document();
         large.width = 3000.0;
         large.height = 2000.0;
         let placement = resolve(
-            &large,
+            Some(&large),
             &[area(0, 0, 1920, 1080, 1.0)],
             Frame {
                 width: 16,
@@ -537,7 +592,7 @@ mod tests {
         saved.x = None;
         saved.y = None;
         let placement = resolve(
-            &saved,
+            Some(&saved),
             &[area(0, 0, 1920, 1080, 1.0)],
             Frame {
                 width: 16,
@@ -586,7 +641,7 @@ mod tests {
         saved.x = Some(-5000);
         saved.y = Some(-5000);
         let placement = resolve(
-            &saved,
+            Some(&saved),
             &[area(0, 0, 1920, 1080, 1.0), area(-1280, 0, 1280, 720, 1.0)],
             Frame {
                 width: 16,
@@ -607,7 +662,7 @@ mod tests {
         saved.width = 1100.0;
         saved.height = 600.0;
         let placement = resolve(
-            &saved,
+            Some(&saved),
             &[area(0, 0, 1920, 1080, 1.0), area(1920, 0, 1280, 720, 1.0)],
             Frame {
                 width: 16,
@@ -623,13 +678,23 @@ mod tests {
     fn ignores_invalid_documents_and_empty_monitor_lists() {
         let mut invalid = document();
         invalid.version = VERSION + 1;
-        assert!(resolve(&invalid, &[area(0, 0, 1920, 1080, 1.0)], Frame::default()).is_none());
+        assert!(resolve(
+            Some(&invalid),
+            &[area(0, 0, 1920, 1080, 1.0)],
+            Frame::default()
+        )
+        .is_none());
 
         let mut invalid = document();
         invalid.width = f64::NAN;
-        assert!(resolve(&invalid, &[area(0, 0, 1920, 1080, 1.0)], Frame::default()).is_none());
+        assert!(resolve(
+            Some(&invalid),
+            &[area(0, 0, 1920, 1080, 1.0)],
+            Frame::default()
+        )
+        .is_none());
 
-        assert!(resolve(&document(), &[], Frame::default()).is_none());
+        assert!(resolve(Some(&document()), &[], Frame::default()).is_none());
     }
 
     #[test]
@@ -667,7 +732,7 @@ mod tests {
         saved.maximized = true;
         saved.fullscreen = true;
         let placement = resolve(
-            &saved,
+            Some(&saved),
             &[area(0, 0, 1920, 1080, 1.0)],
             Frame {
                 width: 16,
@@ -679,5 +744,78 @@ mod tests {
         assert_eq!(placement.height, 800);
         assert!(placement.maximized);
         assert!(placement.fullscreen);
+    }
+
+    #[test]
+    fn first_launch_centers_a_share_of_the_primary_work_area() {
+        let placement = resolve(
+            None,
+            &[
+                area(-1280, 0, 1280, 720, 1.0),
+                WorkArea {
+                    primary: true,
+                    ..area(0, 0, 1366, 728, 1.0)
+                },
+            ],
+            Frame {
+                width: 16,
+                height: 39,
+            },
+        )
+        .unwrap();
+        // 80% x 85% of 1366 x 728 leaves a margin on every side.
+        assert_eq!((placement.width, placement.height), (1093, 619));
+        assert_eq!((placement.x, placement.y), (Some(128), Some(35)));
+        assert_eq!(
+            (placement.min_width, placement.min_height),
+            (MIN_WIDTH, MIN_HEIGHT)
+        );
+        assert!(!placement.maximized);
+        assert!(!placement.fullscreen);
+    }
+
+    #[test]
+    fn first_launch_share_stays_within_its_size_bounds() {
+        let frame = Frame {
+            width: 16,
+            height: 39,
+        };
+        // A 1440p display caps at 1440 x 960; 1080p at 125% scales physical pixels.
+        for (work, expected) in [
+            (area(0, 0, 2560, 1392, 1.0), (1440, 960)),
+            (area(0, 0, 1920, 1032, 1.0), (1440, 877)),
+            (area(0, 0, 1920, 1032, 1.25), (1536, 877)),
+            // 1080p at 150% floors at the usual 1024 x 600 minimum.
+            (area(0, 0, 1920, 1032, 1.5), (1536, 900)),
+        ] {
+            let placement = resolve(None, &[work], frame).unwrap();
+            assert_eq!((placement.width, placement.height), expected);
+            let (x, y) = (placement.x.unwrap(), placement.y.unwrap());
+            assert!(x >= 0 && x + placement.width as i32 + frame.width <= work.width as i32);
+            assert!(y >= 0 && y + placement.height as i32 + frame.height <= work.height as i32);
+        }
+    }
+
+    #[test]
+    fn small_high_scale_work_areas_lower_the_minimum_to_fit() {
+        // A 1280x720 display at 150% with a 48 px taskbar.
+        let small = WorkArea {
+            primary: true,
+            ..area(0, 0, 1280, 672, 1.5)
+        };
+        let frame = Frame {
+            width: 16,
+            height: 39,
+        };
+        let saved = document();
+        for state in [None, Some(&saved)] {
+            let placement = resolve(state, &[small], frame).unwrap();
+            assert!(placement.min_width < MIN_WIDTH);
+            assert!(placement.min_height < MIN_HEIGHT);
+            assert_eq!((placement.width, placement.height), (1264, 633));
+            let (x, y) = (placement.x.unwrap(), placement.y.unwrap());
+            assert!(x >= 0 && x + placement.width as i32 + frame.width <= 1280);
+            assert!(y >= 0 && y + placement.height as i32 + frame.height <= 672);
+        }
     }
 }

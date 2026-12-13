@@ -426,6 +426,7 @@ fn main() {
             // Keep a 1024 logical px minimum so the expanded sidebar and a usable
             // page column fit at 100% zoom. Zoom does not change this native
             // minimum; the shared page reflows instead of resizing the window.
+            // Restore lowers it only for work areas too small to hold it.
             let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("Wenyi")
                 .inner_size(window_state::DEFAULT_WIDTH, window_state::DEFAULT_HEIGHT)

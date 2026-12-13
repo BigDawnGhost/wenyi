@@ -111,7 +111,7 @@ Save proofreading, style, and settings drafts before quitting. A hidden window k
 
 ## Window size and position
 
-Wenyi reopens with the last normal window size and position, including whether the window was maximized or full screen. If the saved display is no longer connected, the window opens on the current display. The minimized state is not restored.
+Wenyi reopens with the last normal window size and position, including whether the window was maximized or full screen. If the saved display is no longer connected, the window opens on the current display. The first launch opens centered at a size proportional to the screen, and the window fits the usable screen area without covering the taskbar, even on small or high-scaling displays. The minimized state is not restored.
 
 ## Interface zoom
 
