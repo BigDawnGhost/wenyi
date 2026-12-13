@@ -889,7 +889,8 @@ def _modules_after(statement: str) -> set[str]:
 def test_the_engine_loads_no_document_parser_and_costs_nothing_until_used():
     used = _modules_after(
         "import wenyi_core as wy;"
-        "[getattr(wy, name) for name in wy.__all__ if name not in ('read', 'write', 'BookResult', 'BookWorkflow')]"
+        "[getattr(wy, name) for name in wy.__all__ if name not in "
+        "('read', 'write', 'PdfBridge', 'BookResult', 'BookWorkflow')]"
     )
     assert "wenyi_core.steps.translator" in used
     unwanted = ("lxml", "bs4", "pypdf", "wenyi_core.pipeline", "wenyi_core.formats")

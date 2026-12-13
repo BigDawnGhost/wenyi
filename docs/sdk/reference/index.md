@@ -22,7 +22,7 @@ Argument types are in the source files and in the hints of your editor.
 | [Project](project.md) | `Project`, `Batch` |
 | [Text and units](text.md) | `Unit`, `RichText`, `RichTextBuilder`, `Span`, `Placeholder`, `protect`, `OBJECT_CHAR` |
 | [Glossary](glossary.md) | `Glossary`, `Term` |
-| [Reading and writing](documents.md) | `read`, `write` |
+| [Reading and writing](documents.md) | `read`, `write`, `PdfBridge` |
 | [Built-in workflow](workflow.md) | `BookWorkflow`, `BookResult` |
 | [Errors](errors.md) | `TranslationError`, `ReviewOutputError`, `PrecisionError`, `TitleOutputError` |
 | [Steps](steps.md) | `ModelStep`, `Translator`, `PrecisionTranslator`, `Aligner`, `Polisher`, `Reviewer`, `EvidenceReviewer`, `Reviser`, `TermExtractor`, `TermNotes`, `Analyst`, `detect_language`, `Draft`, `PrecisionInputs`, `ProvisionalPatch`, `ReviewFixerProtocolError`, `NoteWindow`, `TranslatedSegmentEvidence` |

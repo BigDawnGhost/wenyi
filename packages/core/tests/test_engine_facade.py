@@ -291,7 +291,7 @@ def test_units_of_your_own_are_written_by_you(tmp_path):
 def test_a_converted_pdf_is_kept_beside_the_project(tmp_path, monkeypatch):
     caches = []
 
-    def read(path, *, cache=None):
+    def read(path, *, cache=None, pdf=None):
         caches.append(cache)
         return lines("Hi.", group="chapter 0")
 

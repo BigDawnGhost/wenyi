@@ -3,6 +3,16 @@
 This package must never import babeldoc / pdf2zh. It only talks HTTP.
 """
 
-from .client import BabeldocBridgeClient, BabeldocBridgeError, BabeldocBridgeUnavailableError
+from .client import (
+    BabeldocBridgeClient,
+    BabeldocBridgeError,
+    BabeldocBridgeUnavailableError,
+    BabeldocSessionLostError,
+)
 
-__all__ = ["BabeldocBridgeClient", "BabeldocBridgeError", "BabeldocBridgeUnavailableError"]
+__all__ = [
+    "BabeldocBridgeClient",
+    "BabeldocBridgeError",
+    "BabeldocBridgeUnavailableError",
+    "BabeldocSessionLostError",
+]

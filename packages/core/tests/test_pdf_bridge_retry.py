@@ -12,7 +12,11 @@ from unittest.mock import call, patch
 
 import httpx
 from wenyi_core.formats.pdf_bridge import BabeldocBridgeClient
-from wenyi_core.formats.pdf_bridge.client import BabeldocBridgeError, BabeldocBridgeUnavailableError
+from wenyi_core.formats.pdf_bridge.client import (
+    BabeldocBridgeError,
+    BabeldocBridgeUnavailableError,
+    BabeldocSessionLostError,
+)
 
 SLEEP_TARGET = "wenyi_core.formats.pdf_bridge.client._sleep"
 BRIDGE_URL = "http://bridge.test"
@@ -275,6 +279,31 @@ class BridgeRetryTests(unittest.TestCase):
             sleep.assert_not_called()
             self.assertEqual(output.read_bytes(), b"previous")
             self.assertEqual(list(Path(directory).iterdir()), [output])
+
+    def test_fillback_does_not_repeat_a_request_for_a_session_that_cannot_be_used(self):
+        answers = (
+            (404, b'{"detail":"session not found"}', True),
+            (410, b'{"detail":"session cannot be used: version mismatch"}', True),
+            (500, b'{"detail":"session restore failed: version mismatch"}', True),
+            (404, b'{"detail":"Not Found"}', False),
+            (500, b'{"detail":"out of memory"}', False),
+        )
+        for status, body, lost in answers:
+            with (
+                self.subTest(status=status, body=body),
+                tempfile.TemporaryDirectory() as tmp,
+                patch.object(BabeldocBridgeClient, "health", return_value={"capabilities": []}),
+                patch("wenyi_core.formats.pdf_bridge.client.httpx.stream") as stream,
+                patch(SLEEP_TARGET),
+            ):
+                stream.side_effect = lambda *args, **kwargs: _stream_context(
+                    _stream_response([body], status=status)
+                )
+                with self.assertRaises(BabeldocBridgeError) as raised:
+                    self._client().fillback("s1", {"0:0": "T"}, out_path=Path(tmp) / "out.pdf")
+                self.assertIs(isinstance(raised.exception, BabeldocSessionLostError), lost)
+                self.assertEqual(stream.call_count, 3 if status == 500 and not lost else 1)
+                self.assertIn(body.decode(), str(raised.exception))
 
     def test_fillback_network_exhaustion_raises_unavailable(self):
         client = self._client()

@@ -9,6 +9,7 @@
 | `wy.PrecisionError` | `precise` 翻译的某份初稿或综合结果始终不可用。 |
 | `wy.TitleOutputError` | 翻译标题的步骤收到的标题数量不对。 |
 | `wenyi_core.llm.json_parser.JsonParseError` | `ask_json` 或 `describe_style` 收到的回答不是 JSON。 |
+| `wenyi_core.formats.pdf_bridge.BabeldocBridgeError` | 连不上 [bridge](../manual/pdf.md#出问题时)，或者它无法读取或写出 PDF。 |
 | 提供商自己的错误 | 请求失败且重试无效，例如密钥被拒绝。 |
 | `Engine` 抛出的 `RuntimeError` | 没有设置存放 API 密钥的环境变量。 |
 | `wenyi_core.errors.SchemaTooNew` | 项目文件由更新版本的文译创建。 |

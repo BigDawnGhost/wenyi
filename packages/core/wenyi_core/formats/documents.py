@@ -23,10 +23,13 @@ from ..text.richtext import OBJECT_CHAR, Placeholder, RichText, Span
 from ..text.ruby import strip_ruby_markers
 from ..text.units import Unit
 from .assemble.writer import assemble
+from .ingest.pdf_babeldoc import BABELDOC_ID_META, read_pdf_babeldoc_once
 from .ingest.segmenter import load_document
 from .markup.contracts import HTML_ATTRIBUTE_META_KEY
 from .markup.docx_styles import merge_align_results, needs_alignment
 from .markup.objects import annotation_placements
+from .pdf_bridge import BabeldocBridgeError, BabeldocSessionLostError
+from .pdf_bridge.settings import PdfBridge
 
 _LITERAL = "literal"  # Key prefix of object characters that belong to the original text.
 _OUTPUT_FORMATS = {
@@ -36,11 +39,17 @@ _OUTPUT_FORMATS = {
     ".html": "html",
     ".markdown": "markdown",
     ".md": "markdown",
+    ".pdf": "pdf",
     ".txt": "txt",
 }
 
 
-def read(path: str | PathLike[str], *, cache: str | PathLike[str] | None = None) -> list[Unit]:
+def read(
+    path: str | PathLike[str],
+    *,
+    cache: str | PathLike[str] | None = None,
+    pdf: PdfBridge | None = None,
+) -> list[Unit]:
     """Extract the translatable text of an EPUB, DOCX, HTML, FB2, PDF, Markdown or text file.
 
     Notes, formulas and images become placeholders; links and character styles become
@@ -49,10 +58,13 @@ def read(path: str | PathLike[str], *, cache: str | PathLike[str] | None = None)
     Table-of-contents and book titles that no heading repeats follow at the end, in the
     group ``titles``. The text of footnotes has the role ``note``.
 
-    A PDF is first converted to an EPUB by the MinerU service, which reads its token from ``MINERU_API_KEY``.
-    ``cache`` names the folder that keeps the converted book, so it is paid for only once.
+    A PDF is first converted to an EPUB by the MinerU service, which reads its token from
+    ``MINERU_API_KEY``. With ``pdf``, a bridge reads it instead and keeps its pages. Their units
+    also have a ``page`` in ``meta``, counted from 1, and the name of their layout as ``role``,
+    such as ``table_caption``, unless they are running text. ``cache`` names the folder that
+    keeps the result, so that this is done only once. Other formats need neither.
     """
-    document = _load(fspath(path), "auto", "zh", cache)
+    document = _load(fspath(path), "auto", "zh", cache, pdf)
     registry = document.meta.get("epub_annotation_contexts")
     notes = note_anchors(document.chapters, registry)
     units = [
@@ -79,6 +91,7 @@ def write(
     bilingual: bool = False,
     source_first: bool = False,
     cache: str | PathLike[str] | None = None,
+    pdf: PdfBridge | None = None,
 ) -> None:
     """Write ``units`` from :func:`read` into a copy of the original document.
 
@@ -87,48 +100,100 @@ def write(
     translation keeps its source text. An item still ``unresolved`` follows the format's
     own fallback: notes move to the end of the paragraph, styles are placed
     proportionally or dropped, and a formula or image is omitted with a logged warning.
-    For a PDF original, pass the same ``cache`` as to ``read``; PDF is not an output format.
+    For a PDF original, pass the same ``cache`` and ``pdf`` as to ``read``. Only a PDF that was
+    read with a bridge can be written as PDF. If the bridge has lost its layout, the file is
+    read again.
     """
     out, path = fspath(destination), fspath(original)
     extension = os.path.splitext(out)[1].lower()
     if extension not in _OUTPUT_FORMATS:
         supported = ", ".join(sorted(_OUTPUT_FORMATS))
         raise ValueError(f"Cannot write {extension or 'a file without extension'}: use {supported}")
+    if extension == ".pdf" and (pdf is None or not _is_pdf(path)):
+        raise ValueError(
+            "Cannot write .pdf: this needs the pages of a PDF original. Pass "
+            "pdf=wenyi_core.PdfBridge() when you read it and when you write it"
+        )
     if bilingual and source == "auto":
         raise ValueError("Bilingual output labels the original text; pass source, such as 'en'")
-    document = _load(path, source, require_language(target), cache)
-    titles = _fill(document, units)
+    target = require_language(target)
+    units = list(units)
     run_dir = os.path.dirname(os.path.abspath(out)) if cache is None else fspath(cache)
-    store = ExportSnapshotStore.from_parsed_document(run_dir, document, source_sha256(path))
-    manifest = store.load_manifest()
-    _fill_titles(manifest, titles)
-    assemble(
-        ExportSnapshotStore(
-            run_dir, manifest, {chapter.index: chapter for chapter in document.chapters}
-        ),
-        path,
-        out,
-        _OUTPUT_FORMATS[extension],
-        bilingual=bilingual,
-        order="source_first" if source_first else "target_first",
-        about_page=False,
-    )
+
+    def publish(document: Document) -> None:
+        titles = _fill(document, units)
+        store = ExportSnapshotStore.from_parsed_document(run_dir, document, source_sha256(path))
+        manifest = store.load_manifest()
+        _fill_titles(manifest, titles)
+        assemble(
+            ExportSnapshotStore(
+                run_dir, manifest, {chapter.index: chapter for chapter in document.chapters}
+            ),
+            path,
+            out,
+            _OUTPUT_FORMATS[extension],
+            bilingual=bilingual,
+            order="source_first" if source_first else "target_first",
+            about_page=False,
+            babeldoc_timeout=(pdf or PdfBridge()).timeout,
+        )
+
+    document = _load(path, source, target, cache, pdf)
+    try:
+        publish(document)
+    except BabeldocSessionLostError:
+        renewed = _load(path, source, target, cache, pdf, renew=True)
+        if _paragraphs(renewed) != _paragraphs(document):
+            raise BabeldocBridgeError(
+                "The bridge had lost the layout of this PDF and now divides its text differently. "
+                "Read the PDF again, for a project with engine.open, translate what is new, and "
+                "then write it. Finished translations of unchanged paragraphs are kept."
+            ) from None
+        publish(renewed)
 
 
-def _load(path: str, source: str, target: str, cache: str | PathLike[str] | None) -> Document:
-    if cache is None and os.path.splitext(path)[1].lower() == ".pdf":
+def _is_pdf(path: str) -> bool:
+    return os.path.splitext(path)[1].lower() == ".pdf"
+
+
+def _load(
+    path: str,
+    source: str,
+    target: str,
+    cache: str | PathLike[str] | None,
+    pdf: PdfBridge | None,
+    *,
+    renew: bool = False,
+) -> Document:
+    if cache is None and _is_pdf(path):
         raise ValueError(
-            "Converting a PDF is slow and uses the MinerU service. Pass cache='some folder' to "
-            "read() and write(), so the converted book is kept."
+            "Reading a PDF is slow and needs a service. Pass cache='some folder' to read() and "
+            "write(), so that it is done only once."
+        )
+    # The layout the writers expect below a run directory.
+    folder = None if cache is None else os.path.join(fspath(cache), "source")
+    if pdf is not None and folder is not None and _is_pdf(path):
+        return read_pdf_babeldoc_once(
+            path,
+            source,
+            target,
+            bridge_url=pdf.url,
+            pages=pdf.pages,
+            cache_dir=folder,
+            timeout=pdf.timeout,
+            renew=renew,
         )
     # The engine splits oversized text itself, so a unit always is one whole paragraph.
-    return load_document(
-        path,
-        source,
-        target,
-        # The layout the writers expect below a run directory.
-        cache_dir=None if cache is None else os.path.join(fspath(cache), "source"),
-    )
+    return load_document(path, source, target, cache_dir=folder)
+
+
+def _paragraphs(document: Document) -> list[tuple[int, int, RichText]]:
+    """Return what decides whether units of one parse fit into another."""
+    return [
+        (chapter.index, segment.index, _rich(segment, None))
+        for chapter in document.chapters
+        for segment in chapter.text_segments
+    ]
 
 
 def paragraph_unit(
@@ -138,15 +203,24 @@ def paragraph_unit(
 
     ``notes`` are the paragraphs ``note_anchors`` found in the same document.
     """
+    meta = {"chapter": chapter.index, "chapter_title": chapter.title, "segment": segment.index}
     if HTML_ATTRIBUTE_META_KEY in segment.meta:
         role = "attribute"  # Such as an image's alternative text: not prose, not context.
     elif segment.anchor in notes:
         role = "note"
+    elif segment.kind == KIND_HEADING:
+        role = "title"
+    elif BABELDOC_ID_META in segment.meta:
+        # Captions and page headers stand between the paragraphs of a page, but are not prose.
+        label = str(segment.meta.get("layout_label") or "unknown")
+        role = "body" if label == "plain text" else label.replace(" ", "_")
     else:
-        role = "title" if segment.kind == KIND_HEADING else "body"
+        role = "body"
+    if BABELDOC_ID_META in segment.meta and isinstance(page := segment.meta.get("page"), int):
+        meta["page"] = page + 1
     return Unit(
         _rich(segment, registry),
-        {"chapter": chapter.index, "chapter_title": chapter.title, "segment": segment.index},
+        meta,
         group=f"chapter {chapter.index}",
         role=role,
     )
@@ -231,7 +305,14 @@ def _rich(segment: Segment, registry: dict[str, Any] | None) -> RichText:
 
 def _data(item: dict[str, Any]) -> dict[str, Any]:
     """Describe an item for code that filters or inspects units; writing only needs its key."""
-    kind = item.get("object_tag") or item.get("html_tag") or item.get("relation") or "style"
+    # Only a bridge names the kind itself: "formula", "link" or "style".
+    kind = (
+        item.get("kind")
+        or item.get("object_tag")
+        or item.get("html_tag")
+        or item.get("relation")
+        or "style"
+    )
     data = {"kind": kind}
     if href := item.get("raw_href"):
         data["href"] = href

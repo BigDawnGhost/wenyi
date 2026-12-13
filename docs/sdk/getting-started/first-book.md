@@ -2,8 +2,8 @@
 
 You do not have to write the reading and writing of EPUB or Word files yourself. Give `engine.open`
 the name of a document, and it reads it. `project.write` puts the translations into a copy. This
-works for EPUB, DOCX, HTML, FB2, Markdown and text files. PDF can be read as well, but
-[an external service converts it](../reference/documents.md#pdf) first.
+works for EPUB, DOCX, HTML, FB2, Markdown and text files. [PDF files](../manual/pdf.md) work as well,
+with the help of another program.
 
 Save this as `book.py`, next to a book named `book.epub`:
 
@@ -75,6 +75,7 @@ You have met every part of the SDK. From here, read what you need:
 | Translate a format of my own | [Write a format](../manual/formats.md) |
 | Change what the model is told | [Prompts and context](../manual/prompts.md) |
 | Settle names before translating, or decide between two | [Glossaries](../manual/glossary.md) |
+| Translate a PDF and keep its pages | [PDF files](../manual/pdf.md) |
 | Translate Japanese fiction | [Japanese: readings and forms of address](../manual/japanese.md) |
 | Improve and check the result | [Polish, review and correct](../manual/review.md) |
 | Run several steps over one text | [Projects and steps](../manual/projects.md) |

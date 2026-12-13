@@ -41,13 +41,16 @@ An engine keeps no state between calls and can be shared between threads.
 ## Open a project
 
 ```python
-engine.open(path, content=None, select=None, steps=None)  # -> Project
+engine.open(
+    path, content=None, select=None, steps=None, pdf=None
+)  # -> Project
 ```
 
 Opens the project file at `path`, or creates it, and returns a [`Project`](project.md). `content` is
 the name of a document that [`read`](documents.md#read) understands, or a list of units. Pass it on
 every run. `select` is a function that answers for each paragraph of a document whether to translate
-it; everything else keeps its source text.
+it; everything else keeps its source text. `pdf` is a [`PdfBridge`](documents.md#pdf) that keeps the
+pages of a PDF.
 
 ## Translate
 

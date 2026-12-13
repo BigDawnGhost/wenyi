@@ -18,10 +18,13 @@ import httpx
 import pytest
 import wenyi_core as wy
 import wenyi_core.engine as engine_module
+from pypdf import PdfReader
 from wenyi_core.llm.base import LLMClient
 
 from tests.engine_books import BookModel, member, write_book
+from tests.engine_bridge import running_bridge
 from tests.engine_fixtures import ScriptedModel, fix_reply, focused, polish_reply
+from tests.pdf_fixtures import pdf_bytes
 
 ROOT = Path(__file__).resolve().parents[3]
 ENGLISH, CHINESE = ROOT / "docs" / "sdk", ROOT / "docs" / "zh" / "sdk"
@@ -118,6 +121,12 @@ def sample_model(**answers) -> ScriptedModel:
 def use(monkeypatch, model: LLMClient) -> None:
     """Let every engine that names a built-in provider talk to this model instead."""
     monkeypatch.setattr("wenyi_core.engine.connect_models", lambda *args: model)
+
+
+@pytest.fixture
+def bridge():
+    with running_bridge() as service:
+        yield service
 
 
 @pytest.fixture
@@ -388,6 +397,17 @@ def test_the_built_in_workflow_follows_the_choices(run, capsys):
     assert "book.zh.epub" in capsys.readouterr().out
 
 
+def test_a_paper_is_read_once_and_written_with_its_pages(run):
+    Path("paper.pdf").write_bytes(pdf_bytes(["One", "Two"]))
+    with running_bridge() as bridge:
+        run("pdf.py", model := sample_model())
+        assert model.bodies and bridge.extracts == ["1-2"]
+        assert bridge.sent["translations"]["0:0"] == "译Ferries"
+        assert [len(PdfReader(name).pages) for name in ("paper.zh.pdf", "paper.both.pdf")] == [2, 2]
+        run("pdf.py", again := sample_model())
+        assert again.requests == [] and bridge.extracts == ["1-2"]
+
+
 def test_a_company_gateway_is_a_provider(run, monkeypatch, capsys):
     def post(url, *, headers, json, timeout):
         assert headers == {"Authorization": "Bearer secret"} and json["model"] == "large"
@@ -409,7 +429,7 @@ def test_a_company_gateway_is_a_provider(run, monkeypatch, capsys):
 def test_every_program_is_run():
     source = Path(__file__).read_text(encoding="utf-8")
     names = {name.removesuffix(".py") for name in PROGRAMS}
-    assert len(names) == 15
+    assert len(names) == 16
     assert not [name for name in names if f'"{name}' not in source]
 
 
@@ -417,7 +437,7 @@ def test_every_program_is_run():
 
 
 @pytest.mark.parametrize("page", [page for page in PAGES if page not in REFERENCE])
-def test_shorter_samples_run_in_the_order_of_their_page(run, monkeypatch, page):
+def test_shorter_samples_run_in_the_order_of_their_page(run, monkeypatch, request, page):
     """They continue the program of their page, so they find the same variables."""
     samples = [code for code in blocks(page) if not program_name(code)]
     if page == "getting-started/save-progress.md":
@@ -428,6 +448,9 @@ def test_shorter_samples_run_in_the_order_of_their_page(run, monkeypatch, page):
         [command] = re.findall(r"^uv run python -c \"(.*)\"$", blocks(page, "bash")[0], re.M)
         subprocess.run([sys.executable, "-c", command], check=True)
         monkeypatch.syspath_prepend(str(Path.cwd()))
+    if page == "manual/pdf.md":
+        Path("paper.pdf").write_bytes(pdf_bytes(["One", "Two"]))
+        request.getfixturevalue("bridge")
     if page == "manual/models.md":
         for variable in ("DEEPSEEK_API_KEY", "GEMINI_API_KEY"):
             monkeypatch.setenv(variable, "test-only")
@@ -447,11 +470,16 @@ def test_shorter_samples_run_in_the_order_of_their_page(run, monkeypatch, page):
         "batch": batch,
         "glossary": project.glossary,
         "my_key": "from-a-vault",
+        "bridge": wy.PdfBridge(),
     }
+    if page == "manual/pdf.md":
+        variables["engine"] = wy.Engine(BookModel(), "en", "zh")  # Its last sample is a workflow.
     for code in samples:
         # A sample with its own import is a small program; the others belong to a larger one.
         own = {} if "import wenyi_core as wy\n" in code else variables
         exec(compile(code, page, "exec"), own)
+    if page == "manual/pdf.md":
+        assert Path("paper.zh.pdf").is_file()
     if page == "index.md":
         assert "译Second." in member(Path("book.zh.epub"), "2.xhtml")
     if page == "manual/formats.md":

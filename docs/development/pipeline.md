@@ -208,6 +208,15 @@ loads a fresh copy of the frozen IL for each `/fillback`. Retrying renders the
 same session again without reusing mutated objects, but may repeat rendering work.
 The client publishes the PDF only after a full response download.
 
+A session that no retry can load raises `BabeldocSessionLostError` at once: 404 for an
+unknown session, 410 for unusable files or versions, and the 500 that bridges up to 0.3.0
+send instead. Book state of the applications is bound to its session, so they report the
+error. The SDK keeps no such state. `formats/documents.py` reuses a saved extract for the same
+source hash and page selection, and answers a lost session with one new extract. It fills
+that session only if every paragraph is the same as before; IDs alone prove nothing after
+an upgrade. Otherwise the caller has to read the PDF again, which keeps finished
+translations because a project recognizes units by their text.
+
 EPUB adapts its `epub_annotations` items and existing annotation-context registry to
 these contracts. Save safely cleaned slices and digest-bound placements together.
 Pending objects are omitted with warnings during export, not moved to note-link
