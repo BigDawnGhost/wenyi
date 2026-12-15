@@ -386,8 +386,10 @@ original error; report dropped/degraded evidence.
 [Native diagnostic saving](../../apps/desktop/src/native_export.rs#L351) must:
 
 1. Select and admit the destination, including overwrite confirmation, **before**
-   collecting or creating an archive. Picker cancellation creates no archive or
-   book export task.
+   collecting or creating an archive. The save picker owns that confirmation;
+   Wenyi does not ask again, and refuses an existing file under a name it
+   completed with the format extension. Picker cancellation creates no archive
+   or book export task.
 2. Read only owned diagnostic files up to complete-line watermarks; reject links and
    unsafe destinations. Compression must not hold project locks or catalog writes.
 3. Revalidate safe fields, apply bundle-local aliases and disclose missing sources,
