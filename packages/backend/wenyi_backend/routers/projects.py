@@ -255,7 +255,13 @@ async def resume(pid: str) -> dict:
     if previous is None:
         raise HTTPException(409, "Project has no resumable task")
     params = dict(previous.get("params") or {})
-    return await start_job(pid, previous["kind"], params=params)
+    kind = previous["kind"]
+    if kind == "chapter_translation":
+        # Single-chapter runs are no longer offered. One stopped by an earlier
+        # version continues as the book translation it was part of.
+        kind = "translation"
+        params.pop("chapter_index", None)
+    return await start_job(pid, kind, params=params)
 
 
 @router.delete("/{pid}", response_model=Message)

@@ -181,7 +181,7 @@ def workflow(pid: str) -> dict:
         if kind != "review":
             add("prepare")
             add("book_understanding", pipeline.get("book_understanding"))
-        if kind in {"translation", "chapter_translation"}:
+        if kind == "translation":
             add("translation")
             add("polish", pipeline.get("polish"))
             add("annotation_alignment", pipeline.get("annotation_alignment"))

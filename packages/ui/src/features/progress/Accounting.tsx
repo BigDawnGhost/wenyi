@@ -1,5 +1,4 @@
 import {
-  BarChart3,
   Clock3,
   Database,
   Layers,
@@ -84,18 +83,11 @@ export function Accounting({
           </div>
         ))}
       </dl>
-      <div className="pt-4">
-        <h3 className="flex items-center gap-2 text-sm font-medium">
-          <BarChart3
-            className="h-4 w-4 text-muted-foreground"
-            aria-hidden="true"
-          />
-          {t("accounting.details")}
-        </h3>
-        <div className="mt-5 grid min-w-0 gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-          <UsageChart usage={usage} />
-          <RunTimeChart timing={timing} />
-        </div>
+      {/* One heading for the whole section: the breakdown sits directly under
+          the totals it explains rather than behind a second title. */}
+      <div className="grid min-w-0 gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <UsageChart usage={usage} />
+        <RunTimeChart timing={timing} />
       </div>
     </section>
   );

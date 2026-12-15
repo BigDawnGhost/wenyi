@@ -51,6 +51,20 @@ test("creates a multilingual project and waits for background parsing", async ({
       },
     }),
   );
+  // A parse job reports itself the way the backend does: its own kind and stage.
+  await page.route(`**/api/projects/${pid}/workflow`, (r) =>
+    r.fulfill({
+      json: {
+        ...workflow,
+        kind: "parse",
+        status: status === "parsing" ? "running" : "done",
+        stages: [{ id: "parse", label: "parse", enabled: true }],
+        progress: status === "parsing"
+          ? { project_id: pid, run_id: workflow.run_id, label: "progress.stage.parsing" }
+          : null,
+      },
+    }),
+  );
   let started = false;
   await page.route(`**/api/projects/${pid}/translate`, async (r) => {
     started = true;
@@ -104,10 +118,9 @@ test("creates a multilingual project and waits for background parsing", async ({
   expect(created).toBeUndefined();
   await create.click();
   await expect(page).toHaveURL(`/projects/${pid}`);
-  await expect(
-    page.getByRole("heading", { name: "Translation overview", exact: true, level: 2 }),
-  ).toBeVisible();
-  await expect(page.getByText("Parsing", { exact: true })).toBeVisible();
+  const panel = page.getByRole("region", { name: "Current workflow", exact: true });
+  await expect(panel.getByRole("status")).toContainText("Parsing the source…");
+  await expect(panel.getByRole("listitem").first()).toHaveAttribute("aria-current", "step");
   await expect(browseFiles).toHaveCount(0);
   expect(uploaded).toBe(true);
   expect(created?.target_lang).toBe("en");
@@ -123,17 +136,19 @@ test("creates a multilingual project and waits for background parsing", async ({
   await expect(page).toHaveURL(`/projects/${pid}`);
 });
 
-test("unreviewed chapters remain unreviewed and obsolete QA actions are absent", async ({
+test("the overview carries no obsolete QA actions", async ({
   page,
 }) => {
   await fakeApi(page);
   await page.goto(`/projects/${pid}`);
-  await expect(page.getByText("Not reviewed", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("Total usage & run time")).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Current workflow", exact: true }).getByRole("listitem"),
+  ).toHaveCount(3);
   await expect(
     page.getByText("Consistency check", { exact: true }),
   ).toHaveCount(0);
   await expect(page.getByText("Back-translation findings")).toHaveCount(0);
-  await expect(page.getByText("Total usage & run time")).toBeVisible();
 });
 
 test("autofix defaults on in project settings and review sends no temporary override", async ({
@@ -344,12 +359,15 @@ test("workflow snapshot and cached progress survive a page reload", async ({
   });
   await page.goto(`/projects/${pid}`);
   await expect(
-    page.getByRole("heading", { name: "Current workflow" }),
+    page.getByRole("region", { name: "Current workflow" }),
   ).toBeVisible();
   await expect(
     page.getByText("正在翻译第 3 章", { exact: false }),
   ).toBeVisible();
-  await expect(page.getByRole("status")).toContainText("Paused");
+  // The paused state is the phase's caption; the line under it keeps the stage.
+  await expect(
+    page.getByRole("region", { name: "Current workflow" }).getByRole("listitem").nth(1),
+  ).toContainText("Paused");
   await expect(page.getByRole("status")).toContainText("(2/5)");
   await page.reload();
   await expect(

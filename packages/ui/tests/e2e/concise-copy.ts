@@ -54,25 +54,29 @@ for (const locale of ["en", "zh-CN"] as const) {
       await expect(manageModels).toHaveText(t("settings.manageGlobalModels"));
     });
 
-    test("workflow identifies the task without an enabled-step checklist", async ({
+    test("workflow shows its phase rather than a task label or a step checklist", async ({
       page,
     }) => {
       let kind = "translation";
       await page.route(`**/projects/${pid}/workflow`, (route) =>
-        route.fulfill({ json: { ...workflow, kind } }),
+        route.fulfill({ json: { ...workflow, kind, status: "running", progress: null } }),
       );
-      for (const [task, label] of [
-        ["parse", "workflowPanel.sourceParsing"],
-        ["prepare", "common.preparation"],
-        ["translation", "workflowPanel.bookTranslation"],
-        ["chapter_translation", "workflowPanel.chapterTranslation"],
-        ["review", "common.wholeBookReview"],
+      for (const [task, current] of [
+        ["parse", 0],
+        ["prepare", 0],
+        ["translation", 1],
+        ["review", 2],
       ] as const) {
         kind = task;
         await page.goto(`/projects/${pid}`);
         const panel = page.getByRole("region", { name: t("workflowPanel.currentWorkflow") });
-        await expect(panel.getByRole("status")).toContainText(t(label));
-        await expect(panel.locator("details, ol")).toHaveCount(0);
+        const phases = panel.getByRole("listitem");
+        await expect(phases).toHaveCount(3);
+        await expect(phases.nth(current)).toHaveAttribute("aria-current", "step");
+        // The phase names the work; the task kind is not repeated as a heading.
+        await expect(panel).not.toContainText(t("workflowPanel.bookTranslation"));
+        await expect(panel).not.toContainText(t("common.wholeBookReview"));
+        await expect(panel.locator("details")).toHaveCount(0);
       }
     });
 

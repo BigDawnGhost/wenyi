@@ -20,14 +20,12 @@ TASK_FUNCTIONS = {
     "parse": "run_parse",
     "prepare": "run_prepare",
     "translation": "run_translation",
-    "chapter_translation": "run_chapter_translation",
     "review": "run_review",
 }
 TASK_STATUSES = {
     "parse": "parsing",
     "prepare": "preparing",
     "translation": "translating",
-    "chapter_translation": "translating",
     "review": "reviewing",
 }
 

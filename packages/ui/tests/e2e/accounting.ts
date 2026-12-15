@@ -171,14 +171,13 @@ for (const theme of ["light", "dark"] as const) {
       await expect(badge).toHaveCSS("border-radius", "6px");
       await expectQuietLabelContrast(badge);
     }
-    const badges = page.getByText("已完成", { exact: true });
-    for (const badge of await badges.all()) {
-      await expectTokenColor(badge, "background-color", "status-success");
-      await expectTokenColor(badge, "color", "status-success-foreground");
-      await expectTokenColor(badge, "border-top-color", "status-success-border");
-      await expect(badge).toHaveCSS("border-top-width", "1px");
-      await expect(badge).toHaveCSS("border-radius", "6px");
-      await expectQuietLabelContrast(badge);
+    // The workflow card states its phases in plain captions; the run records
+    // above are the overview's only status badges.
+    const workflow = page.getByRole("region", { name: "当前翻译流程", exact: true });
+    await expect(workflow.getByText("已完成", { exact: true }).first()).toBeVisible();
+    for (const caption of await workflow.getByText("已完成", { exact: true }).all()) {
+      await expect(caption).toHaveCSS("border-top-width", "0px");
+      await expect(caption).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     }
     await page.getByRole("region", { name: "运行记录", exact: true }).screenshot({
       path: testInfo.outputPath(`run-status-${theme}.png`),
@@ -492,7 +491,7 @@ test("Chinese accounting fits compact desktop windows with long provider names a
   });
   await page.goto(`/projects/${pid}`);
   await expect(
-    page.getByRole("heading", { name: "翻译总览", level: 2, exact: true }),
+    page.getByRole("heading", { name: "累计用量与运行耗时", level: 2, exact: true }),
   ).toBeVisible();
   const accounting = page.getByRole("region", { name: "累计用量与运行耗时" });
   await expect(accounting).not.toContainText("已报告缓存读取以全部输入 Token 为分母");

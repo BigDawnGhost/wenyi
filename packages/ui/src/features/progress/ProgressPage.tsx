@@ -1,22 +1,22 @@
-import { StatusBadge } from "../../components/StatusBadge";
 import { useI18n } from "../../i18n";
-import { useParams, Link } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pause, Play, type LucideIcon } from "lucide-react";
 import { api, isProjectBusy } from "../../api/client";
-import type { ChapterSummary } from "../../api/types";
 import { useProjectQuery } from "../../lib/projectQuery";
 import { useProjectProgress } from "../../lib/ws";
 import { PageContainer, PageHeader } from "../../components/layout/AppLayout";
 import { Button } from "../../components/ui/button";
 import { Card, CardContent } from "../../components/ui/card";
-import { Badge } from "../../components/ui/badge";
-import { Progress } from "../../components/ui/progress";
 import { ErrorNotice } from "../../components/ui/data";
 import { WorkflowPanel } from "./WorkflowPanel";
 import { Accounting } from "./Accounting";
 import { toast } from "../../lib/toast";
 import { progressInterval } from "../../lib/runtime";
+
+// A finished book offers no task control: starting again would only re-run the
+// workflow over chapters that are already translated.
+const COMPLETED_STATUSES = new Set(["done", "reviewed"]);
 
 export default function ProgressPage() {
   const { t: tr } = useI18n();
@@ -41,9 +41,10 @@ export default function ProgressPage() {
       : false,
   });
   const invalidate = () => {
-    qc.invalidateQueries({ queryKey: ["project", pid] });
-    qc.invalidateQueries({ queryKey: ["chapters", pid] });
-    qc.invalidateQueries({ queryKey: ["stats", pid] });
+    // The workflow card is the page's only stage display, so it must follow
+    // the button at once rather than at its next poll.
+    for (const key of ["project", "workflow", "chapters", "stats"])
+      qc.invalidateQueries({ queryKey: [key, pid] });
   };
   const action = useMutation({
     mutationFn: async (kind: "pause" | "resume" | "translate") =>
@@ -82,7 +83,11 @@ export default function ProgressPage() {
             icon: Play,
             pending: action.isPending,
           }
-        : !busy && !paused && project?.status !== "error" && project?.fmt
+        : !busy &&
+            !paused &&
+            project?.status !== "error" &&
+            !COMPLETED_STATUSES.has(project?.status || "") &&
+            project?.fmt
           ? {
               kind: "translate" as const,
               label: "common.startTranslation" as const,
@@ -90,7 +95,6 @@ export default function ProgressPage() {
               pending: action.isPending,
             }
           : null;
-  const pct = total > 0 ? Math.round((done / total) * 100) : 0;
 
   return (
     <>
@@ -118,63 +122,29 @@ export default function ProgressPage() {
         }
       />
       <PageContainer className="mx-auto w-full max-w-5xl space-y-4">
-        <ErrorNotice
-          error={
-            projectQuery.error ||
-            chapterQuery.error ||
-            action.error ||
-            project?.error
-          }
-        />
-        <Card>
-          <CardContent className="p-5 space-y-4">
-            <div className="flex flex-wrap justify-between items-center gap-3">
-              <h2 className="font-medium">
-                {tr("common.translationOverview")}
-              </h2>
-              {project && <StatusBadge status={project.status} />}
-            </div>
-            <div className="text-sm">
-              {/* Held until the chapter list arrives, so the pair does not read
-                  "0 / 0" and then jump to real numbers a beat later. */}
-              {chapterQuery.isPending ? "—" : `${done} / ${total}`}
-            </div>
-            <Progress value={pct} />
-            <div className="pt-4 space-y-3">
-              <h3 className="text-sm font-medium">
-                {tr("progress.totalUsageRunTime")}
-              </h3>
-              <ErrorNotice error={stats.error} />
-              <Accounting value={stats.data} running={busy} />
-            </div>
-          </CardContent>
-        </Card>
+        {/* A failed run's reason belongs to the workflow card, in place of its
+            status line; this notice is for the page's own reads and actions. */}
+        <ErrorNotice error={projectQuery.error || chapterQuery.error || action.error} />
         <WorkflowPanel
           pid={pid}
           msg={msg}
           failure={failure}
+          projectError={project?.error}
           connected={connected}
           busy={busy}
+          initialized={!!project?.initialized}
+          projectStatus={project?.status}
+          /* Held until the chapter list arrives, so translation does not read
+             "0 / 0" and then jump to real numbers a beat later. */
+          segments={chapterQuery.isPending ? null : { done, total }}
         />
-        <Card className="flex flex-wrap items-center justify-between gap-2 p-4 text-xs text-muted-foreground">
-          <p>
-            {tr("progress.progressConnection")}:{" "}
-            {connected ? tr("progress.live") : tr("progress.polling")}
-          </p>
-          {chapterQuery.isPending ? null : chapters.length > 0 && (
-            <Link
-              className="text-xs text-primary underline underline-offset-4"
-              to={`/projects/${pid}/contents`}
-            >
-              {tr("contents.readContentsSource")}
-            </Link>
-          )}
+        <Card>
+          <CardContent className="space-y-4 p-5">
+            <h2 className="font-medium">{tr("progress.totalUsageRunTime")}</h2>
+            <ErrorNotice error={stats.error} />
+            <Accounting value={stats.data} running={busy} />
+          </CardContent>
         </Card>
-        <ChapterTable
-          pid={pid}
-          chapters={chapters}
-          busy={busy || !project?.initialized}
-        />
       </PageContainer>
     </>
   );
@@ -192,127 +162,23 @@ function TaskControlButton({
   onClick: () => void;
 }) {
   const Idle = icon;
+  // The same outline action as every other page header, with its label shown:
+  // the overview's state is drawn by the workflow card, not by this control.
   return (
     <Button
       type="button"
-      variant="ghost"
-      size="icon"
-      className="relative shrink-0 border border-border text-muted-foreground"
-      aria-label={label}
-      title={label}
+      variant="outline"
       aria-busy={pending || undefined}
       // Not `disabled`: that applies the disabled face (half opacity, no shadow)
-      // for the length of the request, so the icon dims and comes back — a blink
-      // at the corner of the header. The ref guard stops the second press instead.
+      // for the length of the request, so the control dims and comes back — a
+      // blink at the corner of the header. The guard stops the second press instead.
       onClick={() => { if (!pending) onClick(); }}
     >
       {/* Play or pause, nothing else. A spinner in between added a third glyph —
           one that also animates — for the length of the request, so the control
           flickered through a state the role never has. */}
       <Idle className="h-4 w-4" aria-hidden="true" />
+      {label}
     </Button>
-  );
-}
-
-function ChapterTable({
-  pid,
-  chapters,
-  busy,
-}: {
-  pid: string;
-  chapters: ChapterSummary[];
-  busy: boolean;
-}) {
-  const { t: tr } = useI18n();
-  const qc = useQueryClient();
-  const translate = useMutation({
-    mutationFn: (ci: number) => api.translateChapter(pid, ci),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["project", pid] });
-      qc.invalidateQueries({ queryKey: ["chapters", pid] });
-      toast.success(tr("progress.chapterTranslationStarted"));
-    },
-  });
-  return (
-    <Card>
-      <CardContent className="p-0 overflow-x-auto">
-        <ErrorNotice error={translate.error} />
-        <table className="w-full min-w-176 text-sm">
-          <thead className="border-b border-subtle text-xs tracking-wide text-muted-foreground">
-            <tr>
-              {[
-                tr("common.chapter"),
-                tr("progress.sourceParagraphs"),
-                tr("progress.translationStatus"),
-                tr("progress.reviewStatus"),
-                tr("common.actions"),
-              ].map((h) => (
-                <th
-                  key={h}
-                  className="whitespace-nowrap text-left px-4 py-3.5 font-medium"
-                >
-                  {h}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {chapters.map((c) => (
-              <tr key={c.index} className="border-b border-subtle last:border-0">
-                <td className="w-full min-w-64 max-w-0 px-4 py-3.5 [overflow-wrap:anywhere]">
-                  {c.title_translated?.trim() ||
-                    c.title.trim() ||
-                    tr("common.untitledChapter")}
-                </td>
-                <td className="px-4 py-3.5 tabular-nums">{c.word_count}</td>
-                <td className="px-4 py-3.5">
-                  <StatusBadge status={c.status} context="chapter" />
-                </td>
-                <td className="px-4 py-3.5">
-                  {c.review_issue_count > 0 ? (
-                    <Badge variant="warning">
-                      {tr("progress.reviewIssueCount", {
-                        count: c.review_issue_count,
-                      })}
-                    </Badge>
-                  ) : ["completed", "ok", "done"].includes(
-                      c.review_status || "",
-                    ) ? (
-                    <Badge variant="success">{tr("progress.reviewed")}</Badge>
-                  ) : (
-                    <Badge variant="secondary">
-                      {tr("progress.notReviewed")}
-                    </Badge>
-                  )}
-                </td>
-                <td className="px-4 py-3.5">
-                  {c.status !== "done" && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={busy}
-                      aria-busy={translate.isPending || undefined}
-                      onClick={() => { if (!translate.isPending) translate.mutate(c.index); }}
-                    >
-                      {tr("progress.translateChapter")}
-                    </Button>
-                  )}
-                </td>
-              </tr>
-            ))}
-            {!chapters.length && (
-              <tr>
-                <td
-                  colSpan={5}
-                  className="p-8 text-center text-muted-foreground"
-                >
-                  {tr("progress.chaptersWillAppearAfterParsing")}
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </CardContent>
-    </Card>
   );
 }

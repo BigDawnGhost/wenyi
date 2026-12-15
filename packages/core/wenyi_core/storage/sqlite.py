@@ -691,15 +691,6 @@ class SqliteStorage:
             if chapter["status"] != STATUS_DONE
         ]
 
-    def set_chapter_review_status(self, ci: int, status: str) -> None:
-        with self.state_lock():
-            manifest = self.load_manifest()
-            for chapter in manifest["chapters"]:
-                if chapter["index"] == ci:
-                    chapter["review_status"] = status
-                    break
-            self.save_manifest(manifest)
-
     _CHAPTER_BATCH_SIZE = 500
 
     def save_chapter(
@@ -875,7 +866,6 @@ class SqliteStorage:
                         "title": title,
                         "title_translated": self._translated_title(entry, meta),
                         "status": entry.get("status") or STATUS_PENDING,
-                        "review_status": entry.get("review_status") or STATUS_PENDING,
                         "word_count": count,
                         "target_word_count": translated,
                         "meta": meta,

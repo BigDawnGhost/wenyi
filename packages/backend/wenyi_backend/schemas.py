@@ -106,8 +106,6 @@ class ChapterSummary(BaseModel):
     status: str = "pending"
     word_count: int = 0
     target_word_count: int = 0
-    review_issue_count: int = 0
-    review_status: str = "pending"
 
 
 class ChapterTitleUpdate(RequestModel):

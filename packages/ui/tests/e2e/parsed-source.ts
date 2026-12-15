@@ -68,8 +68,10 @@ for (const { locale, entry } of [
       await expect(page.getByText("Parsed source paragraph.", { exact: true })).toBeVisible();
     }
     await page.goto(`/projects/${pid}`);
-    await expect(page.getByRole("button", { name: zh ? "翻译此章" : "Translate chapter", exact: true })).toBeDisabled();
-    await page.getByRole("link", { name: zh ? "查看目录与原文" : "Read contents & source", exact: true }).click();
+    await expect(page.getByRole("region", { name: zh ? "当前翻译流程" : "Current workflow" })).toBeVisible();
+    // The overview lists no chapters; the contents page is reached from the sidebar.
+    await expect(page.getByRole("table")).toHaveCount(0);
+    await page.getByRole("complementary").getByRole("link", { name: contents, exact: true }).click();
     await expect(page.getByRole("button", { name: editTitle })).toBeDisabled();
     state.initialized = true;
     state.status = "done";

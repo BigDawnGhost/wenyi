@@ -241,8 +241,8 @@ directory marked for deletion.
 ## Concurrent workflows and shutdown
 
 [LocalRuntime](../../apps/desktop/backend/wenyi_desktop/local_runtime.py#L197)
-supervises independent parse, preparation, translation, chapter-translation and
-Review workflows across projects. Durable job/run identity and the configuration
+supervises independent parse, preparation, translation and Review workflows
+across projects. Durable job/run identity and the configuration
 snapshot are recorded before dispatch; rejected admission is compensated.
 Conflicting writes to the same project remain mutually exclusive.
 

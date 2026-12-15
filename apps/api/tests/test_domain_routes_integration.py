@@ -88,7 +88,6 @@ def test_human_translation_and_style_writes_obey_busy_guard(domain_client, tmp_p
     dal.set_project_status(storage.project_id, "translating")
     for method, path, body in [
         ("put", "/review/0/segments/0", {"target": "blocked", "expected_target": "润色译文"}),
-        ("post", "/review/0/complete", {}),
         ("put", "/analysis", {"analysis": {"style_guide": "blocked"}}),
         ("put", "/chapter-digests/0", {"digest": "blocked"}),
         ("post", "/glossary/terms", {"source": "name", "target": "名字"}),
@@ -104,8 +103,6 @@ def test_human_translation_and_style_writes_obey_busy_guard(domain_client, tmp_p
         == 200
     )
     assert storage.load_chapter(0).segments[0].target_before_polish == "原始译文"
-    assert client.post(root + "/review/0/complete").status_code == 200
-    assert storage.load_chapter(0).meta["review_passed"]
     assert (
         client.put(root + "/analysis", json={"analysis": {"style_guide": "自然"}}).status_code
         == 200
@@ -144,7 +141,6 @@ def test_partial_chapter_is_readable_after_each_saved_batch(domain_client, tmp_p
         assert summary["status"] == "translating"
         assert summary["target_word_count"] == 1
     dal.set_project_status(storage.project_id, "paused")
-    assert client.post(root + "/review/0/complete").status_code == 409
     assert (
         client.put(
             root + "/review/0/segments/12",
@@ -165,7 +161,6 @@ def test_saved_empty_translation_counts_as_complete_for_proofreading(domain_clie
     root = f"/projects/{storage.project_id}"
     summary = client.get(root + "/chapters").json()[0]
     assert summary["word_count"] == summary["target_word_count"] == 1
-    assert client.post(root + "/review/0/complete").status_code == 200
 
 
 def test_glossary_edit_keeps_order_and_conflicts_resolve(domain_client, tmp_path):
@@ -214,7 +209,7 @@ def test_glossary_edit_keeps_order_and_conflicts_resolve(domain_client, tmp_path
     assert storage.get_term("Zed").target == "泽德三"
 
 
-def test_review_status_follows_edit_manual_completion_and_new_ai_review(domain_client, tmp_path):
+def test_review_findings_go_stale_after_an_edit_until_a_newer_review(domain_client, tmp_path):
     from datetime import datetime, timedelta, timezone
 
     client, storage, _ = domain_client
@@ -226,7 +221,6 @@ def test_review_status_follows_edit_manual_completion_and_new_ai_review(domain_c
         "issues": [{"chapter": 0, "index": 0, "type": "missing"}],
     }
     storage.write_artifact("reviews/review-2020/result.json", old)
-    assert client.get(root + "/chapters").json()[0]["review_status"] == "completed"
     assert client.get(root + "/chapters/0").json()["review_issues"]
     assert (
         client.put(
@@ -235,15 +229,11 @@ def test_review_status_follows_edit_manual_completion_and_new_ai_review(domain_c
         ).status_code
         == 200
     )
-    summary = client.get(root + "/chapters").json()[0]
-    assert summary["review_status"] == "pending" and summary["review_issue_count"] == 0
     assert client.get(root + "/chapters/0").json()["review_issues"] == []
+    assert client.get(root + "/chapters/0/issues").json() == []
     assert client.get(root + "/review/runs/review-2020").json()["issues"], (
         "History remains inspectable"
     )
-    assert client.post(root + "/review/0/complete").status_code == 200
-    summary = client.get(root + "/chapters").json()[0]
-    assert summary["review_status"] == "completed" and summary["review_issue_count"] == 0
     assert (
         client.put(
             root + "/review/0/segments/0",
@@ -251,13 +241,11 @@ def test_review_status_follows_edit_manual_completion_and_new_ai_review(domain_c
         ).status_code
         == 200
     )
-    assert client.get(root + "/chapters").json()[0]["review_status"] == "pending"
+    assert client.get(root + "/chapters/0").json()["review_issues"] == []
     storage.write_artifact(
         "reviews/review-2099/result.json",
         {**old, "finished_at": (datetime.now(timezone.utc) + timedelta(seconds=1)).isoformat()},
     )
-    summary = client.get(root + "/chapters").json()[0]
-    assert summary["review_status"] == "completed" and summary["review_issue_count"] == 1
     assert client.get(root + "/chapters/0").json()["review_issues"][0]["index"] == 0
 
 

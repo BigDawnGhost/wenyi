@@ -67,8 +67,6 @@ export const chapter = {
   status: "done",
   word_count: 12,
   target_word_count: 12,
-  review_issue_count: 0,
-  review_status: "pending",
 } satisfies Output<"ChapterSummary">;
 const chapters = [
   { ...chapter, title_translated: "Chapter One: Departure" },
@@ -79,8 +77,6 @@ const chapters = [
     status: "done",
     word_count: 6,
     target_word_count: 6,
-    review_issue_count: 0,
-    review_status: "pending",
   },
   {
     index: 2,
@@ -89,8 +85,6 @@ const chapters = [
     status: "done",
     word_count: 6,
     target_word_count: 6,
-    review_issue_count: 0,
-    review_status: "pending",
   },
 ] satisfies Output<"ChapterSummary">[];
 export const workflow = {

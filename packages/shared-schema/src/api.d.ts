@@ -592,23 +592,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/projects/{pid}/chapters/{ci}/translate": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Translate Chapter */
-        post: operations["translate_chapter_projects__pid__chapters__ci__translate_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/projects/{pid}/glossary/terms": {
         parameters: {
             query?: never;
@@ -855,23 +838,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/projects/{pid}/review/{ci}/complete": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Mark Reviewed */
-        post: operations["mark_reviewed_projects__pid__review__ci__complete_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/projects/{pid}/analysis": {
         parameters: {
             query?: never;
@@ -1100,16 +1066,6 @@ export interface components {
              * @default 0
              */
             target_word_count: number;
-            /**
-             * Review Issue Count
-             * @default 0
-             */
-            review_issue_count: number;
-            /**
-             * Review Status
-             * @default pending
-             */
-            review_status: string;
         };
         /** ChapterTitleOut */
         ChapterTitleOut: {
@@ -3213,38 +3169,6 @@ export interface operations {
             };
         };
     };
-    translate_chapter_projects__pid__chapters__ci__translate_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                pid: string;
-                ci: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["JobEnqueued"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     list_terms_projects__pid__glossary_terms_get: {
         parameters: {
             query?: {
@@ -3793,40 +3717,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SegmentRevision"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    mark_reviewed_projects__pid__review__ci__complete_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                pid: string;
-                ci: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
                 };
             };
             /** @description Validation Error */

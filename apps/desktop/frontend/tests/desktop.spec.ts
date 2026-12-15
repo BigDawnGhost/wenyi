@@ -277,7 +277,7 @@ test("Desktop healthy socket reduces requests, retains reconciliation and resume
     return initialPaths.every(path => initialResponses.has(path));
   }).toBe(true);
   await page.clock.runFor(1000);
-  await expect(page.getByText("Progress connection: Live")).toBeVisible();
+  await expect(page.locator('[data-progress-connection="live"]')).toBeVisible();
   await expect(page.getByRole("heading", { name: "Test Book" })).toBeVisible();
   const total = () => Object.values(counts).reduce((a, b) => a + b, 0);
   // Wait until the request stream goes quiet. Reading queryClient through a dynamic
@@ -336,7 +336,7 @@ test("Desktop healthy socket reduces requests, retains reconciliation and resume
   accept = false;
   await socket!.close();
   await page.clock.runFor(100);
-  await expect(page.getByText("Progress connection: Polling")).toBeVisible();
+  await expect(page.locator('[data-progress-connection="polling"]')).toBeVisible();
   await settleQueries();
   const beforeFallback = total();
   // Query completion resets its polling timer. Settle real responses between
@@ -362,7 +362,7 @@ test("a matching first socket snapshot does not repeat the initial HTTP reads", 
   });
   await page.goto(`/projects/${pid}`);
   await expect(page.getByRole("heading", { name: "Test Book" })).toBeVisible();
-  await expect(page.getByText("Progress connection: Live")).toBeVisible();
+  await expect(page.locator('[data-progress-connection="live"]')).toBeVisible();
   await page.waitForTimeout(1200);
   for (const suffix of ["", "/chapters", "/workflow", "/stats"])
     expect(counts[`${origin}/projects/${pid}${suffix}`]).toBe(1);
@@ -391,11 +391,11 @@ for (const connection of ["initial", "reconnected"]) {
     await page.goto(`/projects/${pid}`);
     if (connection === "reconnected") {
       await expect(page.getByRole("heading", { name: "Test Book" })).toBeVisible();
-      await expect(page.getByText("Progress connection: Live")).toBeVisible();
+      await expect(page.locator('[data-progress-connection="live"]')).toBeVisible();
       sockets[0].close();
     }
     await expect.poll(() => reads).toBe(heldRead);
-    await expect(page.getByText("Progress connection: Live")).toBeVisible();
+    await expect(page.locator('[data-progress-connection="live"]')).toBeVisible();
     sockets.at(-1)!.send(JSON.stringify({ kind: "snapshot", project: latest }));
     release();
     await expect(page.getByRole("heading", { name: latest.name })).toBeVisible();
@@ -420,18 +420,18 @@ test("a final socket event follows an initial chapter read before going idle", a
     await route.fulfill({ json: [{
       index: 0, title: first ? "Old chapter" : "Final chapter",
       status: "done", word_count: 1, target_word_count: first ? 0 : 1,
-      review_status: "pending", review_issue_count: 0,
     }] });
   });
   await page.goto(`/projects/${pid}`);
   await expect.poll(() => reads).toBe(1);
-  await expect(page.getByText("Progress connection: Live")).toBeVisible();
+  await expect(page.locator('[data-progress-connection="live"]')).toBeVisible();
   const refreshed = page.waitForResponse(`${origin}/projects/${pid}`);
   socket.send(JSON.stringify({ kind: "final", project_id: pid, run_id: "run-a" }));
   // Observe the event-triggered refresh before releasing the pre-event body.
   await refreshed;
   release();
-  await expect(page.getByRole("cell", { name: "Final chapter", exact: true })).toBeVisible();
+  // The overview counts saved paragraphs; the final read is the one shown.
+  await expect(page.getByText("1 / 1 paragraphs", { exact: true })).toBeVisible();
   expect(reads).toBe(2);
 });
 
@@ -453,7 +453,7 @@ for (const kind of ["state", "final", "error"]) {
       await page.clock.runFor(50);
       return page.getByRole("heading", { name: "Test Book" }).count();
     }).toBe(1);
-    await expect(page.getByText("Progress connection: Live")).toBeVisible();
+    await expect(page.locator('[data-progress-connection="live"]')).toBeVisible();
     await page.clock.runFor(1000);
     await page.clock.runFor(0);
     const before = reads;
@@ -517,11 +517,15 @@ for (const kind of ["state", "final"]) {
     let socket!: WebSocketRoute;
     await page.routeWebSocket("**/ws/**", ws => { socket = ws; });
     await page.goto(`/projects/${pid}`);
-    await expect(page.getByText("Progress connection: Live")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
+    await expect(page.locator('[data-progress-connection="live"]')).toBeVisible();
+    const pause = page.getByRole("button", { name: "Pause", exact: true });
+    await expect(pause).toBeVisible();
     await page.route(`${origin}/projects/${pid}`, route => route.fulfill({ json: project }));
     socket.send(JSON.stringify({ kind, project_id: pid, run_id: "run-a" }));
-    await expect(page.getByRole("button", { name: "Start translation", exact: true })).toBeVisible();
+    // The finished book offers no task control, so the pause button goes and
+    // nothing replaces it.
+    await expect(pause).toHaveCount(0);
+    await expect(page.locator('[data-slot="page.header"]').getByRole("button")).toHaveCount(0);
   });
 }
 

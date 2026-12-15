@@ -35,7 +35,12 @@ class Migration:
     sql: str
 
 
-MIGRATIONS: tuple[Migration, ...] = (Migration(version=1, sql=_BASELINE_SQL),)
+MIGRATIONS: tuple[Migration, ...] = (
+    Migration(version=1, sql=_BASELINE_SQL),
+    # The per-chapter manual review flag has no reader or writer left; review
+    # findings are dated by the chapter meta instead.
+    Migration(version=2, sql="ALTER TABLE chapters DROP COLUMN IF EXISTS review_status"),
+)
 
 LATEST_VERSION = MIGRATIONS[-1].version
 
