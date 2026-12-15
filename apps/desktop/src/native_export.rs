@@ -383,10 +383,7 @@ fn run_diagnostic_save(
     if cancelled() {
         return Ok(None);
     }
-    let target = Target::new(plan.destination(path), saves, roots)?;
-    if target.existing.is_some() && !dialog.replace(&target.path) {
-        return Ok(None);
-    }
+    let target = admit(&plan, path, saves, roots)?;
     let _active = saves.begin()?;
     struct CancelReader<R, F>(R, F);
     impl<R: Read, F: Fn() -> bool> Read for CancelReader<R, F> {
@@ -580,9 +577,11 @@ impl Read for Download {
     }
 }
 
+/// The save picker. It confirms replacing the file it returns: GTK and zenity
+/// are asked to, Windows and macOS always do, and so do the GNOME and KDE
+/// portal backends. Wenyi does not ask again; see [`admit`].
 trait Dialog {
     fn choose(&self, plan: &Plan) -> Option<PathBuf>;
-    fn replace(&self, path: &Path) -> bool;
 }
 
 struct NativeDialog;
@@ -594,18 +593,31 @@ impl Dialog for NativeDialog {
             .add_filter(&plan.label, &[&plan.extension])
             .save_file()
     }
+}
 
-    fn replace(&self, path: &Path) -> bool {
-        rfd::MessageDialog::new()
-            .set_title("Replace existing file?")
-            .set_description(format!(
-                "Replace {}? The existing file is kept if saving fails.",
-                path.display()
-            ))
-            .set_buttons(rfd::MessageButtons::YesNo)
-            .show()
-            == rfd::MessageDialogResult::Yes
+/// Admit the picker's choice as the save target.
+///
+/// The choice already carries the picker's overwrite confirmation. A second
+/// Wenyi prompt used to follow it; on Linux that prompt is a separate zenity
+/// process, and a missing or failing one reads as "No", which ended the save
+/// like a cancellation with nothing shown. Only a name completed here with the
+/// format extension was never shown to the picker, so an existing file under
+/// that name is refused instead of replaced.
+fn admit(plan: &Plan, chosen: PathBuf, saves: &Saves, roots: &[PathBuf]) -> Result<Target> {
+    let path = plan.destination(chosen.clone());
+    let completed = path != chosen;
+    let target = Target::new(path, saves, roots)?;
+    if completed && target.existing.is_some() {
+        return Err(crate::ipc_error::IpcError::new(
+            codes::EXPORT_DESTINATION_INVALID,
+            format!(
+                "{} already exists. Select it in the save dialog to replace it, \
+                 or choose another name.",
+                target.name.display()
+            ),
+        ));
     }
+    Ok(target)
 }
 
 fn no_symlinks(path: &Path) -> Result<()> {
@@ -992,11 +1004,7 @@ fn run_save(
     let Some(path) = dialog.choose(&plan) else {
         return Ok(None);
     };
-    let path = plan.destination(path);
-    let target = Target::new(path, &saves, &plan.protected_roots)?;
-    if target.existing.is_some() && !dialog.replace(&target.path) {
-        return Ok(None);
-    }
+    let target = admit(&plan, path, &saves, &plan.protected_roots)?;
     let _active = saves.begin()?;
     target.validate(&saves, &plan.protected_roots)?;
     match request {
@@ -1227,14 +1235,10 @@ mod tests {
 
     struct FakeDialog {
         path: Option<PathBuf>,
-        replace: bool,
     }
     impl Dialog for FakeDialog {
         fn choose(&self, _: &Plan) -> Option<PathBuf> {
             self.path.clone()
-        }
-        fn replace(&self, _: &Path) -> bool {
-            self.replace
         }
     }
 
@@ -1242,10 +1246,7 @@ mod tests {
     fn diagnostics_choose_before_collection_and_preserve_existing_files_on_failure() {
         let fixture = Fixture::new();
         let saves = Saves::default();
-        let cancel = FakeDialog {
-            path: None,
-            replace: false,
-        };
+        let cancel = FakeDialog { path: None };
         assert!(run_diagnostic_save(
             &saves,
             &[],
@@ -1256,22 +1257,23 @@ mod tests {
         .unwrap()
         .is_none());
         let path = fixture.file("report.zip", b"existing");
-        let refuse = FakeDialog {
-            path: Some(path.clone()),
-            replace: false,
+        // The picker never saw the completed name, so nothing confirmed replacing it.
+        let unconfirmed = FakeDialog {
+            path: Some(fixture.0.join("report")),
         };
-        assert!(run_diagnostic_save(
+        let error = run_diagnostic_save(
             &saves,
             &[],
             || panic!("must not collect"),
             || false,
-            &refuse
+            &unconfirmed,
         )
-        .unwrap()
-        .is_none());
+        .unwrap_err();
+        assert_eq!(error.code, codes::EXPORT_DESTINATION_INVALID);
+        assert!(error.message.contains("report.zip already exists"));
+        assert_eq!(std::fs::read(&path).unwrap(), b"existing");
         let replace = FakeDialog {
             path: Some(path.clone()),
-            replace: true,
         };
         assert!(run_diagnostic_save(
             &saves,
@@ -1303,7 +1305,6 @@ mod tests {
         let path = fixture.file("report.zip", b"existing");
         let dialog = FakeDialog {
             path: Some(path.clone()),
-            replace: true,
         };
         for fail_collection in [true, false] {
             let cancelled = std::cell::Cell::new(false);
@@ -1337,7 +1338,6 @@ mod tests {
             .unwrap();
         let dialog = FakeDialog {
             path: Some(path.clone()),
-            replace: true,
         };
         assert!(run_diagnostic_save(
             &saves,
@@ -1349,7 +1349,6 @@ mod tests {
         .is_err());
         let dialog = FakeDialog {
             path: Some(fixture.0.join("new.zip")),
-            replace: true,
         };
         assert!(run_diagnostic_save(
             &saves,
@@ -1464,7 +1463,6 @@ mod tests {
                 SaveRequest::Glossary(format),
                 &FakeDialog {
                     path: Some(fixture.0.join("术语")),
-                    replace: false,
                 },
             )
             .unwrap()
@@ -1530,7 +1528,6 @@ mod tests {
                 },
                 &FakeDialog {
                     path: Some(fixture.0.join("out.zip")),
-                    replace: false,
                 },
             )
             .unwrap_err();
@@ -1542,28 +1539,31 @@ mod tests {
     }
 
     #[test]
-    fn glossary_cancel_and_declined_overwrite_never_request_content() {
+    fn glossary_cancel_and_unconfirmed_overwrite_never_request_content() {
         let fixture = Fixture::new();
         let protected = Fixture::new();
         let old = fixture.file("existing.json", b"old");
-        for path in [None, Some(old.clone())] {
+        // Declining to replace happens inside the picker and returns no path.
+        // A completed name was never confirmed there, so it is refused visibly.
+        for path in [None, Some(fixture.0.join("existing"))] {
+            let unconfirmed = path.is_some();
             let (connection, task) = server(vec![response(
                 "200 OK",
                 &glossary_plan(&protected.0, GlossaryFormat::Json),
                 "",
             )]);
-            assert!(run_save(
+            let result = run_save(
                 connection,
                 Saves::default(),
                 "project-1".into(),
                 SaveRequest::Glossary(GlossaryFormat::Json),
-                &FakeDialog {
-                    path,
-                    replace: false
-                },
-            )
-            .unwrap()
-            .is_none());
+                &FakeDialog { path },
+            );
+            if unconfirmed {
+                assert_eq!(result.unwrap_err().code, codes::EXPORT_DESTINATION_INVALID);
+            } else {
+                assert!(result.unwrap().is_none());
+            }
             assert_eq!(task.join().unwrap().len(), 1);
             assert_eq!(std::fs::read(&old).unwrap(), b"old");
             fixture.clean();
@@ -1594,7 +1594,6 @@ mod tests {
                 SaveRequest::Glossary(GlossaryFormat::Json),
                 &FakeDialog {
                     path: Some(old.clone()),
-                    replace: true
                 },
             )
             .is_err());
@@ -1622,11 +1621,12 @@ mod tests {
     }
 
     #[test]
-    fn cancel_and_declined_overwrite_do_not_create_jobs_or_files() {
+    fn cancel_and_unconfirmed_overwrite_do_not_create_jobs_or_files() {
         let fixture = Fixture::new();
         let protected = Fixture::new();
         let old = fixture.file("existing.html", b"old");
-        for path in [None, Some(old.clone())] {
+        for path in [None, Some(fixture.0.join("existing"))] {
+            let unconfirmed = path.is_some();
             let (connection, task) = server(vec![response("200 OK", &plan(&protected.0), "")]);
             let result = run(
                 connection,
@@ -1634,13 +1634,15 @@ mod tests {
                 "project-1".into(),
                 serde_json::json!({}),
                 None,
-                &FakeDialog {
-                    path,
-                    replace: false,
-                },
-            )
-            .unwrap();
-            assert!(result.is_none());
+                &FakeDialog { path },
+            );
+            if unconfirmed {
+                let error = result.unwrap_err();
+                assert_eq!(error.code, codes::EXPORT_DESTINATION_INVALID);
+                assert!(error.message.contains("existing.html already exists"));
+            } else {
+                assert!(result.unwrap().is_none());
+            }
             let requests = task.join().unwrap();
             assert_eq!(requests.len(), 1);
             assert!(requests[0].starts_with("POST /desktop/projects/project-1/exports/plan "));
@@ -1660,9 +1662,6 @@ mod tests {
                 self.opened.send(()).unwrap();
                 self.release.recv_timeout(Duration::from_secs(5)).unwrap();
                 None
-            }
-            fn replace(&self, _: &Path) -> bool {
-                unreachable!()
             }
         }
         let protected = Fixture::new();
@@ -1716,7 +1715,6 @@ mod tests {
                 None,
                 &FakeDialog {
                     path: Some(path.clone()),
-                    replace: true,
                 },
             )
             .err()
@@ -1764,7 +1762,6 @@ mod tests {
                 None,
                 &FakeDialog {
                     path: Some(path.clone()),
-                    replace: true,
                 },
             )
             .err()
@@ -1813,7 +1810,6 @@ mod tests {
                 history.then_some(7),
                 &FakeDialog {
                     path: Some(path.clone()),
-                    replace: true,
                 },
             )
             .unwrap()
@@ -1834,6 +1830,39 @@ mod tests {
             }
             fixture.clean();
         }
+    }
+
+    #[test]
+    fn a_file_confirmed_in_the_picker_is_replaced_without_a_second_prompt() {
+        let fixture = Fixture::new();
+        let protected = Fixture::new();
+        let path = fixture.file("saved.html", b"old");
+        let (connection, task) = server(vec![
+            response("200 OK", &plan(&protected.0), ""),
+            response("200 OK", r#"[{"id":7,"status":"done"}]"#, ""),
+            response("200 OK", "complete", ""),
+        ]);
+        // The picker asked before returning an existing file. Wenyi used to ask
+        // again; on Linux a failing zenity prompt read as "No" and ended the
+        // save like a cancellation, with nothing shown.
+        let saved = run(
+            connection,
+            Saves::default(),
+            "project-1".into(),
+            serde_json::json!({}),
+            Some(7),
+            &FakeDialog {
+                path: Some(path.clone()),
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            saved.map(|saved| PathBuf::from(saved.path)),
+            Some(path.clone())
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), b"complete");
+        assert_eq!(task.join().unwrap().len(), 3);
+        fixture.clean();
     }
 
     #[test]
@@ -1986,10 +2015,7 @@ mod tests {
                 pid.into(),
                 serde_json::json!({}),
                 None,
-                &FakeDialog {
-                    path: None,
-                    replace: false
-                }
+                &FakeDialog { path: None }
             )
             .is_err());
         }

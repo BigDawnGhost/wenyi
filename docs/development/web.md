@@ -171,7 +171,7 @@ retries this cleanup without regenerating exports.
 
 ### Workflow cancellation
 
-Pausing a queued run commits it as paused immediately; late delivery cannot claim it. Each claimed workflow writes from a separate process. On pause, shutdown or execution timeout, the supervisor terminates its writer without asking it to save again and waits for exit before publishing. Only committed checkpoints carry over.
+Pausing a queued run commits it as paused immediately; late delivery cannot claim it. Each claimed workflow writes from a separate process. On pause, shutdown or execution timeout, the supervisor terminates its writer without asking it to save again and waits for exit before publishing. Only committed checkpoints carry over. The writer reports each run clock once it is bound to the project, so after a forced stop the supervisor records the clock as `interrupted`, measured up to the stop, unless the writer recorded it first.
 
 Keep conflicting starts and edits blocked while a writer can still change checkpoints. Job and project publication uses the [catalog transaction](architecture.md#execution-and-publication), not a second open of the book store. Review history uses the owning invocation's terminal status if the last Review checkpoint still says `running`; reading history never rewrites the checkpoint. The workflow view's `progress_quiet` flag means a running job has gone two minutes without an observed stage update; neither that flag nor a statistics heartbeat authorizes stopping or taking over a writer.
 
