@@ -18,7 +18,7 @@ use crate::alignment::target_digest;
 
 use super::{
     archive::{open, read, rewrite, Archive},
-    dom::{decode, decode_xml, escape, strip, Dom, Id, Kind},
+    dom::{decode, decode_meta_first, decode_xml, escape, strip, Dom, Id, Kind},
     extract::{annotate, FragmentIndex, Resource, ANCHOR, ANNOTATION, INLINE, LINE, OBJECT},
     ingest::{nav_labels, ncx_points, xml, Spec},
     links::{is_html, resolve},
@@ -121,14 +121,28 @@ fn legacy_xml_encoding(text: &str) -> Option<ops::Range<usize>> {
     xml_encoding(text.as_bytes()).filter(|range| !text[range.clone()].eq_ignore_ascii_case("utf-8"))
 }
 
-fn decode_xhtml_for_export(bytes: &[u8]) -> Cow<'_, str> {
-    let mut text = decode(bytes);
+fn utf8_prolog(mut text: Cow<'_, str>) -> Cow<'_, str> {
     // Fix the real prolog before parsing; the tolerant DOM represents several
     // kinds of markup as raw strings, which must not be searched and replaced.
     if let Some(range) = legacy_xml_encoding(&text) {
         text.to_mut().replace_range(range, "utf-8");
     }
     text
+}
+
+fn decode_xhtml_for_export(bytes: &[u8]) -> Cow<'_, str> {
+    utf8_prolog(decode(bytes))
+}
+
+fn matches_saved(content: &Resource, stored: &[Saved]) -> bool {
+    let sources: HashMap<_, _> = content
+        .segments
+        .iter()
+        .map(|seg| (seg.anchor.as_str(), seg.source.as_str()))
+        .collect();
+    stored
+        .iter()
+        .all(|saved| sources.get(saved.anchor.as_str()) == Some(&saved.source.as_str()))
 }
 
 fn has_source(s: &Saved) -> bool {
@@ -167,18 +181,31 @@ pub(crate) fn identities(dom: &Dom, node: Id) -> impl Iterator<Item = &str> {
 
 fn prepare(spec: Spec, bytes: Vec<u8>, stored: Vec<Saved>, options: &Options) -> Result<Page> {
     let href = spec.href;
-    let text = if options.presentation.is_some() {
-        decode_xhtml_for_export(&bytes)
-    } else {
-        decode(&bytes)
+    let parse = |text: Cow<'_, str>| {
+        let text = if options.presentation.is_some() {
+            utf8_prolog(text)
+        } else {
+            text
+        };
+        annotate(
+            &text,
+            spec.index,
+            &href,
+            &options.title,
+            options.toc_paths.contains(&href),
+        )
     };
-    let content = annotate(
-        &text,
-        spec.index,
-        &href,
-        &options.title,
-        options.toc_paths.contains(&href),
-    );
+    let mut content = parse(decode(&bytes));
+    if !matches_saved(&content, &stored) {
+        // Projects imported while <meta charset> outranked valid UTF-8 saved
+        // sources decoded with the declared code page; keep exporting them.
+        if let Some(legacy) = decode_meta_first(&bytes)
+            .map(parse)
+            .filter(|legacy| matches_saved(legacy, &stored))
+        {
+            content = legacy;
+        }
+    }
     let by_id: HashMap<_, _> = content
         .segments
         .iter()

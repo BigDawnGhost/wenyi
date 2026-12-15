@@ -677,6 +677,16 @@ pub(super) fn decode_xml(data: &[u8]) -> Cow<'_, str> {
     decode_markup(data, false)
 }
 
+/// Return the text `decode` produced while `<meta charset>` outranked valid
+/// UTF-8, only where it differs, so state saved from that text still exports.
+pub(super) fn decode_meta_first(data: &[u8]) -> Option<Cow<'_, str>> {
+    if decode_signed_or_declared(data).is_some() {
+        return None;
+    }
+    let utf8 = std::str::from_utf8(data).ok()?;
+    decode_meta_charset(data).filter(|text| text != utf8)
+}
+
 fn utf16_signature(data: &[u8]) -> Option<&'static Encoding> {
     // XML starts with '<' (a declaration, comment, or root tag), possibly
     // preceded by XML whitespace. In UTF-16 its ASCII code units expose endian
@@ -688,25 +698,37 @@ fn utf16_signature(data: &[u8]) -> Option<&'static Encoding> {
     }
 }
 
-fn decode_markup(data: &[u8], html: bool) -> Cow<'_, str> {
+/// Decode by byte signature or a usable XML declaration, the XML encoding rules.
+fn decode_signed_or_declared(data: &[u8]) -> Option<Cow<'_, str>> {
     if let Some((encoding, bom_size)) = Encoding::for_bom(data) {
-        return encoding.decode_without_bom_handling(&data[bom_size..]).0;
+        return Some(encoding.decode_without_bom_handling(&data[bom_size..]).0);
     }
     if let Some(encoding) = utf16_signature(data) {
-        return encoding.decode_without_bom_handling(data).0;
+        return Some(encoding.decode_without_bom_handling(data).0);
     }
-    let declared = xml_encoding(data).and_then(|label| Encoding::for_label(&data[label]));
-    let decode = |encoding: &'static Encoding| {
-        encoding.decode_without_bom_handling_and_without_replacement(data)
-    };
-    if let Some(text) = declared
-        .and_then(decode)
-        .or_else(|| html.then(|| html_encoding(data)).flatten().and_then(decode))
-    {
+    xml_encoding(data)
+        .and_then(|label| Encoding::for_label(&data[label]))
+        .and_then(|encoding| encoding.decode_without_bom_handling_and_without_replacement(data))
+}
+
+fn decode_meta_charset(data: &[u8]) -> Option<Cow<'_, str>> {
+    html_encoding(data)
+        .and_then(|encoding| encoding.decode_without_bom_handling_and_without_replacement(data))
+}
+
+fn decode_markup(data: &[u8], html: bool) -> Cow<'_, str> {
+    if let Some(text) = decode_signed_or_declared(data) {
         return text;
     }
+    // EPUB XHTML is XML, which reading systems decode without <meta charset>,
+    // and publisher files often keep a stale one such as iso-8859-1 over UTF-8
+    // bytes. A single-byte declaration decodes any bytes, so it must not
+    // outrank valid UTF-8; real legacy text practically never is valid UTF-8.
     if let Ok(text) = std::str::from_utf8(data) {
         return Cow::Borrowed(text);
+    }
+    if let Some(text) = html.then(|| decode_meta_charset(data)).flatten() {
+        return text;
     }
 
     // Recover unlabeled legacy text from the original bytes, as UnicodeDammit
