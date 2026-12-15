@@ -22,7 +22,12 @@ from psycopg import sql
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 from wenyi_core.errors import WenyiError
-from wenyi_core.glossary.store import GlossaryStore, GlossaryTerm, search_term_page
+from wenyi_core.glossary.store import (
+    GlossaryStore,
+    GlossaryTerm,
+    merge_aliases,
+    search_term_page,
+)
 from wenyi_core.models.document import Chapter, Document, Segment
 from wenyi_core.storage.artifact_keys import validate_artifact_key
 from wenyi_core.storage.chapter_reading import ChapterDigestRow
@@ -824,7 +829,7 @@ class PostgresStorage:
                         term.reading,
                         term.type,
                         term.gender,
-                        Jsonb(term.aliases),
+                        Jsonb(merge_aliases([], term.aliases)),
                         term.first_chapter if term.first_chapter is not None else chapter,
                         term.note,
                         term.status,
@@ -833,7 +838,7 @@ class PostgresStorage:
                 )
                 return "inserted"
             if existing.target == term.target:
-                aliases = sorted(set(existing.aliases) | set(term.aliases))
+                aliases = merge_aliases(existing.aliases, term.aliases)
                 conn.execute(
                     """UPDATE glossary SET reading=COALESCE(NULLIF(%s,''),reading),
                     gender=COALESCE(NULLIF(%s,''),gender),aliases=%s,note=COALESCE(NULLIF(%s,''),note),

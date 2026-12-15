@@ -3,7 +3,7 @@ $style
 
 [Glossary]
 $glossary
-
+${object_guidance}
 [$tgt_label translation to polish] ($n paragraphs)
 $numbered_target
 

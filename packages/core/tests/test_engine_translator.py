@@ -99,9 +99,10 @@ def test_replacing_the_prompt_keeps_the_output_and_object_contracts():
         model, "en", "zh", system="You translate games.", instructions="Be brief."
     )
     assert str(translator.translate([variables("Hi {x}")])[0]) == "嗨 {x}"
-    system = model.bodies[0]["system"]
+    system, user = model.bodies[0]["system"], model.bodies[0]["user"]
     assert '{"translations":' in system
-    assert "Protected-object markers" in system
+    assert "Protected-object markers" in user
+    assert "Protected-object markers" not in system
     assert system.index("You translate games.") < system.index("Be brief.")
 
 

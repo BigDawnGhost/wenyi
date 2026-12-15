@@ -249,6 +249,16 @@ requests may use relevant subsets. Japanese readings are source metadata support
 by explicit source evidence, not target-language transliterations; non-Japanese
 sources do not inject them through structured glossary rendering.
 
+Body translation requests are laid out for provider prefix caches. Every batch uses
+the same system prompt. The user message starts with book-level blocks (style,
+synopsis), then the glossary mappings, then the chapter digest. Notes on this batch's
+terms, annotation references, protected-object rules, recent context and the source
+follow. Standalone polish and precision requests also keep protected-object rules out
+of the system prompt. Automatic merges keep a term's stored aliases in place and
+append new ones, so re-extracting a known term does not rewrite its line.
+`test_prompt_cache_prefix.py` checks that consecutive batches share a byte-identical
+prefix through the earlier batch's glossary.
+
 Incremental notes are generated after translation by opted-in CLI or Web/Desktop project workflows. Preparation does not seed glossary entries and Review does not generate glossary notes.
 
 <a id="storage-and-artifacts"></a>

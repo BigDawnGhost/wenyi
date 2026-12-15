@@ -462,7 +462,8 @@ def test_glossary_rules_and_wal_readonly_snapshot(store):
     assert store.upsert_term(GlossaryTerm("Ann", "安妮"), chapter=4) == "conflict"
     assert store.get_term("Ann").target == "安"
     assert store.get_term("Ann").first_chapter == 3
-    assert store.get_term("Ann").aliases == ["Anne", "Annie"]
+    # Stored aliases keep their place in the prompt line; new ones are appended.
+    assert store.get_term("Ann").aliases == ["Annie", "Anne"]
     assert store.terms_in_text("Anna") == []
     assert len(store.terms_in_text("Annie")) == 1
     snapshot = SqliteStorage(store.run_dir, create=False)

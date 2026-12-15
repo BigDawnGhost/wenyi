@@ -108,26 +108,27 @@ class Translator(Agent):
         """
         n = len(sources)
         model_sources = marked_sources(sources, annotation_contexts or [[] for _ in sources])
-        system = self.render(
-            "translator_system",
-            src=self.src,
-            tgt=self.tgt,
-        ) + prompts.protected_object_guidance(model_sources)
+        genre = self.language_policy.context.genre
+        # Book- and chapter-level blocks come first and the system prompt never varies, so
+        # consecutive batches share a cacheable prefix. Batch-only blocks follow the digest.
+        system = self.render("translator_system", src=self.src, tgt=self.tgt)
+        notes = (
+            rendering.render_term_notes(glossary_terms, "\n".join(sources), genre=genre)
+            if self.config.pipeline.use_glossary_notes
+            else ""
+        )
         user = self.render(
             "translator_user",
             src=self.src,
             tgt=self.tgt,
             style=style or "(none)",
             book_synopsis=book_synopsis or "(none)",
-            glossary=rendering.render_glossary(
-                glossary_terms,
-                source_lang=self.src,
-                genre=self.language_policy.context.genre,
-                note_source="\n".join(sources) if self.config.pipeline.use_glossary_notes else None,
-            ),
+            glossary=rendering.render_glossary(glossary_terms, source_lang=self.src, genre=genre),
+            glossary_notes=prompts.optional_section(notes),
             annotation_contexts=prompts.render_annotation_contexts(
                 annotation_contexts or [[] for _ in sources]
             ),
+            object_guidance=prompts.optional_section(prompts.protected_object_rules(model_sources)),
             chapter_digest=chapter_digest or "(none)",
             context=context or "(none)",
             n=n,
