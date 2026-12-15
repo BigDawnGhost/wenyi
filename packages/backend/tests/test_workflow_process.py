@@ -193,6 +193,7 @@ def test_a_clock_never_bound_to_the_project_is_not_recorded_after_a_kill(tmp_pat
 
 def test_a_writer_recorded_run_is_not_replaced_after_a_kill(tmp_path):
     ledger = _paused_scenario(tmp_path, bound=True, finish=True, linger=0.5)
+    assert ledger is not None
     [run] = ledger["runs"]
     assert run["status"] == "completed"
     assert run["elapsed_seconds"] < 1.1
