@@ -116,6 +116,15 @@ def search_term_page(
     return items, total
 
 
+def merge_aliases(existing: Iterable[str], added: Iterable[str]) -> list[str]:
+    """Keep stored aliases in place and append unseen ones in the order they arrive.
+
+    Prompts render aliases in stored order. Re-extracting a known term must not reorder them:
+    that would rewrite a line in the middle of the glossary and every prompt prefix after it.
+    """
+    return list(dict.fromkeys([*existing, *added]))
+
+
 def _source_pattern(key: str) -> re.Pattern[str] | None:
     """Build word boundaries for space-delimited scripts; return None for substring-matched
     scripts.
@@ -350,7 +359,7 @@ class GlossaryStore:
                         term.reading,
                         term.type,
                         term.gender,
-                        json.dumps(term.aliases, ensure_ascii=False),
+                        json.dumps(merge_aliases([], term.aliases), ensure_ascii=False),
                         term.first_chapter if term.first_chapter is not None else chapter,
                         term.note,
                         term.status,
@@ -360,7 +369,7 @@ class GlossaryStore:
                 result = "inserted"
             elif existing.target == term.target:
                 # Merging aliases or filling missing fields is not a conflict.
-                merged_aliases = sorted(set(existing.aliases) | set(term.aliases))
+                merged_aliases = merge_aliases(existing.aliases, term.aliases)
                 self.conn.execute(
                     """UPDATE glossary SET reading=COALESCE(NULLIF(?,''),reading),
                        gender=COALESCE(NULLIF(?,''),gender), aliases=?,

@@ -1,6 +1,7 @@
-"""Display pagination must not alter prompt insertion order or Unicode search."""
+"""Display pagination and merges must not alter prompt order or Unicode search."""
 
 import pytest
+from wenyi_core.glossary.rendering import render_glossary
 from wenyi_core.glossary.store import GlossaryStore, GlossaryTerm
 from wenyi_core.storage.file import FileStorage
 from wenyi_core.storage.sqlite import SqliteStorage
@@ -49,3 +50,16 @@ def test_search_applies_before_pagination(glossary_storage, query):
     assert total == 3
     assert [term.source for term in items] == ["B"]
     assert glossary_storage.list_terms_page(q="does not exist") == ([], 0)
+
+
+def test_repeated_extraction_keeps_alias_order_and_appends_new_aliases(glossary_storage):
+    glossary_storage.upsert_term(GlossaryTerm("蓮", "莲", aliases=["蓮くん", "レン", "蓮くん"]))
+    glossary_storage.upsert_term(GlossaryTerm("佐藤", "佐藤"))
+    before = render_glossary(glossary_storage.all_terms(), source_lang="ja")
+    assert glossary_storage.all_terms()[0].aliases == ["蓮くん", "レン"]
+    # Models list aliases in any order; a known set must not rewrite the prompt line.
+    reordered = GlossaryTerm("蓮", "莲", aliases=["レン", "蓮くん"])
+    assert glossary_storage.upsert_term(reordered) == "unchanged"
+    assert render_glossary(glossary_storage.all_terms(), source_lang="ja") == before
+    glossary_storage.upsert_term(GlossaryTerm("蓮", "莲", aliases=["れんれん", "レン"]))
+    assert glossary_storage.all_terms()[0].aliases == ["蓮くん", "レン", "れんれん"]

@@ -139,6 +139,14 @@ def test_glossary_display_pages_do_not_reorder_prompt_terms(storage):
     assert [term.source for term in storage.all_terms()] == sources
 
 
+def test_repeated_extraction_keeps_alias_order_and_appends_new_aliases(storage):
+    storage.upsert_term(GlossaryTerm("蓮", "莲", aliases=["蓮くん", "レン", "蓮くん"]))
+    assert storage.upsert_term(GlossaryTerm("蓮", "莲", aliases=["レン", "蓮くん"])) == "unchanged"
+    assert storage.all_terms()[0].aliases == ["蓮くん", "レン"]
+    storage.upsert_term(GlossaryTerm("蓮", "莲", aliases=["れんれん", "レン"]))
+    assert storage.all_terms()[0].aliases == ["蓮くん", "レン", "れんれん"]
+
+
 def test_review_artifacts_and_timing_are_durable_and_idempotent(storage, tmp_path):
     initialize(storage, tmp_path)
     key = "reviews/review-2026/result.json"

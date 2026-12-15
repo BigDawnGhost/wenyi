@@ -8,11 +8,26 @@ from ...i18n.resources import read_text
 from ...text.alignment.objects import OBJECT_PREFIX
 
 
-def protected_object_guidance(texts: list[str]) -> str:
-    """Add object rules only when the request actually contains transport markers."""
+def protected_object_rules(texts: list[str]) -> str:
+    """Return object rules only when the request actually contains transport markers."""
     if any(OBJECT_PREFIX in text for text in texts):
-        return "\n" + read_text("shared/protected_objects.txt").rstrip("\n")
+        return read_text("shared/protected_objects.txt").rstrip("\n")
     return ""
+
+
+def protected_object_guidance(texts: list[str]) -> str:
+    """Append object rules as a new line of an instruction, when markers are present."""
+    rules = protected_object_rules(texts)
+    return "\n" + rules if rules else ""
+
+
+def optional_section(text: str) -> str:
+    """Fill a template slot between two sections; an empty value leaves one blank line.
+
+    Batch-only blocks use these slots so that the system prompt and the earlier sections
+    stay byte-identical whether or not the batch has them, keeping provider prefix caches.
+    """
+    return f"\n{text}\n" if text else ""
 
 
 def readonly_object_context(contexts: list[list[dict[str, str]]] | None) -> str:

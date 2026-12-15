@@ -41,6 +41,9 @@ def render(
     for key, value in values.items():
         kwargs.setdefault(key, value)
     kwargs.setdefault("source_context", "")
+    # Batch-only slots stay empty unless the caller has notes or protected-object rules.
+    kwargs.setdefault("glossary_notes", "")
+    kwargs.setdefault("object_guidance", "")
     frozen_templates = dict(plan.templates)
     selected = (
         Template(frozen_templates[name])
