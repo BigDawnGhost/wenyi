@@ -27,6 +27,12 @@ TARGET = "译文，仍然是正确的。"
 MIME = """text/html; profile='keep; charset=windows-1252'; Charset = 'windows-1251'; extra=yes"""
 FAKE_META = '<!-- <meta charset="windows-1252"> -->'
 FAKE_XML = '<?xml version="1.0" encoding="windows-1252"?>'
+QUOTED = "It’s late — the clerk’s lamp is out."
+# Publisher files often declare a legacy charset over UTF-8 bytes.
+STALE_META = [
+    '<meta content="text/html; charset=iso-8859-1" http-equiv="content-type"/>',
+    '<meta charset="windows-1251"/>',
+]
 
 
 def _page(text, head=""):
@@ -76,8 +82,8 @@ def test_rewritten_xhtml_declares_utf8_in_spine_and_auxiliary(
     tmp_path, head, attr, expected, bilingual
 ):
     source, output = tmp_path / "source.epub", tmp_path / "output.epub"
-    # These cp1251 bytes are also valid UTF-8 (for "и"). A real declaration wins.
-    original = "Рё"
+    # Legacy Cyrillic is not valid UTF-8, so the real declaration decides.
+    original = RUSSIAN
     body = _page(original, head).encode("cp1251")
     extra = _page(RUSSIAN, head).encode("cp1251")
     _write_book(source, body, extra=extra)
@@ -145,6 +151,51 @@ def test_utf8_sniffing_ignores_non_declarations(tmp_path, head):
     source = tmp_path / "source.epub"
     _write_book(source, _page(RUSSIAN, head).encode())
     assert read_epub(source, "ru", "zh").chapters[0].segments[0].source == RUSSIAN
+
+
+@pytest.mark.parametrize("head", STALE_META, ids=["pragma", "charset"])
+def test_valid_utf8_outranks_stale_meta_declaration(tmp_path, head):
+    source, output = tmp_path / "source.epub", tmp_path / "output.epub"
+    _write_book(source, _page(QUOTED, head).encode())
+    document = read_epub(source, "en", "zh")
+    segment = document.chapters[0].segments[0]
+    assert segment.source == QUOTED
+    segment.target = TARGET
+    _export(document, source, output, tmp_path, bilingual=True)
+    reopened = read_epub(output, "zh", "en")
+    assert [seg.source for seg in reopened.chapters[0].segments] == [TARGET, QUOTED]
+
+
+def _legacy_meta_state(source):
+    """Save state as releases that ranked <meta charset> above valid UTF-8 did."""
+    _write_book(source, _page(QUOTED, STALE_META[0]).encode())
+    document = read_epub(source, "en", "zh")
+    segment = document.chapters[0].segments[0]
+    segment.source, segment.target = QUOTED.encode().decode("cp1252"), TARGET
+    return document, segment.source
+
+
+@pytest.mark.parametrize("out_format", ["epub", "html"])
+def test_state_saved_from_stale_meta_decoding_still_exports(tmp_path, out_format):
+    source, output = tmp_path / "source.epub", tmp_path / f"output.{out_format}"
+    document, legacy = _legacy_meta_state(source)
+    _export(document, source, output, tmp_path, bilingual=True)
+    if out_format == "epub":
+        reopened = read_epub(output, "zh", "en")
+        assert [seg.source for seg in reopened.chapters[0].segments] == [TARGET, legacy]
+    else:
+        page = BeautifulSoup(output.read_text(encoding="utf-8"), "html.parser")
+        target, source_node = page.find(id="text"), page.select_one(".tn-source")
+        assert target is not None and target.get_text() == TARGET
+        assert source_node is not None and source_node.get_text() == legacy
+
+
+def test_stale_meta_fallback_still_rejects_changed_source(tmp_path):
+    source, output = tmp_path / "source.epub", tmp_path / "output.epub"
+    document, _legacy = _legacy_meta_state(source)
+    document.chapters[0].segments[0].source = "A different paragraph."
+    with pytest.raises(ValueError, match="content changed"):
+        _export(document, source, output, tmp_path)
 
 
 @pytest.mark.parametrize("out_format", ["epub", "html"])
