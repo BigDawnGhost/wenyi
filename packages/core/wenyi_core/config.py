@@ -10,7 +10,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator, model_validator
 
 from .i18n.genres import DEFAULT_GENRE, Genre, require_genre
-from .i18n.languages import require_language
+from .i18n.languages import require_language, require_source_language
 from .i18n.policy.models import Phase, PolicyContext, PolicyPlan, content_hash
 from .i18n.policy.overrides import PromptOverride, apply_overrides
 from .i18n.policy.resolver import resolve_policy
@@ -233,7 +233,7 @@ class LanguageConfig(BaseModel):
     @field_validator("source")
     @classmethod
     def validate_source(cls, value: str) -> str:
-        return require_language(value, allow_auto=True)
+        return require_source_language(value, allow_auto=True)
 
     @field_validator("target")
     @classmethod
@@ -451,7 +451,7 @@ class Config(BaseModel):
     @field_validator("source_lang")
     @classmethod
     def validate_source_lang(cls, value: str) -> str:
-        return require_language(value, allow_auto=True)
+        return require_source_language(value, allow_auto=True)
 
     @field_validator("target_lang")
     @classmethod

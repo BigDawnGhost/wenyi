@@ -183,11 +183,11 @@ class PreparationService:
                     source_lang=doc.source_lang,
                     reason="unsupported_language_result",
                     error_category="unsupported_language_result",
-                    error_message="Language detection returned no supported language code.",
+                    error_message="Language detection returned no recognized language code.",
                 )
                 raise ValueError(
-                    "Source language detection returned no supported language. Set "
-                    "language.source in config.yaml to a supported code, such as ja/en/zh-Hant/ko/fr/de/es."
+                    "Source language detection returned no recognized language. Set "
+                    "language.source in config.yaml to a language code, such as ja, zh-Hant or th."
                 )
             doc.source_lang = detected
             store.log_event("language_detected", source_lang=doc.source_lang)
@@ -320,7 +320,7 @@ class PreparationService:
         )
 
     def detect_language_ai(self, doc) -> str:
-        """Return a supported language code, or surface model request failures distinctly."""
+        """Return a recognized source language code, or surface model request failures distinctly."""
         # Use unlabeled source samples so sampling labels cannot contaminate language detection.
         sample = self.sample_text(doc, labeled=False)
         if not sample[:1500].strip():

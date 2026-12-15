@@ -266,4 +266,5 @@ for `style=`. `digest_chapter` summarizes one chapter, and `book_synopsis` merge
 wy.detect_language(model, sample)  # -> str
 ```
 
-Returns a supported language code for a sample of text, or an empty string.
+Returns the language code of a sample of text, or an empty string if no language was
+recognized. Languages without a built-in profile come back as ISO 639 codes, such as `"th"`.

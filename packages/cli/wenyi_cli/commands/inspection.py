@@ -84,12 +84,12 @@ def register_inspection_commands(app: typer.Typer, context: ContextAccessor) -> 
         backend: str = typer.Option("native", "--backend", help="native / babeldoc"),
     ) -> None:
         """Preview built-in language operations and phase fingerprints without model calls."""
-        from wenyi_core.i18n.languages import require_language
+        from wenyi_core.i18n.languages import require_source_language
 
         try:
             config = context().load_config()
             if source is not None:
-                config.source_lang = require_language(source, allow_auto=True)
+                config.source_lang = require_source_language(source, allow_auto=True)
             preview = config.language_policy_preview(
                 format=fmt or "epub",
                 backend=backend,
@@ -112,7 +112,10 @@ def register_inspection_commands(app: typer.Typer, context: ContextAccessor) -> 
             render("translator_system", src="auto", tgt=code)
             table.add_row(code, entry["english_name"])
         console.print(table)
-        console.print("Set language.source and language.target; source also accepts auto.")
+        console.print(
+            "Set language.source and language.target. The source also accepts auto or any "
+            "other ISO 639 code, such as th, which uses generic source guidance."
+        )
 
     @app.command(rich_help_panel="State and output")
     def status(

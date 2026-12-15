@@ -9,7 +9,13 @@ from typing import Any
 
 from ...models.agent_tools import BODY_TOOLS, NOTE_TOOLS, REVIEW_TOOLS, describe
 from ..genres import compose, require_genre
-from ..languages import honorific_rule, profile, require_language
+from ..languages import (
+    honorific_rule,
+    profile,
+    require_language,
+    require_source_language,
+    source_profile,
+)
 from ..resources import read_json, read_text
 from .models import (
     ExportOptions,
@@ -87,7 +93,7 @@ def _rules(context: PolicyContext) -> dict[str, str]:
         for key, value in read_json("shared/guidance.json").items()
     }
     target = profile(context.target, genre=context.genre)
-    source = profile(context.source, genre=context.genre) if context.source != "auto" else {}
+    source = source_profile(context.source, genre=context.genre) if context.source != "auto" else {}
     source_guidance = source.get("source_guidance", common["source"])
     target_guidance = "\n".join(
         (target["target_guidance"], read_text("shared/target_language.txt").strip())
@@ -149,7 +155,7 @@ def resolve_policy(
     """Validate source definitions and resolve choices without model calls or persistent I/O."""
     context = replace(
         context,
-        source=require_language(context.source, allow_auto=True),
+        source=require_source_language(context.source, allow_auto=True),
         target=require_language(context.target),
         genre=require_genre(context.genre),
     )
@@ -182,7 +188,7 @@ def resolve_policy(
     for role, code in (("source", context.source), ("target", context.target)):
         if code == "auto":
             continue
-        language = profile(code, genre=context.genre)
+        language = (source_profile if role == "source" else profile)(code, genre=context.genre)
         policy = language.get("policy", {})
         role_bindings = {
             key: OperationBinding.model_validate(value)

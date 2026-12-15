@@ -186,6 +186,12 @@ export default function CreateProjectDialog() {
   };
 
   const languages = (caps?.languages || []).filter((l) => l.code !== "auto");
+  // Detection can save a source without a built-in profile, such as th; name it
+  // instead of leaving the field blank.
+  const sourceLanguages =
+    source === "auto" || languages.some((l) => l.code === source)
+      ? languages
+      : [...languages, { code: source, name: source }];
   const createDisabled =
     !name.trim() ||
     !file ||
@@ -279,7 +285,7 @@ export default function CreateProjectDialog() {
                 onValueChange={setSource}
               >
                 <SelectItem value="auto">{tr("progress.detectAutomatically")}</SelectItem>
-                {languages.map((l) => (
+                {sourceLanguages.map((l) => (
                   <SelectItem key={l.code} value={l.code}>
                     {languageName(l.code, l.name, locale)} ({l.code})
                   </SelectItem>

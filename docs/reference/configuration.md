@@ -60,7 +60,7 @@ platform guides, especially [Desktop](../guide/desktop.md).
 
 | Setting | Default | Values / meaning |
 |---|---|---|
-| `language.source` | `auto` | Model-based detection, or an explicit supported code. |
+| `language.source` | `auto` | Model-based detection, or an explicit language code. |
 | `language.target` | `zh` | A supported code; `auto` is not allowed. |
 
 ```yaml
@@ -81,8 +81,16 @@ language:
 `wenyi languages` lists the built-in profiles without credentials. Registered
 aliases include `zh-Hans` / `zh-CN` → `zh`, `zh-TW` → `zh-Hant`,
 `ja-JP` → `ja`, `ko-KR` → `ko`, and `vi-VN` → `vi`. Registered script/region
-variants are preserved rather than truncated. Unsupported codes and identical
-source/target languages after normalization/detection are rejected.
+variants are preserved rather than truncated.
+
+The source, whether configured or detected, may also be any other ISO 639
+language: a two- or three-letter code such as `th`, `ar` or `yue`, optionally with
+a script or region (`sr-Latn`, `es-MX`), or its English name. Wenyi uses the
+shortest ISO code, so `tha` and `Thai` become `th`. Such a source has no built-in
+profile; prompts name the language and use the generic source guidance, as
+`auto` does. A tag that extends a built-in language, such as `es-MX`, keeps that
+language's source guidance. Targets must be built-in languages. Unrecognized codes
+and identical source/target languages after normalization/detection are rejected.
 
 Translation is direct between the selected languages, with no Chinese pivot.
 Generated descriptive metadata is requested in the target language; original

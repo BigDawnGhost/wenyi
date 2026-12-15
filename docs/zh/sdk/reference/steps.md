@@ -260,4 +260,4 @@ analyst.book_synopsis(digests, analysis_brief="", glossary=None)  # -> str
 wy.detect_language(model, sample)  # -> str
 ```
 
-根据一段样本返回支持的语言代码，不支持则返回空字符串。
+根据一段样本返回语言代码，无法识别则返回空字符串。没有内置配置的语言返回 ISO 639 代码，如 `"th"`。
