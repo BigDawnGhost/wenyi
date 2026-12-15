@@ -24,12 +24,26 @@ _observer: ContextVar[Callable[[RunTimer], None] | None] = ContextVar(
 
 @contextmanager
 def observe_timers(observer: Callable[[RunTimer], None]) -> Iterator[None]:
-    """Expose invocation clocks to a UI adapter without changing persisted accounting."""
-    token = _observer.set(observer)
+    """Expose invocation clocks to adapters without changing persisted accounting.
+
+    A nested scope adds its observer; it does not hide the enclosing one.
+    """
+    outer = _observer.get()
+    token = _observer.set(observer if outer is None else _both(outer, observer))
     try:
         yield
     finally:
         _observer.reset(token)
+
+
+def _both(
+    first: Callable[[RunTimer], None], second: Callable[[RunTimer], None]
+) -> Callable[[RunTimer], None]:
+    def observe(timer: RunTimer) -> None:
+        first(timer)
+        second(timer)
+
+    return observe
 
 
 def format_duration(seconds: float) -> str:
