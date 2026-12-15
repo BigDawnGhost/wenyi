@@ -83,17 +83,17 @@ class PrecisionAgent(Agent):
         object_guidance = prompts.protected_object_guidance(
             [item.get("marker", "") for group in inputs.annotation_contexts for item in group]
         )
+        # Object rules follow the batch packet, so batches with and without objects share the
+        # system prompt and the packet's book-level prefix.
         messages: Messages = [
-            {
-                "role": "system",
-                "content": self.render("precision_generation_system") + object_guidance,
-            },
+            {"role": "system", "content": self.render("precision_generation_system")},
             {"role": "user", "content": self._packet(inputs)},
             {
                 "role": "user",
                 "content": self.render(
                     f"precision_{task}", task=json.dumps(payload, ensure_ascii=False)
-                ),
+                )
+                + object_guidance,
             },
         ]
 

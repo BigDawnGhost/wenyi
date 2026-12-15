@@ -27,9 +27,7 @@ class Polisher(Agent):
         if not targets:
             return []
         n = len(targets)
-        system = self.render(
-            "polisher_system", src=self.src, tgt=self.tgt, n=n
-        ) + prompts.protected_object_guidance(targets)
+        system = self.render("polisher_system", src=self.src, tgt=self.tgt, n=n)
         user = self.render(
             "polisher_user",
             src=self.src,
@@ -42,6 +40,7 @@ class Polisher(Agent):
                     "\n".join(sources or []) if self.config.pipeline.use_glossary_notes else None
                 ),
             ),
+            object_guidance=prompts.optional_section(prompts.protected_object_rules(targets)),
             style=style or "(none)",
             n=n,
             numbered_target=prompts.numbered(targets),

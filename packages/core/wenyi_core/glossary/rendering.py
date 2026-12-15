@@ -21,14 +21,6 @@ def render_glossary(
     """Render mappings, optional source-scoped notes, and Japanese-source readings."""
     if not terms:
         return "(none)"
-    relevant = (
-        {id(term) for term in GlossaryStore.terms_in(terms, note_source)}
-        if note_source is not None
-        else set()
-    )
-    note_budget = 4096
-    notes = []
-    omitted = False
     lines = []
     for t in terms:
         extra = []
@@ -39,6 +31,26 @@ def render_glossary(
         tag = f"({t.type}{(', ' + ', '.join(extra)) if extra else ''})"
         alias = f" [Aliases:  {', '.join(t.aliases)}]" if t.aliases else ""
         lines.append(f"- {t.source} → {t.target}{tag}{alias}")
+    notes = render_term_notes(terms, note_source, genre=genre) if note_source is not None else ""
+    if notes:
+        lines.append(notes)
+    return "\n".join(lines)
+
+
+def render_term_notes(
+    terms: list[GlossaryTerm], note_source: str, *, genre: Genre = DEFAULT_GENRE
+) -> str:
+    """Render notes for the terms found in ``note_source``, or ``""`` when none apply.
+
+    Notes change with every batch while the mappings only grow at the end. A prompt that
+    wants a cacheable prefix renders the two separately and puts the notes after the
+    blocks that stay the same for the whole chapter.
+    """
+    relevant = {id(term) for term in GlossaryStore.terms_in(terms, note_source)}
+    note_budget = 4096
+    notes = []
+    omitted = False
+    for t in terms:
         if id(t) in relevant and (current := guidance(t.note, note_source)):
             note = json.dumps({"term": t.source, "note": current}, ensure_ascii=False)
             if len(note) <= note_budget:
@@ -46,9 +58,9 @@ def render_glossary(
                 note_budget -= len(note)
             else:
                 omitted = True
-    if notes or omitted:
-        lines.append(compose(read_text("shared/glossary_notes.txt"), genre=genre).rstrip("\n"))
-        lines.extend(notes)
-        if omitted:
-            lines.append("[Some relevant notes omitted in full to respect the evidence budget.]")
+    if not notes and not omitted:
+        return ""
+    lines = [compose(read_text("shared/glossary_notes.txt"), genre=genre).rstrip("\n"), *notes]
+    if omitted:
+        lines.append("[Some relevant notes omitted in full to respect the evidence budget.]")
     return "\n".join(lines)

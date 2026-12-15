@@ -10,7 +10,10 @@ import pytest
 from wenyi_core.config import Config
 from wenyi_core.i18n.prompts import template
 from wenyi_core.llm.providers.fake import FakeClient
+from wenyi_core.models.glossary import GlossaryTerm
+from wenyi_core.steps.agents import prompts
 from wenyi_core.steps.agents.translator import Translator
+from wenyi_core.text.alignment.objects import object_marker
 
 
 def _count_segments(user_content: str) -> int:
@@ -171,26 +174,64 @@ class TestEmptyTargetResume(unittest.TestCase):
 
 class TestTranslatorPromptOrder(unittest.TestCase):
     def test_static_and_dynamic_prompt_sections_have_cache_friendly_order(self):
-        self.assertLess(
-            template("translator_user").template.index("[Chapter digest]"),
-            template("translator_user").template.index("[Glossary]"),
+        text = template("translator_user").template
+        headings = [
+            "[Whole-book synopsis]",
+            "[Glossary]",
+            "[Chapter digest]",
+            "${glossary_notes}",
+            "[Paragraph-specific annotation references]",
+            "${object_guidance}",
+            "[Recent translations]",
+            "[$src_label paragraphs to translate]",
+        ]
+        positions = [text.index(heading) for heading in headings]
+        self.assertEqual(positions, sorted(positions))
+
+    def test_batch_only_notes_and_object_rules_follow_the_chapter_digest(self):
+        captured = []
+
+        def handler(messages, operation, json_mode):
+            captured.append(messages)
+            body = messages[-1]["content"].split("paragraphs to translate]", 1)[1]
+            items = re.findall(r"^\[\d+\] (.*)$", body.split("\n\n[Following")[0], re.M)
+            return json.dumps({"translations": ["译" + item for item in items]})
+
+        config = Config.from_dict(
+            {
+                "language": {"source": "ja", "target": "zh"},
+                "llm": {"preset": "fake"},
+                "pipeline": {"glossary_note_workers": 1},
+            }
         )
-        self.assertLess(
-            template("translator_user").template.index("[Glossary]"),
-            template("translator_user").template.index(
-                "[Paragraph-specific annotation references]"
-            ),
+        translator = Translator(FakeClient(handler=handler), config)
+        terms = [GlossaryTerm("綾小路", "绫小路", type="person", note="Speaks curtly.")]
+        marker = object_marker("formula", "綾小路は式を見た。")
+        common = {"glossary_terms": terms, "chapter_digest": "本章摘要。"}
+        translator.translate_batch(["綾小路は窓を見た。"], **common)
+        translator.translate_batch(
+            ["綾小路は式を見た。"],
+            annotation_contexts=[
+                [{"target_key": "f", "source": "x²", "marker": marker, "source_offset": "4"}]
+            ],
+            **common,
         )
-        self.assertLess(
-            template("translator_user").template.index(
-                "[Paragraph-specific annotation references]"
-            ),
-            template("translator_user").template.index("[Recent translations]"),
+
+        (plain_system, plain), (object_system, with_object) = (
+            (messages[0]["content"], messages[1]["content"]) for messages in captured
         )
+        rules = prompts.protected_object_rules([marker])
+        self.assertEqual(plain_system, object_system)
+        self.assertNotIn(rules, plain_system + plain)
+        digest_end = plain.index("本章摘要。") + len("本章摘要。")
+        self.assertEqual(plain[:digest_end], with_object[:digest_end])
+        self.assertNotIn("Speaks curtly.", plain[:digest_end])
+        self.assertGreater(plain.index("Speaks curtly."), digest_end)
         self.assertLess(
-            template("translator_user").template.index("[Recent translations]"),
-            template("translator_user").template.index("[$src_label paragraphs to translate]"),
+            with_object.index("[Paragraph-specific annotation references]"),
+            with_object.index(rules),
         )
+        self.assertLess(with_object.index(rules), with_object.index("[Recent translations]"))
 
 
 class TestTranslatorAnnotationContexts(unittest.TestCase):

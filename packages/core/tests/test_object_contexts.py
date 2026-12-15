@@ -23,6 +23,7 @@ from wenyi_core.pipeline.translate.translation_batch import BatchPlan, Translati
 from wenyi_core.review.evidence import BookEvidenceIndex
 from wenyi_core.review.run_store import ReviewRunStore
 from wenyi_core.steps.agents import prompts
+from wenyi_core.steps.agents.polisher import Polisher as PolisherAgent
 from wenyi_core.steps.agents.precision import PrecisionAgent, PrecisionInputs
 from wenyi_core.text.alignment.objects import marked_sources, object_marker
 
@@ -194,6 +195,34 @@ def test_format_neutral_metadata_reaches_translation_polish_and_precision(tmp_pa
     assert "Do not introduce a marker absent from the current translation" in review_prompt
     assert "superscripts" not in review_prompt
     assert "unverified" not in review_prompt
+
+
+def test_object_rules_leave_polish_and_precision_system_prompts_unchanged(tmp_path):
+    chapter, registry = epub_objects()
+    segment = chapter.segments[0]
+    segment.meta["annotations"] = segment.meta.pop("epub_annotations")
+    contexts = annotation_contexts_for_segments([segment], registry)
+    marker = contexts[0][0]["marker"]
+    requests = []
+
+    def handler(messages, operation, json_mode):
+        requests.append(messages)
+        key = "polished" if operation == "polish.body" else "translations"
+        return json.dumps({key: [f"设{marker}为正数。"]})
+
+    config = autofix_config(str(tmp_path / "state"))
+    client = FakeClient(handler=handler)
+    polisher, precision = PolisherAgent(client, config), PrecisionAgent(client, config)
+    for target in (f"设{marker}为正数。", "设为正数。"):
+        polisher.polish([target], sources=[segment.source])
+    for references in (contexts, [[]]):
+        precision.translate(PrecisionInputs((segment.source,), (), "", "", "", "", references, ""))
+
+    rules = prompts.protected_object_rules([marker])
+    for with_object, without in (requests[0:2], requests[2:4]):
+        assert with_object[0] == without[0]
+        assert rules in with_object[-1]["content"]
+        assert not any(rules in message["content"] for message in without)
 
 
 def test_review_workflow_loads_epub_object_registry(tmp_path):
