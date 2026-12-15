@@ -4,10 +4,12 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 from wenyi_backend.application import create_app
 from wenyi_backend.context import current_context
 from wenyi_backend.project_service import effective_config
 from wenyi_backend.routers import configuration
+from wenyi_backend.schemas import ProjectCreate
 from wenyi_core.config import Config
 from wenyi_core.llm.usage import UsageSample, UsageTracker, empty_usage
 
@@ -27,6 +29,16 @@ def test_model_comparison_endpoints_are_not_available(backend_context):
     assert "/projects/{pid}/models/comparisons/{job_id}" not in schema["paths"]
     assert "/projects/{pid}/models" in schema["paths"]
     assert "/projects/{pid}/models/check" in schema["paths"]
+
+
+def test_detected_source_without_profile_keeps_projects_usable():
+    defaults = Config.from_dict({"llm": {"preset": "fake"}})
+    project = {"id": "thai", "source_lang": "th", "target_lang": "zh", "initialized": True}
+    config = effective_config(project, defaults=defaults, state_dir="unused")
+    assert (config.source_lang, config.target_lang) == ("th", "zh")
+    assert ProjectCreate(name="Thai", source_lang="Thai").source_lang == "th"
+    with pytest.raises(ValidationError, match="Unsupported language"):
+        ProjectCreate(name="Thai", source_lang="en", target_lang="th")
 
 
 def test_precision_project_yaml_validates_mode_and_required_polish():

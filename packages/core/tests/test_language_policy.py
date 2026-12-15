@@ -183,7 +183,7 @@ def test_recursive_inheritance_replaces_bindings_and_rejects_cycles(monkeypatch)
 def test_exact_pairs_and_cross_role_conflicts_need_explicit_resolution(monkeypatch):
     from wenyi_core.i18n.policy import resolver
 
-    original = resolver.profile
+    original = languages.profile
 
     def profile(code, *, genre):
         value = original(code, genre=genre)
@@ -194,7 +194,9 @@ def test_exact_pairs_and_cross_role_conflicts_need_explicit_resolution(monkeypat
         )
         return value
 
+    # Targets resolve through the resolver's binding, sources through source_profile.
     monkeypatch.setattr(resolver, "profile", profile)
+    monkeypatch.setattr(languages, "profile", profile)
     with pytest.raises(ValueError, match="Conflicting source/target"):
         resolve_policy(PolicyContext("ja", "zh-Hant"))
     monkeypatch.setattr(

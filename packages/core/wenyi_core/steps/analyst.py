@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from ..i18n.languages import normalize_language
+from ..i18n.languages import normalize_source_language
 from ..i18n.prompts import render
 from ..llm.connection import ModelLike, as_client
 from .agents.analyzer import Analyzer
@@ -46,7 +46,10 @@ class Analyst(ModelStep):
 
 
 def detect_language(model: ModelLike, sample: str) -> str:
-    """Return the sample's language code, or an empty string if it is not supported."""
+    """Return the sample's language code, or an empty string if none was recognized.
+
+    Languages without built-in guidance are returned as ISO 639 tags, such as ``th``.
+    """
     data = as_client(model).complete_json(
         [
             {"role": "system", "content": render("language_detector_system")},
@@ -55,4 +58,4 @@ def detect_language(model: ModelLike, sample: str) -> str:
         operation="language.detect",
     )
     code = (data.get("language") if isinstance(data, dict) else "") or ""
-    return normalize_language(str(code))
+    return normalize_source_language(str(code))

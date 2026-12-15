@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any, TypeVar, cast
 from .concurrency import parallel
 from .config import READING_TEMPLATES, Config
 from .i18n.genres import DEFAULT_GENRE
-from .i18n.languages import require_language
+from .i18n.languages import require_language, require_source_language
 from .i18n.policy.overrides import PromptOverride
 from .llm.base import LLMClient
 from .llm.connection import Model, ModelLike, connect_models
@@ -96,7 +96,7 @@ class Engine:
         genre: str = DEFAULT_GENRE,
         readings: str | Readings = "hint",
     ) -> None:
-        self.source = require_language(source, allow_auto=True)
+        self.source = require_source_language(source, allow_auto=True)
         self.target = require_language(target)
         self.genre = genre
         self.readings = readings

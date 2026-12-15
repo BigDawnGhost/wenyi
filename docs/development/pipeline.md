@@ -483,6 +483,12 @@ duration; logs cannot reconstruct events that were never saved.
 
 `i18n/policy/` is the pure typed registry/resolver. Source and target bindings are
 separate; language profiles inherit root-to-leaf, with exact registered pair rules.
+Targets must be registered. A source without a profile is validated and named from
+the ISO 639 catalog `catalog/iso639.json` and resolves to the generic source
+rules that `auto` uses, or to its longest registered prefix's source rules (`es-MX`
+uses `es`). Registered codes and aliases take precedence over the catalog; a profile
+added later is a semantic policy change for saved runs of that language. Regenerate
+the catalog from the iso-codes tables with `scripts/dev/language_catalog.py`.
 Agents consume frozen prompt plans, writer adapters execute selected export
 capabilities, and pipeline services persist phase identities through Storage.
 

@@ -6,7 +6,7 @@ from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 from wenyi_core.i18n.genres import DEFAULT_GENRE, Genre
-from wenyi_core.i18n.languages import require_language
+from wenyi_core.i18n.languages import require_language, require_source_language
 from wenyi_core.llm.operations import OperationSpec
 
 
@@ -43,7 +43,7 @@ class ProjectCreate(RequestModel):
     @field_validator("source_lang")
     @classmethod
     def validate_source(cls, value: str) -> str:
-        return require_language(value, allow_auto=True)
+        return require_source_language(value, allow_auto=True)
 
     @field_validator("target_lang")
     @classmethod

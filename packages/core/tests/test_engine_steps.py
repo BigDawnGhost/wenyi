@@ -403,9 +403,17 @@ def test_precision_translator_merges_three_drafts_and_restores_objects():
 
 
 @pytest.mark.parametrize(
-    "answer, code", [({"language": "JA"}, "ja"), ({"language": "xx"}, ""), ([], "")]
+    "answer, code",
+    [
+        ({"language": "JA"}, "ja"),
+        # Languages without a built-in profile are still recognized, for generic guidance.
+        ({"language": "th"}, "th"),
+        ({"language": "Thai"}, "th"),
+        ({"language": "xx"}, ""),
+        ([], ""),
+    ],
 )
-def test_language_detection_returns_supported_codes_only(answer, code):
+def test_language_detection_returns_recognized_codes_only(answer, code):
     model = ScriptedModel(answers={"language.detect": lambda m: answer})
     assert wy.detect_language(model, "text" * 1000) == code
     assert len(model.requests[0]["user"]) == 1500

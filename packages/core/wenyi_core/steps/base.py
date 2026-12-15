@@ -7,7 +7,7 @@ from typing import Any, ClassVar, TypeVar, cast
 
 from ..config import READING_TEMPLATES, Config, PipelineConfig
 from ..i18n.genres import DEFAULT_GENRE
-from ..i18n.languages import require_language
+from ..i18n.languages import require_language, require_source_language
 from ..i18n.policy.overrides import PromptOverride
 from ..llm.base import LLMClient
 from ..llm.connection import ModelLike, as_client
@@ -51,7 +51,7 @@ class ModelStep:
         genre: str = DEFAULT_GENRE,
         readings: str | Readings = "hint",
     ) -> None:
-        if require_language(source, allow_auto=True) == require_language(target):
+        if require_source_language(source, allow_auto=True) == require_language(target):
             raise ValueError(f"Source and target are both {require_language(target)}")
         overrides = self.prompt_overrides(Prompt(instructions, system))
         policy = Readings.resolve(readings)

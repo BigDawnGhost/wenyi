@@ -21,7 +21,9 @@ from wenyi_core.formats.assemble.writer_common import _epub_lang
 from wenyi_core.i18n.languages import (
     honorific_rule,
     normalize_language,
+    normalize_source_language,
     profile,
+    source_profile,
     supported_languages,
     validate_run_languages,
 )
@@ -91,6 +93,113 @@ def test_unknown_target_is_rejected_before_work():
     assert normalize_language("not-a-language") == ""
     with pytest.raises(ValueError, match="Unsupported"):
         Config.from_dict({"language": {"target": "not-a-language"}})
+
+
+@pytest.mark.parametrize(
+    "raw,expected",
+    [
+        ("th", "th"),
+        ("THA", "th"),
+        ("Thai", "th"),
+        ("yue", "yue"),
+        ("sr_latn", "sr-Latn"),
+        ("es-mx", "es-MX"),
+        ("zh-hant-hk", "zh-Hant-HK"),
+        ("iw", "he"),
+        # Codes for registered languages keep their profiles.
+        ("deu", "de"),
+        ("cmn", "zh"),
+        ("zho-hant", "zh-Hant"),
+        ("ja-JP", "ja"),
+        ("Japanese", "ja"),
+        # Special, malformed and unknown codes are not languages.
+        ("und", ""),
+        ("mul", ""),
+        ("xx", ""),
+        ("unknown", ""),
+        ("auto", ""),
+        ("", ""),
+    ],
+)
+def test_source_languages_cover_iso_639_without_truncating_tags(raw, expected):
+    assert normalize_source_language(raw) == expected
+
+
+def test_registered_codes_win_over_the_iso_catalog():
+    for code in supported_languages():
+        assert normalize_source_language(code) == code
+        assert source_profile(code) == profile(code)
+    # Codes are checked before names, so "ak" stays Akan rather than a language named Ak.
+    assert normalize_source_language("ak") == "ak"
+
+
+def test_source_without_profile_is_accepted_only_as_source():
+    config = Config.from_dict({"language": {"source": "Thai", "target": "zh"}})
+    assert config.source_lang == "th"
+    with pytest.raises(ValueError, match="Unsupported language"):
+        Config.from_dict({"language": {"source": "en", "target": "th"}})
+    with pytest.raises(ValueError, match="(?i)ISO 639"):
+        Config.from_dict({"language": {"source": "xx", "target": "zh"}})
+    validate_run_languages({"source_lang": "th", "target_lang": "zh"}, "Thai", "zh")
+    with pytest.raises(ValueError, match="does not match"):
+        validate_run_languages({"source_lang": "th", "target_lang": "zh"}, "lo", "zh")
+
+
+def test_source_without_profile_uses_generic_guidance_under_its_own_name():
+    generic = dict(resolve_policy(PolicyContext("auto", "zh")).prompt_values)
+    thai = dict(resolve_policy(PolicyContext("th", "zh")).prompt_values)
+    assert thai["src_label"] == thai["source_language"] == "Thai"
+    assert thai["lang_guidance"] == generic["lang_guidance"]
+    assert "translating Thai " in render("translator_system", src="th", tgt="zh")
+    # A region of a registered language keeps that language's source guidance.
+    mexican = source_profile("es-MX")
+    assert mexican["label"] == "Spanish (es-MX)"
+    assert mexican["source_guidance"] == profile("es")["source_guidance"]
+    assert source_profile("zh-Hant-HK")["source_guidance"] == profile("zh-Hant")["source_guidance"]
+    assert "source_guidance" not in source_profile("sr-Latn")
+
+
+def test_detected_language_without_profile_translates_reviews_exports_and_resumes(tmp_path):
+    def handler(messages, tier, json_mode):
+        system = messages[0]["content"]
+        if "language detector" in system:
+            return json.dumps({"language": "Thai"})
+        if "literary translator" in system:
+            assert "Thai" in system
+        return routing_handler(messages, tier, json_mode)
+
+    path = tmp_path / "book.txt"
+    path.write_text("# บทที่หนึ่ง\n\nประตูเปิดออก\n", encoding="utf-8")
+    settings = {
+        "language": {"source": "auto", "target": "zh"},
+        "paths": {"state_dir": str(tmp_path / "state")},
+        "pipeline": {
+            "book_understanding": False,
+            "review_agent_loop": False,
+            "review_fix_loop": False,
+            "review_autofix": False,
+        },
+    }
+    client = FakeClient(handler=handler)
+    orchestrator = Orchestrator(Config.from_dict(settings), client=client)
+    store = require_file_storage(orchestrator.run(str(path)))
+    assert store.load_manifest()["source_lang"] == "th"
+    assert store.list_events(event_type="language_detected")[-1]["source_lang"] == "th"
+    assert store.load_chapter(0).text_segments[0].target is not None
+    orchestrator.run_review(str(path))
+    for fmt in ("txt", "html", "epub", "docx"):
+        output = Path(assemble(store, str(path), out_format=fmt, bilingual=True))
+        assert output.name == f"book.zh-bi.{fmt}"
+        if fmt in {"txt", "html"}:
+            assert "ประตูเปิดออก" in output.read_text(encoding="utf-8")
+
+    calls = len(client.calls)
+    settings["language"]["source"] = "th"
+    Orchestrator(Config.from_dict(settings), client=client).run(str(path))
+    assert len(client.calls) == calls
+    settings["language"]["source"] = "lo"
+    with pytest.raises(ValueError, match="does not match"):
+        Orchestrator(Config.from_dict(settings), client=client).run(str(path))
 
 
 @pytest.mark.parametrize("target_order", [("zh", "ja"), ("ja", "zh")])

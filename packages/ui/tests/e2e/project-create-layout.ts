@@ -1,5 +1,5 @@
 import { expect, test, type Locator } from "@playwright/test";
-import { capabilities, fakeApi } from "../../sandbox/fixtures";
+import { capabilities, fakeApi, pid, project } from "../../sandbox/fixtures";
 
 /** The native folder picker changes the form geometry, so both hosts run this suite. */
 export const desktopHostSensitive = true;
@@ -77,5 +77,22 @@ export function registerTests({ projectLocation = false }: { projectLocation?: b
         })).toBeInViewport();
       });
     }
+  }
+
+  for (const chinese of [false, true]) {
+    test(`existing project names a detected source without a built-in profile in ${chinese ? "Chinese" : "English"}`, async ({ page }) => {
+      await page.addInitScript(
+        locale => localStorage.setItem("wenyi.locale", locale),
+        chinese ? "zh-CN" : "en",
+      );
+      // Detection may save any ISO 639 source, which the capability list does not offer.
+      await fakeApi(page, {
+        [`/projects/${pid}`]: { ...project, source_lang: "th", target_lang: "zh" },
+      });
+      await page.goto(`/projects/new?project=${pid}`);
+      const source = page.getByLabel(chinese ? "源语言" : "Source language", { exact: true });
+      await expect(source).toHaveText(chinese ? "泰语 (th)" : "Thai (th)");
+      await expect(source).toBeDisabled();
+    });
   }
 }
