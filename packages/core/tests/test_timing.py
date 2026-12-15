@@ -13,7 +13,7 @@ from wenyi_core.llm.providers.fake import FakeClient
 from wenyi_core.pipeline.orchestrator import Orchestrator
 from wenyi_core.storage.file import FileStorage
 from wenyi_core.storage.run_store import RunStore
-from wenyi_core.timing import RunTimer, format_duration, load_timing
+from wenyi_core.timing import RunTimer, format_duration, load_timing, observe_timers
 
 from tests.fake_llm import routing_handler
 
@@ -242,3 +242,17 @@ def test_cli_retains_timing_summary_after_translation(timed_book, monkeypatch):
 
 def test_duration_does_not_wrap_after_one_day():
     assert format_duration(90061.9) == "25:01:01"
+
+
+def test_nested_observers_both_see_a_clock_and_unwind_in_order():
+    outer, inner = [], []
+    with observe_timers(outer.append):
+        with observe_timers(inner.append):
+            with RunTimer("translate") as nested:
+                pass
+        with RunTimer("review") as later:
+            pass
+    with RunTimer("export"):
+        pass
+    assert outer == [nested, later]
+    assert inner == [nested]

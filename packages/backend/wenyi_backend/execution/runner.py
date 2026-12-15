@@ -7,6 +7,7 @@ import json
 import logging
 import threading
 import time
+from collections.abc import Sequence
 from contextlib import ExitStack, closing
 from contextvars import copy_context
 from dataclasses import dataclass
@@ -17,6 +18,7 @@ from wenyi_core.errors import WenyiError
 from wenyi_core.events import ProgressPayload
 from wenyi_core.llm.base import LLMClient
 from wenyi_core.llm.limits import RequestCancelled, RequestStopped
+from wenyi_core.storage.protocol import Storage
 
 from ..emitters import publish_error, redis_progress_fn
 from ..live_statistics import LiveStatistics
@@ -248,24 +250,41 @@ def execute(
             return outcome
 
 
+def record_stopped_clocks(storage: Storage, clocks: Sequence[dict]) -> None:
+    """Record run time a stopped writer could not, keeping any entry it did write.
+
+    The writer is gone, so nothing else can record these clock IDs meanwhile.
+    """
+    if not clocks:
+        return
+    ledger = storage.read_artifact("timing.json") or {"runs": []}
+    recorded = {run["id"] for run in ledger["runs"]}
+    for clock in clocks:
+        if clock["id"] not in recorded:
+            storage.record_timing(clock)
+
+
 def publish_outcome(
     request: ExecutionRequest,
     dependencies: ExecutionDependencies,
     fallback: WorkflowOutcome,
     *,
     forced: bool = False,
+    clocks: Sequence[dict] = (),
 ) -> WorkflowOutcome | None:
     outcome = record_terminal_status(request, dependencies, fallback)
     if outcome is None:
         return None
     pid, run_id = request.project_id, request.run_id
     if forced and outcome is fallback:
-        # The stopped writer cannot emit its final event. A disconnected library
-        # must not prevent the catalog transaction above from making the job resumable.
+        # The stopped writer cannot emit its final event or record its run time.
+        # A disconnected library must not prevent the catalog transaction above
+        # from making the job resumable.
         try:
             with closing(dependencies.storage_for(pid)) as storage:
                 event = "task_paused" if outcome.status == "paused" else "task_interrupted"
                 storage.log_event(event, kind=request.kind, run_id=run_id)
+                record_stopped_clocks(storage, clocks)
         except Exception:
             log.warning("Could not log workflow stop: run_id=%s", run_id, exc_info=True)
     failed = outcome.error if outcome.status == "error" else None
