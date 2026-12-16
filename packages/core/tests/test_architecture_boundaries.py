@@ -790,7 +790,7 @@ WORKFLOW_FOUNDATION = (
 # is left here connects *saved book state* (paragraph metadata, derived EPUBs) to readers and
 # writers. This list may only shrink: give an outside workflow the same ability instead.
 PIPELINE_FORMAT_IMPORTS = {
-    "assemble.policy": {"WRITER_OPERATIONS", "export_plan"},
+    "assemble.policy": {"export_plan"},
     "assemble.writer": {"assemble", "validate_output_path"},
     "assemble.writer_common": {"default_output_format", "validate_pdf_source_format"},
     "documents": {"paragraph_units"},

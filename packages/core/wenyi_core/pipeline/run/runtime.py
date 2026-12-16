@@ -49,18 +49,6 @@ class PipelineRuntime:
         if customization is not None:
             customization.apply(config)
         self._allow_glossary_notes = allow_glossary_notes
-        from wenyi_core.formats.assemble.policy import WRITER_OPERATIONS
-        from wenyi_core.i18n.policy.registry import validate_implementations
-        from wenyi_core.i18n.prompts import PROMPT_OPERATIONS
-        from wenyi_core.llm.operations import OPERATIONS
-
-        validate_implementations(
-            {
-                **WRITER_OPERATIONS,
-                "prompt.compose": PROMPT_OPERATIONS,
-            },
-            tuple(OPERATIONS),
-        )
         self.llm_config = config.llm.model_copy(deep=True)
         self.client = client or build_client(config)
         self._timer: RunTimer | None = None
