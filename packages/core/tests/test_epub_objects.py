@@ -15,7 +15,7 @@ from wenyi_core.formats.ingest.epub_reader import read_epub
 from wenyi_core.formats.markup.segments import annotate_epub_resource
 from wenyi_core.llm.providers.fake import FakeClient
 from wenyi_core.models.contexts import annotation_contexts_for_segments
-from wenyi_core.models.document import Chapter, Segment
+from wenyi_core.models.document import OBJECT_SCHEMA_VERSION, Chapter, Segment
 from wenyi_core.pipeline.annotate.annotations import AnnotationService
 from wenyi_core.pipeline.orchestrator import Orchestrator
 from wenyi_core.pipeline.prepare.input_preparation import ingest_config, load_parsed_document
@@ -256,6 +256,12 @@ def write_epub(path, html=HTML):
             '</manifest><spine><itemref idref="chapter"/></spine></package>',
         )
         archive.writestr("chapter.xhtml", html)
+
+
+def test_epub_reader_records_the_object_schema_the_resume_check_accepts(tmp_path):
+    path = tmp_path / "source.epub"
+    write_epub(path)
+    assert read_epub(str(path), "en", "zh").meta["epub_objects"] == OBJECT_SCHEMA_VERSION
 
 
 def test_project_saved_before_object_metadata_must_be_imported_again(tmp_path):

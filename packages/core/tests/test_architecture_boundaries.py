@@ -792,7 +792,6 @@ WORKFLOW_FOUNDATION = (
 PIPELINE_FORMAT_IMPORTS = {
     "documents": {"paragraph_units"},
     "ingest.segmenter": {"load_document"},
-    "markup.objects": {"OBJECT_SCHEMA_VERSION"},
     "markup.placements": {"PlacementRecord"},
 }
 

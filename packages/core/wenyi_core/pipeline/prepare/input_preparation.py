@@ -15,10 +15,10 @@ from wenyi_core.config import Config
 from wenyi_core.events import ProgressFn
 from wenyi_core.files.source_hash import cached_epub_source, source_sha256
 from wenyi_core.formats.ingest.segmenter import load_document
-from wenyi_core.formats.markup.objects import OBJECT_SCHEMA_VERSION
 from wenyi_core.models import Document
 from wenyi_core.models.document import (
     MINERU_EPUB_DIGEST,
+    OBJECT_SCHEMA_VERSION,
     uses_epub_template,
     validate_pdf_source_format,
 )

@@ -15,6 +15,9 @@ from pydantic import BaseModel, Field
 KIND_TEXT = "text"
 KIND_HEADING = "heading"
 MINERU_EPUB_DIGEST = "mineru_epub_sha256"
+# The EPUB reader records this as ``meta["epub_objects"]`` once paragraphs carry their
+# protected objects (formulas, images, ruby); state without it predates Wenyi 1.5.6.
+OBJECT_SCHEMA_VERSION = 1
 # Present on paragraphs a customized workflow leaves in the source language.
 SKIP_META_KEY = "skip_translation"
 

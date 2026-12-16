@@ -8,8 +8,6 @@ from ...models.contexts import OBJECT_RELATION
 from ...text.alignment import AlignmentResult, target_digest
 from ...text.alignment.objects import ObjectAnchor, ObjectResolution
 
-OBJECT_SCHEMA_VERSION = 1
-
 
 def object_anchors(items: list[dict[str, Any]]) -> tuple[ObjectAnchor, ...]:
     """Keep DOM/format metadata out of the transport resolver."""
