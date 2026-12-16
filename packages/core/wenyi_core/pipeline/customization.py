@@ -16,8 +16,10 @@ class BookCustomization:
     """Changes to the built-in book workflow; everything not named keeps working as it does.
 
     ``select(unit)`` decides what is translated. It receives the units ``read`` would return,
-    so chapters, roles such as ``note`` and the text itself are all available. Whatever it
-    rejects keeps its source text and takes part in no step: no request, no review, no terms.
+    whole even where the workflow keeps a long paragraph in parts, so chapters, roles such as
+    ``note`` and the text itself are all available. Whatever it rejects is written in its
+    source text and takes part in no step: no request, no review, no terms. A translation it
+    rejects later is kept, and written again once the paragraph is wanted again.
 
     ``prompts`` holds the changed prompt templates of each task, as ``Engine.prompt_overrides``
     returns them. ``readings`` is ``hint``, ``ignore``, ``inline`` or a Readings object. With

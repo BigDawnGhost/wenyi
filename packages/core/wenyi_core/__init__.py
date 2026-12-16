@@ -55,6 +55,7 @@ if TYPE_CHECKING:
     )
     from .steps.translator import Draft, TitleOutputError, TranslationError, Translator
     from .text.richtext import OBJECT_CHAR, Placeholder, RichText, RichTextBuilder, Span, protect
+    from .text.tokens import join_text, split_text
     from .text.units import Unit
 
 __all__ = [
@@ -99,9 +100,11 @@ __all__ = [
     "Translator",
     "Unit",
     "detect_language",
+    "join_text",
     "parallel",
     "protect",
     "read",
+    "split_text",
     "write",
 ]
 
@@ -149,9 +152,11 @@ _EXPORTS = {
     "Translator": "steps.translator",
     "Unit": "text.units",
     "detect_language": "steps.analyst",
+    "join_text": "text.tokens",
     "parallel": "concurrency",
     "protect": "text.richtext",
     "read": "formats.documents",
+    "split_text": "text.tokens",
     "write": "formats.documents",
 }
 

@@ -110,6 +110,15 @@ batch splitting, resume, Review and export. Join long-paragraph continuations on
 for operations that need the complete logical paragraph, then map results back to
 the original stable segments.
 
+Slices come from the public `split_text`. When a continuation's target is saved, the
+public `join_text` restores the white space the model dropped at the slice boundary, at
+the start of the continuation, so every plain join of slice targets (alignment, writers,
+DOCX) sees the same paragraph. A customization's `select` sees whole logical paragraphs
+through `documents.paragraph_units` and marks all their slices with `skip_translation`,
+translated or not. Marks never delete targets: marked paragraphs leave every stage, the
+export view writes them in source text, and they return unchanged when wanted again.
+A standalone export applies the current `select` to its snapshot only.
+
 For each body batch:
 
 1. Freeze the source, full ordered glossary and consumed context.

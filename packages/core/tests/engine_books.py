@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 import zipfile
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 from wenyi_core.llm.providers.fake import FakeClient
@@ -91,8 +91,9 @@ def locate(payload: dict) -> dict:
 class BookModel(FakeClient):
     """Answer every operation of the built-in workflow and keep the translation requests."""
 
-    def __init__(self, *, issues=()) -> None:
+    def __init__(self, *, issues=(), translate: Callable[[str], str] = lambda text: f"译{text}"):
         self.scripted = ScriptedModel(
+            translate,
             locate=locate,
             answers={
                 "translation.title": lambda m: {

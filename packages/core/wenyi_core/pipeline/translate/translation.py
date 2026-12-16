@@ -11,11 +11,11 @@ missing terms without retranslating or overwriting targets.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from wenyi_core import PrecisionTranslator, TermNotes, TranslatedSegmentEvidence
+from wenyi_core import PrecisionTranslator, TermNotes, TranslatedSegmentEvidence, join_text
 from wenyi_core.config import PipelineConfig
 from wenyi_core.events import ProgressFn, emit_progress
 from wenyi_core.glossary import GlossaryStore
@@ -424,7 +424,11 @@ class TranslationService:
         store = run.store
         if self._runtime.config.pipeline.translation_mode != "three_draft_synthesis":
             result = self._batches.execute(plan, polish=self._runtime.config.pipeline.polish)
-            for segment, target, before_polish in zip(batch, result.targets, result.before_polish):
+            targets = continue_slices(run.chapter, batch, result.targets, "target")
+            before = continue_slices(
+                run.chapter, batch, result.before_polish, "target_before_polish"
+            )
+            for segment, target, before_polish in zip(batch, targets, before):
                 segment.target = target
                 segment.target_before_polish = before_polish
             store.save_chapter(run.chapter)
@@ -513,18 +517,20 @@ class TranslationService:
                 or tuple(segment.source for segment in segments) != plan.sources
             ):
                 raise PrecisionError("The precision batch source changed before publication")
-            for segment, target, before_polish in zip(
-                segments, result.targets, result.before_polish
-            ):
-                if segment.target is not None and (
-                    segment.target != target or segment.target_before_polish != before_polish
-                ):
+            targets = continue_slices(chapter, segments, result.targets, "target")
+            before = continue_slices(
+                chapter, segments, result.before_polish, "target_before_polish"
+            )
+            published = zip(segments, targets, before, result.targets, result.before_polish)
+            for segment, target, before_polish, model_target, model_before in published:
+                # A publication interrupted before spaces were restored saved the model's text.
+                saved = (segment.target, segment.target_before_polish)
+                accepted = ((target, before_polish), (model_target, model_before))
+                if segment.target is not None and saved not in accepted:
                     raise PrecisionError(
                         "The precision batch was edited before publication; saved candidates are retained"
                     )
-            for segment, target, before_polish in zip(
-                segments, result.targets, result.before_polish
-            ):
+            for segment, target, before_polish in zip(segments, targets, before):
                 segment.target = target
                 segment.target_before_polish = before_polish
             store.save_chapter(chapter)
@@ -647,3 +653,28 @@ class TranslationService:
         )
         for index in indices if following else reversed(indices):
             yield store.load_chapter(index)
+
+
+def continue_slices(
+    chapter: Chapter, segments: Sequence[Segment], targets: Sequence[str | None], field: str
+) -> list[str | None]:
+    """Give each continuation of a long paragraph the white space a model leaves out.
+
+    The slices of a paragraph are translated as separate texts, so the space or line break
+    where they meet is lost; ``join_text`` puts it back. It goes at the start of the
+    continuation, because the slice before it may already be saved. ``field`` names where
+    a slice outside ``segments`` keeps its text.
+    """
+    position = {id(segment): number for number, segment in enumerate(chapter.segments)}
+    texts = {id(segment): target for segment, target in zip(segments, targets, strict=True)}
+    result: list[str | None] = []
+    for segment, target in zip(segments, targets, strict=True):
+        number = position.get(id(segment), 0)
+        if segment.cont and number > 0 and target:
+            previous = chapter.segments[number - 1]
+            before = texts.get(id(previous), getattr(previous, field))
+            if before:
+                joined = join_text([previous.source, segment.source], [before, target])
+                target = joined[len(before) :]
+        result.append(target)
+    return result

@@ -88,6 +88,27 @@ wy.protect(text, pattern)  # -> RichText
 
 Turns every match of a regular expression into a placeholder, with the matched text as data.
 
+## split_text
+
+```python
+wy.split_text(text, max_tokens)  # -> list[str]
+```
+
+Splits a long text at the ends of sentences into parts of at most `max_tokens` tokens. A
+sentence that is longer still is split within itself. Text that fits is one part, and joining
+the parts gives the text back exactly. The built-in workflow keeps a long paragraph in such
+parts, and `Translator` splits a unit that is too long for one request the same way.
+
+## join_text
+
+```python
+wy.join_text(parts, translations)  # -> str
+```
+
+Joins the translations of the parts of one text. A model leaves out the white space at the
+edges of what it translates. It is put back between two translations where the parts had it,
+and after a sentence when text without spaces became text with them. Nothing else changes.
+
 ## OBJECT_CHAR
 
 The character U+FFFC, which occupies the position of each placeholder in `RichText.text`.

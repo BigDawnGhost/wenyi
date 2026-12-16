@@ -34,12 +34,12 @@ workflow.export(source, destination, bilingual=False)  # -> BookResult
 | 选项 | 含义 |
 |---|---|
 | `folder` | 保存进度的目录，其中是书籍状态，不是项目文件。 |
-| `select` | 一个函数，逐个决定单元是否翻译，与 `engine.open` 相同。被排除的单元不参与任何步骤。 |
+| `select` | 一个函数，逐个决定单元是否翻译，与 `engine.open` 相同。被排除的单元不参与任何步骤，按原文写出，即使之前已经译过。 |
 | `note_context` | 设为 `False` 时，翻译引用注释的句子不再附带注释正文。 |
 | `steps` | 一个字典，从[步骤](steps.md)类对应到你的子类，流程会改用子类。 |
 | 其他关键字 | [`pipeline` 配置](../../reference/configuration.md#流程设置)中的设置 |
 
-更改后的选择只影响尚未翻译的内容。如果设置里关闭了某项工作，却为它提供了提示词，会抛出 `ValueError`。
+更改后的选择只影响尚未翻译的内容；`select` 例外，它还决定已译的内容是否写出。如果设置里关闭了某项工作，却为它提供了提示词，会抛出 `ValueError`。
 
 ## BookResult
 

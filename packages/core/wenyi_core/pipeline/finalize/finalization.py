@@ -4,20 +4,23 @@ snapshots and forwards format options.
 Standalone assembly avoids the long run lock: capture a snapshot under the assembly/state
 locks, release the short state lock before rendering, and validate source hashes before and
 after. Full-workflow assembly uses live state under its existing run lock plus the assembly
-lock to serialize output writers.
+lock to serialize output writers. A customized choice of what to translate applies to a
+standalone export's snapshot, in memory: what is written follows it, the saved choice does not.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from wenyi_core.events import ProgressFn
 from wenyi_core.files.export_paths import NumberedOutput, bilingual_out_path
 from wenyi_core.files.source_hash import source_sha256
 from wenyi_core.models.errors import ExportPartialError, ExportProductOutcome
 from wenyi_core.storage import Storage
+from wenyi_core.storage.run_store import ExportSnapshotStore
 
 from ..run.language_policies import persist_plan
+from ..run.selection import Select, select_paragraphs
 
 if TYPE_CHECKING:
     from ..run.runtime import PipelineRuntime
@@ -169,6 +172,8 @@ class AssemblyService:
 
         with store.assemble_lock():
             snapshot = store.create_export_snapshot(actual_sha256=source_sha256(input_path))
+            if (select := self._runtime.customization.select) is not None:
+                snapshot = _selected(snapshot, store.load_annotation_contexts(), select)
             self._runtime.apply_manifest_languages(snapshot.load_manifest())
             if out_format is None:
                 out_format = default_output_format(snapshot.load_manifest())
@@ -187,3 +192,13 @@ class AssemblyService:
             self._runtime.ensure_store_source(store, input_path)
         self._runtime.log_event(store, "assembled", outputs=outputs, out_format=out_format)
         return outputs
+
+
+def _selected(
+    snapshot: ExportSnapshotStore, registry: dict[str, Any] | None, select: Select
+) -> ExportSnapshotStore:
+    """Return the snapshot with the current choice marked on its chapters."""
+    manifest = snapshot.load_manifest()
+    chapters = {row["index"]: snapshot.load_chapter(row["index"]) for row in manifest["chapters"]}
+    select_paragraphs(chapters.values(), registry, select)
+    return ExportSnapshotStore(snapshot.run_dir, manifest, chapters)

@@ -21,6 +21,7 @@ from wenyi_core.models import Document
 from wenyi_core.storage import Storage
 
 from ..run.language_policies import commit_revision, initialize_policies, translation_revision
+from ..run.selection import select_paragraphs, update_selection
 from .book_understanding import BookUnderstandingService
 from .epub_objects import refresh_epub_objects
 from .input_preparation import (
@@ -28,7 +29,6 @@ from .input_preparation import (
     locate_input_storage,
     parse_document,
 )
-from .selection import select_paragraphs, update_selection
 
 if TYPE_CHECKING:
     from ..run.runtime import PipelineRuntime

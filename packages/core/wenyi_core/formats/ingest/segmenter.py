@@ -11,7 +11,7 @@ from collections.abc import Callable
 from copy import deepcopy
 
 from ...models import KIND_TEXT, Chapter, Document, Segment
-from ...text.tokens import count_tokens, split_sentences
+from ...text.tokens import count_tokens, split_text
 from .epub_reader import read_epub
 from .fb2_reader import read_fb2
 from .html_reader import read_html
@@ -34,7 +34,7 @@ def split_long_segments(chapters: list[Chapter], max_tokens: int) -> None:
                 new_segs.append(s)
                 idx += 1
                 continue
-            for k, piece in enumerate(split_sentences(s.source, max_tokens)):
+            for k, piece in enumerate(split_text(s.source, max_tokens)):
                 if k == 0:
                     new_segs.append(
                         Segment(

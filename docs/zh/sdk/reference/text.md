@@ -85,6 +85,25 @@ wy.protect(text, pattern)  # -> RichText
 
 把正则表达式匹配到的每一处变成占位符，匹配到的文字就是它的数据。
 
+## split_text
+
+```python
+wy.split_text(text, max_tokens)  # -> list[str]
+```
+
+在句末把一段长文本切成若干部分，每部分不超过 `max_tokens` 个 token。单个句子仍然超长时，在句子内部再切。
+放得下的文本就是一部分；把各部分拼起来，正好是原来的文本。内置流程按这种方式分段保存长段落，
+`Translator` 遇到一次请求放不下的单元也这样切。
+
+## join_text
+
+```python
+wy.join_text(parts, translations)  # -> str
+```
+
+把同一段文本各部分的译文拼起来。模型翻译时会丢掉首尾的空白，这里会补回两段译文之间：
+原文那里有空白就补，没有空格的文字译成用空格的文字时，在句末补一个空格。其余一概不变。
+
 ## OBJECT_CHAR
 
 字符 U+FFFC，在 `RichText.text` 里占据每个占位符的位置。

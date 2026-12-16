@@ -1,5 +1,8 @@
 """Shared token budget helper for segment packing and long-paragraph splits.
 
+``split_text`` and ``join_text`` are public: a long paragraph is split into parts that fit a
+budget, and the translations of the parts are joined again, the same way everywhere.
+
 Uses a fixed tiktoken encoding (``cl100k_base``) as a universal estimator so batch
 sizes track model context more closely than raw character counts, without binding
 to any one provider's private tokenizer.
@@ -8,8 +11,9 @@ to any one provider's private tokenizer.
 from __future__ import annotations
 
 import re
+import unicodedata
 from bisect import bisect_left, bisect_right
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from functools import lru_cache
 from typing import TYPE_CHECKING, TypeVar
 
@@ -21,6 +25,8 @@ _T = TypeVar("_T")
 
 # Common sentence-ending punctuation used for splitting long paragraphs.
 _SENT_SPLIT = re.compile(r"(?<=[。．.!！？!?…\n])")
+# What may end a sentence before a space, once text without spaces is translated.
+_SENTENCE_END = ".!?…\"'”’)"
 
 
 @lru_cache(maxsize=1)
@@ -236,3 +242,51 @@ def render_recent_translations(targets: Iterable[str | None], max_tokens: int) -
             rendered = target[-low:] if low else ""
         break
     return rendered
+
+
+def split_text(text: str, max_tokens: int) -> list[str]:
+    """Split ``text`` at the ends of sentences into parts of at most ``max_tokens`` tokens.
+
+    A sentence that is longer still is split within itself. Text that fits is one part, and
+    joining the parts gives the text back exactly.
+    """
+    if max_tokens <= 0:
+        raise ValueError("max_tokens must be positive")
+    if count_tokens(text) <= max_tokens:
+        return [text]
+    return split_sentences(text, max_tokens)
+
+
+def join_text(parts: Sequence[str], translations: Sequence[str]) -> str:
+    """Join the translations of the parts of one text, which ``split_text`` made.
+
+    A model leaves out the white space at the edges of what it translates. It is put back
+    between two translations where the parts had it, as a space or as the line break of the
+    source, and after a sentence when text without spaces became text with them. Nothing else
+    changes: each translation stays as it is.
+    """
+    if len(parts) != len(translations):
+        raise ValueError("join_text needs one translation for each part")
+    return "".join(_spaced(list(parts), list(translations)))
+
+
+def _spaced(parts: list[str], targets: list[str]) -> list[str]:
+    """Return the targets, each followed by the white space it lacks before the next one."""
+    for index in range(len(targets) - 1):
+        before, after = targets[index], targets[index + 1]
+        if not before or not after or before[-1].isspace() or after[0].isspace():
+            continue
+        left, right = parts[index], parts[index + 1]
+        gap = left[len(left.rstrip()) :] + right[: len(right) - len(right.lstrip())]
+        spaced = not (_wide(before[-1]) or _wide(after[0]))
+        if "\n" in gap:
+            targets[index] = before + gap
+        elif gap and spaced:
+            targets[index] = before + " "
+        elif not gap and spaced and _wide(left[-1:]) and before[-1] in _SENTENCE_END:
+            targets[index] = before + " "  # A language without spaces became one with them.
+    return targets
+
+
+def _wide(char: str) -> bool:
+    return bool(char) and unicodedata.east_asian_width(char) in "WF"

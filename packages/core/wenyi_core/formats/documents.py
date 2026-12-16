@@ -66,12 +66,7 @@ def read(
     """
     document = _load(fspath(path), "auto", "zh", cache, pdf)
     registry = document.meta.get("epub_annotation_contexts")
-    notes = note_anchors(document.chapters, registry)
-    units = [
-        paragraph_unit(chapter, segment, registry, notes)
-        for chapter in document.chapters
-        for segment in chapter.text_segments
-    ]
+    units = [unit for unit, _ in paragraph_units(document.chapters, registry)]
     headings = {_flat(_plain(unit.text)) for unit in units if unit.role == "title"}
     units += [
         Unit(title, {"title": title}, group="titles", role="title")
@@ -196,13 +191,47 @@ def _paragraphs(document: Document) -> list[tuple[int, int, RichText]]:
     ]
 
 
-def paragraph_unit(
+def paragraph_units(
+    chapters: Iterable[Chapter], registry: dict[str, Any] | None
+) -> Iterator[tuple[Unit, tuple[Segment, ...]]]:
+    """Describe every paragraph of a parsed document the way ``read`` returns it.
+
+    A workflow may keep a long paragraph as slices: the first one and its continuations. Each
+    unit is still the whole paragraph, with the position ``read`` gives it, and comes with the
+    slices it was made of, so that one answer about it applies to all of them. Paragraphs
+    without text are left out; those a workflow marked as left out are not, so that it can
+    decide about them again.
+    """
+    loaded = list(chapters)
+    notes = _note_anchors(loaded, registry)
+    for chapter in loaded:
+        segments = chapter.segments
+        continuations = 0
+        for position, first in enumerate(segments):
+            if first.cont:
+                continuations += 1
+                continue
+            end = position + 1
+            while end < len(segments) and segments[end].cont:
+                end += 1
+            slices = tuple(segments[position:end])
+            whole = first
+            if len(slices) > 1 or continuations:
+                # The slices of one paragraph are numbered one by one; read counts paragraphs.
+                whole = first.model_copy(
+                    update={
+                        "index": first.index - continuations,
+                        "source": "".join(segment.source for segment in slices),
+                    }
+                )
+            if whole.source.strip():
+                yield _paragraph_unit(chapter, whole, registry, notes), slices
+
+
+def _paragraph_unit(
     chapter: Chapter, segment: Segment, registry: dict[str, Any] | None, notes: Collection[str]
 ) -> Unit:
-    """Describe one paragraph of a parsed document the way ``read`` returns it.
-
-    ``notes`` are the paragraphs ``note_anchors`` found in the same document.
-    """
+    """Describe one whole paragraph; ``notes`` are the paragraphs that are footnote text."""
     meta = {"chapter": chapter.index, "chapter_title": chapter.title, "segment": segment.index}
     if HTML_ATTRIBUTE_META_KEY in segment.meta:
         role = "attribute"  # Such as an image's alternative text: not prose, not context.
@@ -226,7 +255,7 @@ def paragraph_unit(
     )
 
 
-def note_anchors(chapters: Iterable[Chapter], registry: dict[str, Any] | None) -> set[str]:
+def _note_anchors(chapters: Iterable[Chapter], registry: dict[str, Any] | None) -> set[str]:
     """Find the paragraphs that are the text of a footnote or endnote."""
     contexts = (registry or {}).get("contexts", {})
     return {

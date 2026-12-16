@@ -793,7 +793,7 @@ PIPELINE_FORMAT_IMPORTS = {
     "assemble.policy": {"WRITER_OPERATIONS", "export_plan"},
     "assemble.writer": {"assemble", "validate_output_path"},
     "assemble.writer_common": {"default_output_format", "validate_pdf_source_format"},
-    "documents": {"note_anchors", "paragraph_unit"},
+    "documents": {"paragraph_units"},
     "ingest.epub_reader": {"peek_epub_title", "read_epub"},
     "ingest.fb2_reader": {"peek_fb2_title"},
     "ingest.pdf_reader": {"cached_epub_source"},

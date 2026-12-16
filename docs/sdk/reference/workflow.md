@@ -36,13 +36,13 @@ engine. How to use the options is explained in
 | Option | Meaning |
 |---|---|
 | `folder` | Where progress is kept. This is book state, not a project file. |
-| `select` | A function that decides for each unit whether it is translated, as in `engine.open`. A rejected unit takes part in no step. |
+| `select` | A function that decides for each unit whether it is translated, as in `engine.open`. A rejected unit takes part in no step and is written in its source text, even if it was translated before. |
 | `note_context` | `False` leaves the text of a note out of the request for the sentence that refers to it. |
 | `steps` | A dictionary from a [step](steps.md) class to your subclass, which is used instead |
 | Any other keyword | A setting of the [`pipeline` section](../../reference/configuration.md#pipeline) |
 
-Changed choices apply to what is not translated yet. A prompt for a task that the settings switch
-off raises `ValueError`.
+Changed choices apply to what is not translated yet, except `select`, which also decides what
+translated text is written. A prompt for a task that the settings switch off raises `ValueError`.
 
 ## BookResult
 

@@ -20,7 +20,7 @@ Argument types are in the source files and in the hints of your editor.
 | [Engine](engine.md) | `Engine`, `Issue`, `Prompt`, `Readings`, `parallel` |
 | [Models](models.md) | `Model`, `Reply` |
 | [Project](project.md) | `Project`, `Batch` |
-| [Text and units](text.md) | `Unit`, `RichText`, `RichTextBuilder`, `Span`, `Placeholder`, `protect`, `OBJECT_CHAR` |
+| [Text and units](text.md) | `Unit`, `RichText`, `RichTextBuilder`, `Span`, `Placeholder`, `protect`, `split_text`, `join_text`, `OBJECT_CHAR` |
 | [Glossary](glossary.md) | `Glossary`, `Term` |
 | [Reading and writing](documents.md) | `read`, `write`, `PdfBridge` |
 | [Built-in workflow](workflow.md) | `BookWorkflow`, `BookResult` |
