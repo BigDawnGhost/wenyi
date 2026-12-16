@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 from typing import Literal
 
+from ...files.source_hash import cached_epub_source, pdf_cache_epub_path
 from ...i18n.policy.models import PolicyContext, PolicyPlan
 from ...i18n.policy.resolver import resolve_policy
 from ...models.document import (
@@ -19,7 +20,6 @@ from ...models.document import (
     uses_epub_template,
     validate_pdf_source_format,
 )
-from ..ingest.pdf_reader import cached_epub_source, pdf_cache_epub_path
 from .about import AboutPage
 from .docx_writer import _assemble_docx
 from .epub_writer import (

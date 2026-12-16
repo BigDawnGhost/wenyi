@@ -230,9 +230,9 @@ EPUB adapts its `epub_annotations` items and existing annotation-context registr
 these contracts. Save safely cleaned slices and digest-bound placements together.
 Pending objects are omitted with warnings during export, not moved to note-link
 fallback positions. An omitted formula can change meaning; inspect the reported
-paragraphs. Translation resume reparses missing EPUB object references under the book
-lock, validates original logical sources before writing, and commits its metadata
-version last, preserving targets, paragraph identities and completion checkpoints.
+paragraphs. EPUB state saved before Wenyi 1.5.6 has no object references and cannot
+resume; it must be imported again as a new project. A parsed cache without them is
+parsed again.
 
 Template-backed bilingual export snapshots all source subtrees before any translated
 text or attributes are backfilled. Source copies do not use target placements or

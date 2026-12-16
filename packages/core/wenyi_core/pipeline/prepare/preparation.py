@@ -17,17 +17,16 @@ from wenyi_core.files.source_hash import source_sha256
 from wenyi_core.i18n.policy.models import Phase, content_hash
 from wenyi_core.llm.errors import ProviderFailure, describe_provider_failure
 from wenyi_core.models import Document
-from wenyi_core.models.document import validate_pdf_source_format
 from wenyi_core.storage import Storage
 
 from ..run.language_policies import commit_revision, initialize_policies, translation_revision
 from ..run.selection import select_paragraphs, update_selection
 from .book_understanding import BookUnderstandingService
-from .epub_objects import refresh_epub_objects
 from .input_preparation import (
     locate_input_run,
     locate_input_storage,
     parse_document,
+    require_resumable,
 )
 
 if TYPE_CHECKING:
@@ -119,12 +118,9 @@ class PreparationService:
                 source_hash=source_hash,
             )
 
-    def _resume_existing(
-        self, store: Storage, input_path: str, *, document: Document | None = None
-    ) -> Storage:
+    def _resume_existing(self, store: Storage, input_path: str) -> Storage:
         self._runtime.ensure_store_source(store, input_path)
-        validate_pdf_source_format(store.load_manifest())
-        refresh_epub_objects(store, input_path, document=document)
+        require_resumable(store)
         store.log_event("run_resumed", input_path=input_path, run_dir=store.run_dir)
         return store
 
@@ -141,7 +137,7 @@ class PreparationService:
         manifest.
         """
         if store.exists():
-            return self._resume_existing(store, input_path, document=doc)
+            return self._resume_existing(store, input_path)
 
         store.begin_initialization(source_hash)
 

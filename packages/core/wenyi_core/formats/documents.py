@@ -23,6 +23,8 @@ from ..text.richtext import OBJECT_CHAR, Placeholder, RichText, Span
 from ..text.ruby import strip_ruby_markers
 from ..text.units import Unit
 from .assemble.writer import assemble
+from .ingest.epub_reader import peek_epub_title
+from .ingest.fb2_reader import peek_fb2_title
 from .ingest.pdf_babeldoc import BABELDOC_ID_META, read_pdf_babeldoc_once
 from .ingest.segmenter import load_document
 from .markup.contracts import HTML_ATTRIBUTE_META_KEY
@@ -41,6 +43,18 @@ _OUTPUT_FORMATS = {
     ".md": "markdown",
     ".pdf": "pdf",
     ".txt": "txt",
+}
+# Formats without a title of their own in the file.
+_NAMED_AFTER_FILE = {
+    ".docx",
+    ".htm",
+    ".html",
+    ".markdown",
+    ".md",
+    ".pdf",
+    ".text",
+    ".txt",
+    ".xhtml",
 }
 
 
@@ -145,6 +159,27 @@ def write(
                 "then write it. Finished translations of unchanged paragraphs are kept."
             ) from None
         publish(renewed)
+
+
+def book_title(path: str | PathLike[str]) -> str:
+    """Return the title of a book without reading its chapters.
+
+    EPUB and FB2 files name the book in their metadata; an EPUB without one, like every other
+    format, is named after the file. The built-in workflow keeps a book's progress in a
+    folder named after this title, so it finds the book again after the file is renamed.
+    """
+    name = fspath(path)
+    extension = os.path.splitext(name)[1].lower()
+    if extension == ".epub":
+        return peek_epub_title(name)
+    if extension == ".fb2":
+        return peek_fb2_title(name)
+    if extension in _NAMED_AFTER_FILE:
+        return os.path.splitext(os.path.basename(name))[0]
+    raise ValueError(
+        f"Unsupported format: {extension} "
+        "(supported: .epub / .txt / .md / .fb2 / .html / .xhtml / .pdf / .docx)"
+    )
 
 
 def _is_pdf(path: str) -> bool:

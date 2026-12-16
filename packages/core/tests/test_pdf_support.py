@@ -17,9 +17,9 @@ from bs4.element import Comment
 from wenyi_cli.commands.validation import runstore_for
 from wenyi_core import BookExport
 from wenyi_core.config import Config
+from wenyi_core.files.source_hash import pdf_cache_epub_path
 from wenyi_core.formats.assemble.epub_package import EpubChapter, EpubTocEntry, write_epub
 from wenyi_core.formats.assemble.writer import assemble
-from wenyi_core.formats.ingest.pdf_reader import pdf_cache_epub_path
 from wenyi_core.formats.ingest.segmenter import load_document
 from wenyi_core.glossary.store import GlossaryStore, GlossaryTerm
 from wenyi_core.llm.providers.fake import FakeClient

@@ -8,12 +8,11 @@ from zipfile import ZipFile
 
 import pytest
 from wenyi_core.config import Config
-from wenyi_core.files.source_hash import source_sha256
+from wenyi_core.files.source_hash import cached_epub_source, pdf_cache_epub_path, source_sha256
 from wenyi_core.formats.assemble.writer import assemble
 from wenyi_core.formats.ingest import mineru_api
 from wenyi_core.formats.ingest.epub_reader import read_epub
 from wenyi_core.formats.ingest.mineru_epub import convert_json
-from wenyi_core.formats.ingest.pdf_reader import pdf_cache_epub_path
 from wenyi_core.models.errors import MinerUError
 from wenyi_core.pipeline.prepare.input_preparation import parse_document
 from wenyi_core.storage.file import FileStorage
@@ -161,6 +160,23 @@ def test_pdf_uses_ordered_json_and_exports_against_frozen_epub(
     with pytest.raises(ValueError, match="MinerU source EPUB is missing or changed"):
         assemble(store, str(source), str(out), "epub")
     assert out.read_bytes() == before
+
+
+def test_cached_epub_source_accepts_only_the_recorded_conversion(tmp_path):
+    digest = "a" * 64
+    cache = pdf_cache_epub_path(str(tmp_path), digest)
+    cache.parent.mkdir()
+    cache.write_bytes(b"converted")
+    recorded = source_sha256(cache)
+    assert cached_epub_source(str(tmp_path), digest, recorded) == str(cache)
+    for expected in (None, recorded.upper(), "0" * 64):
+        with pytest.raises(ValueError, match="MinerU source EPUB is missing or changed"):
+            cached_epub_source(str(tmp_path), digest, expected)
+    cache.unlink()
+    with pytest.raises(ValueError, match="MinerU source EPUB is missing or changed"):
+        cached_epub_source(str(tmp_path), digest, recorded)
+    with pytest.raises(ValueError, match="Invalid source SHA-256 format"):
+        pdf_cache_epub_path(str(tmp_path), "../" + digest)
 
 
 def test_zip_converts_json_without_using_markdown_or_exported_html(tmp_path):
