@@ -14,10 +14,10 @@ from typing import TYPE_CHECKING, Any
 from wenyi_core import detect_language
 from wenyi_core.events import ProgressFn
 from wenyi_core.files.source_hash import source_sha256
-from wenyi_core.formats.assemble.writer_common import validate_pdf_source_format
 from wenyi_core.i18n.policy.models import Phase, content_hash
 from wenyi_core.llm.errors import ProviderFailure, describe_provider_failure
 from wenyi_core.models import Document
+from wenyi_core.models.document import validate_pdf_source_format
 from wenyi_core.storage import Storage
 
 from ..run.language_policies import commit_revision, initialize_policies, translation_revision

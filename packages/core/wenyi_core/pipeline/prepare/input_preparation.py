@@ -13,14 +13,17 @@ from typing import Any
 from wenyi_core.config import Config
 from wenyi_core.events import ProgressFn
 from wenyi_core.files.source_hash import source_sha256
-from wenyi_core.formats.assemble.writer_common import validate_pdf_source_format
 from wenyi_core.formats.ingest.epub_reader import peek_epub_title
 from wenyi_core.formats.ingest.fb2_reader import peek_fb2_title
 from wenyi_core.formats.ingest.pdf_reader import cached_epub_source
 from wenyi_core.formats.ingest.segmenter import load_document
 from wenyi_core.formats.markup.objects import OBJECT_SCHEMA_VERSION
 from wenyi_core.models import Document
-from wenyi_core.models.document import MINERU_EPUB_DIGEST, uses_epub_template
+from wenyi_core.models.document import (
+    MINERU_EPUB_DIGEST,
+    uses_epub_template,
+    validate_pdf_source_format,
+)
 from wenyi_core.storage import Storage
 from wenyi_core.storage.run_store import resolve_file_run_dir
 

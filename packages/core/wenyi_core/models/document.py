@@ -24,6 +24,25 @@ def uses_epub_template(fmt: object, meta: object) -> bool:
     return fmt == "epub" or (fmt == "pdf" and isinstance(meta, dict) and MINERU_EPUB_DIGEST in meta)
 
 
+def supports_pdf_export(manifest: dict) -> bool:
+    """Only persisted BabelDOC state can be filled back into the original PDF layout."""
+    raw_meta = manifest.get("meta")
+    meta = raw_meta if isinstance(raw_meta, dict) else {}
+    return meta.get("pdf_export") == "babeldoc" or bool(meta.get("babeldoc"))
+
+
+def validate_pdf_source_format(manifest: dict) -> None:
+    """Require re-import for projects whose only template was a MinerU HTML export."""
+    if (
+        manifest.get("fmt") == "pdf"
+        and not uses_epub_template("pdf", manifest.get("meta"))
+        and not supports_pdf_export(manifest)
+    ):
+        raise ValueError(
+            "This MinerU project uses the retired HTML format. Re-import the PDF as a new project."
+        )
+
+
 class Segment(BaseModel):
     """One translatable unit."""
 
