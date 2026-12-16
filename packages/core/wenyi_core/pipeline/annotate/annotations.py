@@ -11,7 +11,7 @@ import json
 from typing import TYPE_CHECKING
 
 from wenyi_core.events import ProgressFn, emit_progress
-from wenyi_core.formats.markup.objects import annotation_placements, object_anchors
+from wenyi_core.formats.markup.placements import PlacementRecord
 from wenyi_core.models import Chapter, Segment
 from wenyi_core.models.contexts import OBJECT_RELATION, annotation_metadata, reference_source
 from wenyi_core.storage import Storage
@@ -22,7 +22,11 @@ from wenyi_core.text.alignment import (
     unresolved_alignment,
 )
 from wenyi_core.text.alignment.object_repair import repair_object_markers
-from wenyi_core.text.alignment.objects import clean_object_markers, resolve_objects
+from wenyi_core.text.alignment.objects import (
+    ObjectAnchor,
+    clean_object_markers,
+    resolve_objects,
+)
 
 if TYPE_CHECKING:
     from ..run.runtime import PipelineRuntime
@@ -109,7 +113,10 @@ class AnnotationService:
             if isinstance(item, dict) and item.get("relation") == OBJECT_RELATION
         ]
         object_ids = {item["id"] for item in objects}
-        resolution = resolve_objects(targets, object_anchors(objects), source)
+        anchors = tuple(
+            ObjectAnchor(item["id"], item["marker"], item["source_start"]) for item in objects
+        )
+        resolution = resolve_objects(targets, anchors, source)
         target = "".join(resolution.targets)
         copied = {row["id"]: row for row in resolution.placements}
         keep_pdf_markers = "pdf_annotations" in segment.meta and any(
@@ -188,12 +195,10 @@ class AnnotationService:
                 )
             )
         )
+        record = PlacementRecord(segment)
         if not items:
             if copied or global_errors:
-                metadata["target_digest"] = target_digest(target)
-                metadata["placements"] = [
-                    retained[str(item["id"])] for item in raw_items if str(item["id"]) in retained
-                ]
+                record.settle(source, target, only=(), kept=retained)
                 store.save_chapter(chapter)
             return
         anchor = segment.anchor or f"segment-{segment.index}"
@@ -248,11 +253,11 @@ class AnnotationService:
                     return
                 result = unresolved_alignment(unit)
 
-        metadata["target_digest"] = result.target_digest
-        retained.update({row["id"]: row for row in annotation_placements(result, items, target)})
-        metadata["placements"] = [
-            retained[str(item["id"])] for item in raw_items if str(item["id"]) in retained
-        ]
+        settled = record.settle(
+            source, target, result.placements, only={item["id"] for item in items}, kept=retained
+        )
+        # The stored rows are these objects; object repairs below read and order them.
+        retained.update({row["id"]: row for row in settled})
         if objects:
             # A completed failed attempt is resumable too: do not charge repeatedly for
             # unchanged input. A changed target or object definition permits a new attempt.

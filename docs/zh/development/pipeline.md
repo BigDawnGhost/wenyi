@@ -113,7 +113,9 @@ manifest 或解析缓存还须核对保存的目标语言；初始化标记的�
 偏移按 Unicode 字符计数，未定位结果没有目标偏移。
 点默认跟随其译文指代对象；提供 `object_reference` 时，改为定位被省略的不可变对象的插入边界。
 格式适配层提供参考并决定渲染策略：标记语言注释可降级到段末，
-受保护对象保持 pending，DOCX 沿用自身样式降级策略；模型对齐器不识别格式专用 relation 标签。
+受保护对象保持 pending，DOCX 沿用自身样式降级策略。这套策略只在 `formats/markup/placements.py` 实现一次：
+`write()` 和内置流程都通过 `PlacementRecord` 保存位置，也由它挑出值得发请求的条目。
+模型对齐器不识别格式专用 relation 标签。
 
 受保护对象传输位于 `alignment.objects`。
 每个 `ObjectAnchor` 只提供 ID、标记和原文边界，不需要 EPUB 元数据。

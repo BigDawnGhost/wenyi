@@ -15,10 +15,9 @@ from typing import Any
 
 from ..files.source_hash import source_sha256
 from ..i18n.languages import require_language
-from ..models.contexts import OBJECT_RELATION, annotation_metadata, reference_source
+from ..models.contexts import OBJECT_RELATION, reference_source
 from ..models.document import KIND_HEADING, Chapter, Document, Segment, uses_epub_template
 from ..storage.run_store import ExportSnapshotStore
-from ..text.alignment import AlignmentResult, target_digest
 from ..text.richtext import OBJECT_CHAR, Placeholder, RichText, Span
 from ..text.ruby import strip_ruby_markers
 from ..text.units import Unit
@@ -28,8 +27,7 @@ from .ingest.fb2_reader import peek_fb2_title
 from .ingest.pdf_babeldoc import BABELDOC_ID_META, read_pdf_babeldoc_once
 from .ingest.segmenter import load_document
 from .markup.contracts import HTML_ATTRIBUTE_META_KEY
-from .markup.docx_styles import merge_align_results, needs_alignment
-from .markup.objects import annotation_placements
+from .markup.placements import PlacementRecord
 from .pdf_bridge import BabeldocBridgeError, BabeldocSessionLostError
 from .pdf_bridge.settings import PdfBridge
 
@@ -305,10 +303,7 @@ def _note_anchors(chapters: Iterable[Chapter], registry: dict[str, Any] | None) 
 
 def _items(segment: Segment) -> list[dict[str, Any]]:
     """Return the positioned items a format recorded, whichever of the two ways it uses."""
-    styles = segment.meta.get("docx_styles")
-    if isinstance(styles, dict):
-        return [item for item in styles.get("items", []) if needs_alignment(item)]
-    return (annotation_metadata(segment) or {}).get("items", [])
+    return PlacementRecord(segment).items
 
 
 def _rich(segment: Segment, registry: dict[str, Any] | None) -> RichText:
@@ -433,7 +428,8 @@ def _flatten(text: RichText) -> tuple[str, list[int]]:
 
 def _place(segment: Segment, target: RichText) -> None:
     """Record positions in the translated text the way the writers expect them."""
-    items = _items(segment)
+    record = PlacementRecord(segment)
+    items = record.items
     if not items:
         return
     plain, offsets = _flatten(target)
@@ -457,18 +453,7 @@ def _place(segment: Segment, target: RichText) -> None:
         for order, (key, mode, start, end) in enumerate(rows)
         if key in known
     )
-    styles = segment.meta.get("docx_styles")
-    if isinstance(styles, dict):
-        placed, _ = merge_align_results(segment.source, plain, items, list(placements))
-        styles.update(target_digest=target_digest(plain), placements=placed)
-        return
-    metadata = annotation_metadata(segment)
-    if metadata is not None:
-        result = AlignmentResult("unit", target_digest(plain), placements)
-        metadata.update(
-            target_digest=result.target_digest,
-            placements=annotation_placements(result, tuple(items), plain),
-        )
+    record.settle(segment.source, plain, placements)
 
 
 def _flat(value: object) -> str:

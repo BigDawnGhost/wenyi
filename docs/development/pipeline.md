@@ -140,7 +140,9 @@ A point normally follows its translated referent; supplying an `object_reference
 instead requests the insertion boundary of an omitted immutable object. Format
 adapters supply that reference and decide rendering policy: markup notes can become
 paragraph-end fallbacks, protected objects become pending, and DOCX retains its style
-fallback policy. The model agent does not inspect format-specific relation tags.
+fallback policy. `formats/markup/placements.py` applies that policy once: `write()` and the
+built-in workflow both store placements through `PlacementRecord`, which also selects the
+items worth a request. The model agent does not inspect format-specific relation tags.
 
 Protected-object transport lives in `alignment.objects`. Each `ObjectAnchor` supplies
 an ID, marker and original source boundary; it needs no EPUB metadata. Marker IDs use
