@@ -1,7 +1,7 @@
-"""Lossless, balanced token splitting with the shared real tokenizer."""
+"""Token counting, lossless balanced splitting and budget grouping with the real tokenizer."""
 
 import pytest
-from wenyi_core.text.tokens import count_tokens, split_balanced_tokens
+from wenyi_core.text.tokens import count_tokens, group_by_budget, split_balanced_tokens
 
 
 @pytest.mark.parametrize(
@@ -59,3 +59,31 @@ def test_control_token_spellings_are_ordinary_text():
     assert count_tokens(text) > count_tokens("The marker ends a document. " * 8)
     chunks = split_balanced_tokens(text, 40)
     assert "".join(chunks) == text and len(chunks) > 1
+
+
+def test_grouping_uses_token_counts_not_characters():
+    # Under cl100k_base these are 2 + 2 + 1 tokens. A 4-token budget packs the
+    # first pair together; a 4-character budget would have split after "hell".
+    sources = ["hello world", "foo bar", "x"]
+    assert [count_tokens(source) for source in sources] == [2, 2, 1]
+    assert group_by_budget(sources, 4, size=count_tokens) == [["hello world", "foo bar"], ["x"]]
+
+
+@pytest.mark.parametrize(
+    ("sizes", "budget", "max_items", "expected"),
+    [
+        ([], 5, None, []),
+        ([5], 5, None, [[0]]),  # Exactly the budget still fits.
+        ([2, 3, 1], 5, None, [[0, 1], [2]]),
+        ([9, 1, 1], 5, None, [[0], [1, 2]]),  # Oversized items stand alone.
+        ([1, 9], 5, None, [[0], [1]]),
+        ([0, 0, 0], 0, None, [[0, 1, 2]]),
+        ([1, 1, 1, 1, 1], 100, 2, [[0, 1], [2, 3], [4]]),
+        ([1, 4, 1], 5, 2, [[0, 1], [2]]),
+    ],
+)
+def test_grouping_keeps_order_budget_and_item_limit(sizes, budget, max_items, expected):
+    groups = group_by_budget(
+        range(len(sizes)), budget, size=lambda index: sizes[index], max_items=max_items
+    )
+    assert groups == expected

@@ -30,7 +30,7 @@ from .files.io_path import require_sqlite_path
 from .models.glossary import GlossaryTerm
 from .steps.terms import Glossary
 from .text.richtext import RichText, from_json, to_json
-from .text.tokens import count_tokens, render_recent_translations
+from .text.tokens import count_tokens, group_by_budget, render_recent_translations
 from .text.units import Unit, as_translation
 
 _LOGGER = logging.getLogger(__name__)
@@ -319,31 +319,25 @@ class Project:
                 tuple(row)
                 for row in db.execute("SELECT name, digest FROM results WHERE step = ?", (layer,))
             }
-        batches: list[Batch] = []
-        current: list[tuple[_Row, Unit]] = []
-        used = 0
-
-        def flush() -> None:
-            nonlocal used
-            if current:
-                stored, units = zip(*current, strict=True)
-                batches.append(Batch(step, units, stored, self))
-                current.clear()
-            used = 0
-
+        # Runs of consecutive pending units in one group; skipped units do not break a run.
+        runs: list[list[tuple[_Row, Unit]]] = [[]]
         for row in rows:
             if (row["name"], row["digest"]) in done:
-                flush()  # Neighbors of finished text are not consecutive any more.
+                runs.append([])  # Neighbors of finished text are not consecutive any more.
                 continue
             unit = _unit(row)
             if where is not None and not where(unit):
                 continue
-            size = count_tokens(unit.text.text)
-            if current and (unit.group != current[-1][1].group or used + size > tokens):
-                flush()
-            current.append((_Row(row["position"], row["name"], row["digest"]), unit))
-            used += size
-        flush()
+            if runs[-1] and unit.group != runs[-1][-1][1].group:
+                runs.append([])
+            runs[-1].append((_Row(row["position"], row["name"], row["digest"]), unit))
+        batches: list[Batch] = []
+        for run in runs:
+            for group in group_by_budget(
+                run, tokens, size=lambda item: count_tokens(item[1].text.text)
+            ):
+                stored, units = zip(*group, strict=True)
+                batches.append(Batch(step, units, stored, self))
         return batches
 
     def redo(self, step: str, *, where: Callable[[Unit], bool] | None = None) -> int:

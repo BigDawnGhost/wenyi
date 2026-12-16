@@ -797,7 +797,7 @@ PIPELINE_FORMAT_IMPORTS = {
     "ingest.epub_reader": {"peek_epub_title", "read_epub"},
     "ingest.fb2_reader": {"peek_fb2_title"},
     "ingest.pdf_reader": {"cached_epub_source"},
-    "ingest.segmenter": {"batch_segments", "load_document"},
+    "ingest.segmenter": {"load_document"},
     "markup.contracts": {"ANNOTATION_META_KEY"},
     "markup.docx_styles": {
         "merge_align_results",

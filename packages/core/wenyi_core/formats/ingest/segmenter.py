@@ -1,9 +1,7 @@
-"""Dispatch document readers and split translation batches.
+"""Dispatch document readers and split oversized paragraphs.
 load_document selects a reader by extension and optionally splits long segments.
-batch_segments groups chapter segments by a shared token budget and requires equally
-sized model output for alignment. split_long_segments splits oversized segments at
-sentences, marks continuations and lets the writer merge them into the original
-paragraph/EPUB element.
+split_long_segments splits oversized segments at sentences, marks continuations and
+lets the writer merge them into the original paragraph/EPUB element.
 """
 
 from __future__ import annotations
@@ -125,20 +123,3 @@ def load_document(
     if split_segments and split_segments > 0 and not (doc.meta or {}).get("babeldoc"):
         split_long_segments(doc.chapters, split_segments)
     return doc
-
-
-def batch_segments(segments: list[Segment], max_tokens: int) -> list[list[Segment]]:
-    """Group segments into batches by shared token budget (tiktoken cl100k_base)."""
-    batches: list[list[Segment]] = []
-    cur: list[Segment] = []
-    cur_tokens = 0
-    for s in segments:
-        slen = count_tokens(s.source)
-        if cur and cur_tokens + slen > max_tokens:
-            batches.append(cur)
-            cur, cur_tokens = [], 0
-        cur.append(s)
-        cur_tokens += slen
-    if cur:
-        batches.append(cur)
-    return batches

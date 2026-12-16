@@ -17,17 +17,13 @@ from wenyi_core.formats.ingest.epub_package import _decode_markup, _find_opf_pat
 from wenyi_core.formats.ingest.epub_reader import peek_epub_title
 from wenyi_core.formats.ingest.epub_toc import parse_toc_entries
 from wenyi_core.formats.ingest.fb2_reader import read_fb2_binaries
-from wenyi_core.formats.ingest.segmenter import (
-    batch_segments,
-    load_document,
-    split_long_segments,
-)
+from wenyi_core.formats.ingest.segmenter import load_document, split_long_segments
 from wenyi_core.formats.markup.anchors import resolve_epub_href
 from wenyi_core.formats.markup.segments import annotate_epub_resource
 from wenyi_core.glossary.store import source_matches_text
 from wenyi_core.models.document import KIND_HEADING, KIND_TEXT, Chapter, Segment
 from wenyi_core.text.ruby import strip_ruby_markers
-from wenyi_core.text.tokens import count_tokens, split_sentences
+from wenyi_core.text.tokens import count_tokens, group_by_budget, split_sentences
 
 from tests.sample_data import (
     write_cross_resource_toc_epub,
@@ -39,20 +35,6 @@ from tests.sample_data import (
     write_sample_txt,
     write_valid_and_dangling_toc_epub,
 )
-
-
-class TestTokenBudget(unittest.TestCase):
-    def test_batch_segments_uses_token_counts_not_characters(self):
-        # Under cl100k_base these are 2 + 2 + 1 tokens. A 4-token budget packs the
-        # first pair together; a 4-character budget would have split after "hell".
-        segments = [
-            Segment(index=0, source="hello world", kind=KIND_TEXT),
-            Segment(index=1, source="foo bar", kind=KIND_TEXT),
-            Segment(index=2, source="x", kind=KIND_TEXT),
-        ]
-        self.assertEqual([count_tokens(s.source) for s in segments], [2, 2, 1])
-        batches = batch_segments(segments, max_tokens=4)
-        self.assertEqual([[s.index for s in batch] for batch in batches], [[0, 1], [2]])
 
 
 class TestTextIngest(unittest.TestCase):
@@ -134,7 +116,9 @@ class TestTextIngest(unittest.TestCase):
             p = os.path.join(d, "novel.txt")
             write_sample_txt(p)
             doc = load_document(p, "ja", "zh")
-        batches = batch_segments(doc.chapters[0].text_segments, max_tokens=60)
+        batches = group_by_budget(
+            doc.chapters[0].text_segments, 60, size=lambda s: count_tokens(s.source)
+        )
         # Preserve total segment count.
         total = sum(len(b) for b in batches)
         self.assertEqual(total, len(doc.chapters[0].text_segments))

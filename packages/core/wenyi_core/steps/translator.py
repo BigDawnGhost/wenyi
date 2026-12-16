@@ -15,7 +15,12 @@ from ..text.alignment.objects import marked_sources
 from ..text.markers import Marked, elide_markers, mark
 from ..text.richtext import RichText
 from ..text.ruby import strip_ruby_markers
-from ..text.tokens import count_tokens, render_recent_translations, split_sentences
+from ..text.tokens import (
+    count_tokens,
+    group_by_budget,
+    render_recent_translations,
+    split_sentences,
+)
 from ..text.units import Unit, as_rich, unit_list
 from .agents.title_translator import TitleOutputError, TitleTranslator
 from .agents.translator import AlignmentError
@@ -231,18 +236,8 @@ def _slices(index: int, item: Marked, readings: bool, limit: int) -> Iterator[_S
         start = end
 
 
-def _requests(slices: list[_Slice], limit: int) -> Iterator[list[_Slice]]:
-    request: list[_Slice] = []
-    used = 0
-    for piece in slices:
-        tokens = count_tokens(piece.source)
-        if request and used + tokens > limit:
-            yield request
-            request, used = [], 0
-        request.append(piece)
-        used += tokens
-    if request:
-        yield request
+def _requests(slices: list[_Slice], limit: int) -> list[list[_Slice]]:
+    return group_by_budget(slices, limit, size=lambda piece: count_tokens(piece.source))
 
 
 def _joined(parts: list[tuple[str, str]]) -> tuple[str, ...]:

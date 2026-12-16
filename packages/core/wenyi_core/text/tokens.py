@@ -9,14 +9,15 @@ from __future__ import annotations
 
 import re
 from bisect import bisect_left, bisect_right
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from functools import lru_cache
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeVar
 
 if TYPE_CHECKING:
     import tiktoken
 
 ENCODING_NAME = "cl100k_base"
+_T = TypeVar("_T")
 
 # Common sentence-ending punctuation used for splitting long paragraphs.
 _SENT_SPLIT = re.compile(r"(?<=[。．.!！？!?…\n])")
@@ -40,6 +41,35 @@ def count_tokens(text: str) -> int:
 def _encode(text: str) -> list[int]:
     """Treat control-token spellings such as <|endoftext|> as the ordinary text they are."""
     return _encoding().encode(text, disallowed_special=())
+
+
+def group_by_budget(
+    items: Iterable[_T],
+    budget: int,
+    *,
+    size: Callable[[_T], int],
+    max_items: int | None = None,
+) -> list[list[_T]]:
+    """Group items in order into consecutive batches whose sizes add up to at most ``budget``.
+
+    An item starts a new batch when adding it would exceed ``budget`` or the batch already
+    holds ``max_items``. An item larger than the budget forms a batch of its own. Requests are
+    built from these batches, so the boundaries belong to cache identity: keep them stable.
+    """
+    groups: list[list[_T]] = []
+    current: list[_T] = []
+    used = 0
+    for item in items:
+        amount = size(item)
+        full = max_items is not None and len(current) >= max_items
+        if current and (full or used + amount > budget):
+            groups.append(current)
+            current, used = [], 0
+        current.append(item)
+        used += amount
+    if current:
+        groups.append(current)
+    return groups
 
 
 def split_balanced_tokens(text: str, max_tokens: int) -> list[str]:

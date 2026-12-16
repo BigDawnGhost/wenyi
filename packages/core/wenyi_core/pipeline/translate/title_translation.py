@@ -14,6 +14,7 @@ from wenyi_core.glossary import GlossaryStore
 from wenyi_core.models import Chapter, GlossaryTerm
 from wenyi_core.models.document import uses_epub_template
 from wenyi_core.storage import Storage
+from wenyi_core.text.tokens import group_by_budget
 
 
 def _flat(value: object) -> str:
@@ -244,19 +245,7 @@ def plan_titles(
 
 def title_batches(pending: list[TitleRequest]) -> list[list[TitleRequest]]:
     """Keep the established 40-title and 4,000-character request boundaries."""
-    batches: list[list[TitleRequest]] = []
-    current: list[TitleRequest] = []
-    current_chars = 0
-    for item in pending:
-        if current and (len(current) >= 40 or current_chars + len(item.source) > 4000):
-            batches.append(current)
-            current = []
-            current_chars = 0
-        current.append(item)
-        current_chars += len(item.source)
-    if current:
-        batches.append(current)
-    return batches
+    return group_by_budget(pending, 4000, size=lambda item: len(item.source), max_items=40)
 
 
 def _store_navigation_terms(plan: TitlePlan, glossary: Storage | GlossaryStore) -> None:

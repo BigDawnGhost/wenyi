@@ -6,8 +6,8 @@ from copy import deepcopy
 from dataclasses import dataclass
 
 from wenyi_core import Polisher, Translator
-from wenyi_core.formats.ingest.segmenter import batch_segments
 from wenyi_core.models import GlossaryTerm, Segment
+from wenyi_core.text.tokens import count_tokens, group_by_budget
 
 
 @dataclass(frozen=True)
@@ -100,7 +100,9 @@ def resume_batches(segments: list[Segment], max_tokens: int) -> list[list[Segmen
     content. A saved blank string is complete; only None means pending.
     """
     batches: list[list[Segment]] = []
-    for raw_batch in batch_segments(segments, max_tokens):
+    for raw_batch in group_by_budget(
+        segments, max_tokens, size=lambda segment: count_tokens(segment.source)
+    ):
         current: list[Segment] = []
         current_done: bool | None = None
         for segment in raw_batch:
