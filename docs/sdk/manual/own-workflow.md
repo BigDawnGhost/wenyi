@@ -33,7 +33,7 @@ your copy with the original before you upgrade.
 | [translate](../../../packages/core/wenyi_core/pipeline/translate) | Batches, polishing, terms, titles, three-draft translation |
 | [annotate](../../../packages/core/wenyi_core/pipeline/annotate) | Puts notes, links and styles back in place |
 | [review](../../../packages/core/wenyi_core/pipeline/review), [autofix](../../../packages/core/wenyi_core/pipeline/autofix) | Reviews the whole book, corrects it |
-| [finalize](../../../packages/core/wenyi_core/pipeline/finalize) | Writes the output files |
+| [finalize](../../../packages/core/wenyi_core/pipeline/finalize) | Writes the output files with [`BookExport`](../reference/workflow.md#bookexport) |
 
 [orchestrator.py](../../../packages/core/wenyi_core/pipeline/orchestrator.py) calls the stages in
 order. The translation loop is in

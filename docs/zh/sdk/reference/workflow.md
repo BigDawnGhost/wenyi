@@ -41,6 +41,43 @@ workflow.export(source, destination, bilingual=False)  # -> BookResult
 
 更改后的选择只影响尚未翻译的内容；`select` 例外，它还决定已译的内容是否写出。如果设置里关闭了某项工作，却为它提供了提示词，会抛出 `ValueError`。
 
+## BookExport
+
+```python
+wy.BookExport(
+    state,
+    original,
+    format=None,
+    bilingual=False,
+    source_first=False,
+    preserve_source_style=False,
+    about_page=True,
+)
+export.format
+export.policy
+export.check(destination)
+export.write(destination=None, pdf_timeout=600.0)  # -> str
+```
+
+写出内置流程（或[你复制的流程](../manual/own-workflow.md)）保存的书籍状态，一次写一个版本。
+`workflow.export` 和各个应用都通过它写出。创建时会读取整份状态，确定格式和语言计划，但不写任何文件：
+做不到的选择在任何文件出现之前就会报错。
+
+| 参数 | 含义 |
+|---|---|
+| `state` | 书籍状态，即 `wenyi_core.storage` 打开的状态，或它的快照 |
+| `original` | 读取这本书时用的原文件，不能改动 |
+| `format` | `"epub"`、`"docx"`、`"html"`、`"markdown"`、`"txt"` 或 `"pdf"`。不提供时，HTML 和 DOCX 保持原格式，用桥接服务读取的 PDF 写成 PDF，其他写成 EPUB。 |
+| `bilingual`、`source_first` | 原文和译文一起写出，译文在前或原文在前 |
+| `preserve_source_style`、`about_page` | 与 [`output.bilingual_preserve_source_style` 和 `output.about_page`](../../reference/configuration.md#输出) 相同 |
+
+| 成员 | 含义 |
+|---|---|
+| `format` | 将要写出的格式 |
+| `policy` | 这个版本的语言计划。内置流程会在写出之前把它保存到书籍状态里。 |
+| `check(destination)` | 如果 `destination` 是原文件或由原文件生成的文件，抛出 `ValueError`。`write` 自己也会检查；先写到临时文件时再单独调用它。 |
+| `write(destination)` | 写出这个版本并返回路径。不提供路径时写到原文件旁边的 `output/`，例如 `book.zh.epub`。`pdf_timeout` 是桥接服务写出 PDF 最多可用的秒数。 |
+
 ## BookResult
 
 ```python

@@ -77,7 +77,8 @@ def assemble(
     language_policy: PolicyPlan | None = None,
     warnings: list[str] | None = None,
 ) -> str:
-    """Generate translated output, defaulting to PDF for BabelDOC state and EPUB otherwise.
+    """Generate translated output, by default HTML or DOCX for those sources, PDF for BabelDOC
+    state and EPUB otherwise.
     EPUB input reuses the original layout and resources; template-free input produces a
     standard EPUB with headings and paragraphs. TXT and Markdown rebuild chapters. HTML
     prefers source templates and otherwise rebuilds chapters. PDF is only available through

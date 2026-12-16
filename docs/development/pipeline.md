@@ -43,7 +43,7 @@ without the payload. Callback exceptions propagate without retrying the callback
 
 When given a progress callback, Core's `AssemblyService` emits one stage tick,
 `progress(0, 0, "progress.stage.assembling")`, before running the writers for any
-output format. Standalone Web and Desktop exports call the writer directly and
+output format. Standalone Web and Desktop exports write through `BookExport` directly and
 do not emit this Core tick. BabelDOC fillback renders the entire session without
 reporting page progress. Repeating the request re-renders the same PDF rather
 than advancing a chunk; object counts do not measure export progress.
@@ -509,7 +509,8 @@ digest/style caches; an interrupted rebuild must not prematurely commit the new
 checkpoint. Completed targets and glossary notes remain intact.
 
 Export identity is separate and includes actual format/backend and the consistent
-source/target snapshot. Font and source-presentation changes require re-export rather
+source/target snapshot. Every exporter plans an edition with the public `BookExport`, which
+binds this identity before writing; callers persist its `policy` first. Font and source-presentation changes require re-export rather
 than retranslation. Export keeps pending, intentionally empty, and source-fallback
 segments distinct.
 

@@ -538,6 +538,7 @@ OWNERS = {
     "builder": wy.RichTextBuilder,
     "checker": wy.EvidenceReviewer,
     "engine": wy.Engine,
+    "export": wy.BookExport,
     "extractor": wy.TermExtractor,
     "glossary": wy.Glossary,
     "notes": wy.TermNotes,

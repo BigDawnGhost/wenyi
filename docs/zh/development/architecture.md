@@ -38,7 +38,7 @@ BabelDOC 保持外部 HTTP 服务，不成为 Core 的 AGPL 依赖。
 | 提示词与回答协议 | `steps/agents/`，只供步骤使用 |
 | 可续跑状态 | `project.py` |
 | 模型连接与并发 | `llm/connection.py` 把名称和 `Model` 设置转换成各端应用使用的路由配置；`llm/providers/function.py` 让调用方的函数享有与内置 provider 相同的重试、限额和记账。`concurrency.py` 并行执行请求。 |
-| 内置格式 | `formats/documents.py`，建立在 `formats/ingest/`、`formats/assemble/`、`formats/markup/` 和 `formats/pdf_bridge/` 之上 |
+| 内置格式 | `formats/documents.py`，建立在 `formats/ingest/`、`formats/assemble/`、`formats/markup/` 和 `formats/pdf_bridge/` 之上；`formats/book_export.py` 用同一套写出器写出已保存的书籍状态 |
 | 内置流程 | `pipeline/`；`pipeline/workflow.py` 为库的使用者包装它，可更改的选择在 `pipeline/customization.py` |
 
 - **导入路径是 API，目录不是。** 外部程序只从 `wenyi_core` 导入名称。模块可以搬动，
@@ -57,7 +57,7 @@ BabelDOC 保持外部 HTTP 服务，不成为 Core 的 AGPL 依赖。
 - **只有 `pipeline/workflow.py` 和各端应用了解 Orchestrator。** 自定义措辞会成为已冻结语言策略的
   一部分（`i18n/policy/overrides.py`），缓存和已保存的策略因此能够识别它。
 - **导入这个包要保持轻量。** 导入任何子模块都会先执行 `wenyi_core/__init__.py`，
-  所以公开名称在首次使用时才解析。不使用 `read` 和 `write` 时，引擎不加载文档解析器。
+  所以公开名称在首次使用时才解析。不使用 `read`、`write` 和 `BookExport` 时，引擎不加载文档解析器。
 
 所有模型步骤都继承 `steps/base.py` 的 `ModelStep`。子类声明要创建的 Agent，以及哪些提示词模板接收
 `instructions`。只有同时声明了固定输出契约的步骤才接受用 `system` 替换提示词；

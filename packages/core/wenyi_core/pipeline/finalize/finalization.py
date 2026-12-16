@@ -10,6 +10,7 @@ standalone export's snapshot, in memory: what is written follows it, the saved c
 
 from __future__ import annotations
 
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from wenyi_core.events import ProgressFn
@@ -38,18 +39,20 @@ class AssemblyService:
         *,
         input_path: str,
         progress: ProgressFn | None,
-        out_format: str,
+        out_format: str | None,
         out_path: str | NumberedOutput | None,
         policy_store: Storage,
-    ) -> list[str]:
+    ) -> tuple[str, list[str]]:
         """Generate every configured artifact from live state or a read-only snapshot.
+
+        Every edition is planned and its language plan kept before any is written. Without
+        ``out_format`` the state decides. Returns the format and the written paths.
 
         Every configured product is attempted even when an earlier one fails; when any
         product fails, ``ExportPartialError`` carries the per-product manifest so
         callers can report which outputs succeeded and which failed.
         """
-        from wenyi_core.formats.assemble.policy import export_plan
-        from wenyi_core.formats.assemble.writer import assemble, validate_output_path
+        from wenyi_core import BookExport
 
         if progress:
             progress(0, 0, "progress.stage.assembling")
@@ -57,20 +60,20 @@ class AssemblyService:
         do_mono, do_bilingual = out_cfg.mono, out_cfg.bilingual
         if not do_mono and not do_bilingual:
             do_mono = True
-        plans = {}
+        editions: dict[bool, BookExport] = {}
         for bilingual in ([False] if do_mono else []) + ([True] if do_bilingual else []):
-            plans[bilingual] = export_plan(
+            editions[bilingual] = BookExport(
                 store,
-                out_format,
+                input_path,
+                format=out_format,
                 bilingual=bilingual,
-                order=out_cfg.bilingual_order if bilingual else "target_first",
-                preserve_source_style=out_cfg.bilingual_preserve_source_style
-                if bilingual
-                else False,
+                source_first=bilingual and out_cfg.bilingual_order == "source_first",
+                preserve_source_style=bilingual and out_cfg.bilingual_preserve_source_style,
                 about_page=out_cfg.about_page,
             )
-        for plan in plans.values():
-            persist_plan(policy_store, plan)
+        for edition in editions.values():
+            persist_plan(policy_store, edition.policy)
+        written_format = next(iter(editions.values())).format
 
         products: list[tuple[bool, str | None]] = []
         base = out_path.path if isinstance(out_path, NumberedOutput) else out_path
@@ -78,52 +81,37 @@ class AssemblyService:
             products.append((False, base))
         if do_bilingual:
             products.append((True, bilingual_out_path(base) if base else None))
+        timeout = self._runtime.config.pipeline.babeldoc_timeout
         outputs: list[str] = []
         outcomes: list[ExportProductOutcome] = []
         first_error: Exception | None = None
         for bilingual, product_out_path in products:
             label = "bilingual" if bilingual else "monolingual"
-
-            def render(destination: str | None) -> str:
-                return assemble(
-                    store,
-                    input_path,
-                    out_path=destination,
-                    out_format=out_format,
-                    bilingual=bilingual,
-                    order=out_cfg.bilingual_order if bilingual else "target_first",
-                    preserve_source_style=out_cfg.bilingual_preserve_source_style
-                    if bilingual
-                    else False,
-                    about_page=out_cfg.about_page,
-                    babeldoc_timeout=self._runtime.config.pipeline.babeldoc_timeout,
-                    language_policy=plans[bilingual],
-                )
-
+            write = partial(editions[bilingual].write, pdf_timeout=timeout)
             try:
                 if isinstance(out_path, NumberedOutput) and product_out_path is not None:
-                    validate_output_path(store, store.load_manifest(), input_path, product_out_path)
+                    editions[bilingual].check(product_out_path)
                     path = out_path.publish(
-                        render,
+                        write,
                         bilingual=bilingual,
                         include_bilingual=do_bilingual,
                     )
                 else:
-                    path = render(product_out_path)
+                    path = write(product_out_path)
             except Exception as error:
                 outcomes.append(
                     ExportProductOutcome(
-                        label, out_format, error=str(error) or type(error).__name__
+                        label, written_format, error=str(error) or type(error).__name__
                     )
                 )
                 if first_error is None:
                     first_error = error
                 continue
             outputs.append(path)
-            outcomes.append(ExportProductOutcome(label, out_format, output=path))
+            outcomes.append(ExportProductOutcome(label, written_format, output=path))
         if first_error is not None:
             raise ExportPartialError(outcomes) from first_error
-        return outputs
+        return written_format, outputs
 
     def assemble_live(
         self,
@@ -137,14 +125,10 @@ class AssemblyService:
         """Export under the book run lock, adding the assembly lock to serialize output
         writers.
         """
-        from wenyi_core.formats.assemble.writer_common import default_output_format
-
         with store.assemble_lock():
             # Export rereads the source template; validate before and after to detect replacement during the run.
             self._runtime.ensure_store_source(store, input_path)
-            if out_format is None:
-                out_format = default_output_format(store.load_manifest())
-            outputs = self.assemble_outputs(
+            out_format, outputs = self.assemble_outputs(
                 store,
                 input_path=input_path,
                 progress=progress,
@@ -168,19 +152,15 @@ class AssemblyService:
         """Capture an immutable snapshot under the assembly lock and validate source hashes
         around rendering.
         """
-        from wenyi_core.formats.assemble.writer_common import default_output_format
-
         with store.assemble_lock():
             snapshot = store.create_export_snapshot(actual_sha256=source_sha256(input_path))
             if (select := self._runtime.customization.select) is not None:
                 snapshot = _selected(snapshot, store.load_annotation_contexts(), select)
             self._runtime.apply_manifest_languages(snapshot.load_manifest())
-            if out_format is None:
-                out_format = default_output_format(snapshot.load_manifest())
 
             # The source may change while waiting for another export; validate again immediately before rendering.
             self._runtime.ensure_store_source(store, input_path)
-            outputs = self.assemble_outputs(
+            out_format, outputs = self.assemble_outputs(
                 snapshot,
                 input_path=input_path,
                 progress=progress,

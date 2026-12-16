@@ -31,14 +31,18 @@ def _service(mono: bool = True, bilingual: bool = True) -> AssemblyService:
 
 
 def _run(service: AssemblyService, tmp_path) -> list[str]:
-    return service.assemble_outputs(
-        cast(Storage, object()),  # store; only passed to the patched plan/persist helpers
+    # The store only answers the manifest; planning, persisting and writing are patched.
+    store = SimpleNamespace(load_manifest=lambda: {"fmt": "epub", "meta": {}})
+    out_format, outputs = service.assemble_outputs(
+        cast(Storage, store),
         input_path=str(tmp_path / "src.epub"),
         progress=None,
         out_format="epub",
         out_path=str(tmp_path / "out.epub"),
         policy_store=cast(Storage, object()),
     )
+    assert out_format == "epub"
+    return outputs
 
 
 @pytest.fixture()

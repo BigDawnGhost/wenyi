@@ -32,7 +32,7 @@ from my_workflow.workflow import BookWorkflow
 | [translate](../../../../packages/core/wenyi_core/pipeline/translate) | 批次、润色、术语、标题、三译合润 |
 | [annotate](../../../../packages/core/wenyi_core/pipeline/annotate) | 把注释、链接和样式放回原位 |
 | [review](../../../../packages/core/wenyi_core/pipeline/review)、[autofix](../../../../packages/core/wenyi_core/pipeline/autofix) | 审校全书，并加以修订 |
-| [finalize](../../../../packages/core/wenyi_core/pipeline/finalize) | 写出成品文件 |
+| [finalize](../../../../packages/core/wenyi_core/pipeline/finalize) | 用 [`BookExport`](../reference/workflow.md#bookexport) 写出成品文件 |
 
 [orchestrator.py](../../../../packages/core/wenyi_core/pipeline/orchestrator.py) 按顺序调用各个阶段。翻译循环在
 [translation.py](../../../../packages/core/wenyi_core/pipeline/translate/translation.py) 里，

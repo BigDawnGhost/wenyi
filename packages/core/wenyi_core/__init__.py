@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from .concurrency import parallel
     from .engine import Engine
+    from .formats.book_export import BookExport
     from .formats.documents import read, write
     from .formats.pdf_bridge.settings import PdfBridge
     from .llm.connection import Model, Reply
@@ -62,6 +63,7 @@ __all__ = [
     "Aligner",
     "Analyst",
     "Batch",
+    "BookExport",
     "BookResult",
     "BookWorkflow",
     "Draft",
@@ -114,6 +116,7 @@ _EXPORTS = {
     "Aligner": "steps.aligner",
     "Analyst": "steps.analyst",
     "Batch": "project",
+    "BookExport": "formats.book_export",
     "BookResult": "pipeline.workflow",
     "BookWorkflow": "pipeline.workflow",
     "Draft": "steps.translator",

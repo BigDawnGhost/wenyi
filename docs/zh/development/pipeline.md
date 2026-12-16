@@ -37,7 +37,7 @@ Runtime 提供配置、冻结语言计划、存储及一个路由模型客户端
 
 提供进度回调时，Core 的 `AssemblyService` 在调用 writer 前报告一次阶段级进度
 `progress(0, 0, "progress.stage.assembling")`，不限于 PDF。Web 与 Desktop 的独立导出
-直接调用 writer，不发送这条 Core 进度。BabelDOC 每次回填都会渲染整个会话，不报告页级进度。
+直接通过 `BookExport` 写出，不发送这条 Core 进度。BabelDOC 每次回填都会渲染整个会话，不报告页级进度。
 重复发送当前请求只是重渲同一份 PDF，不会推进一个分块；对象数量也不能衡量导出进度。
 
 <a id="initialization"></a>
@@ -412,6 +412,7 @@ Agent 消费冻结提示词计划，格式写入器的适配器执行选中的�
 重建中断不能提前提交新检查点。已完成 target 和术语备注保留。
 
 导出身份独立，绑定实际格式／后端及一致原译文快照。
+所有导出方都用公开的 `BookExport` 规划版本，它在写出前绑定这一身份；调用方先保存其 `policy`。
 字体和原文展示变化只需重新导出，无需重译。
 导出保留待译、有意为空及原文回退的不同身份。
 

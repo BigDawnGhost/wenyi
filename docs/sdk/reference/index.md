@@ -23,6 +23,6 @@ Argument types are in the source files and in the hints of your editor.
 | [Text and units](text.md) | `Unit`, `RichText`, `RichTextBuilder`, `Span`, `Placeholder`, `protect`, `split_text`, `join_text`, `OBJECT_CHAR` |
 | [Glossary](glossary.md) | `Glossary`, `Term` |
 | [Reading and writing](documents.md) | `read`, `write`, `PdfBridge` |
-| [Built-in workflow](workflow.md) | `BookWorkflow`, `BookResult` |
+| [Built-in workflow](workflow.md) | `BookWorkflow`, `BookExport`, `BookResult` |
 | [Errors](errors.md) | `TranslationError`, `ReviewOutputError`, `PrecisionError`, `TitleOutputError` |
 | [Steps](steps.md) | `ModelStep`, `Translator`, `PrecisionTranslator`, `Aligner`, `Polisher`, `Reviewer`, `EvidenceReviewer`, `Reviser`, `TermExtractor`, `TermNotes`, `Analyst`, `detect_language`, `Draft`, `PrecisionInputs`, `ProvisionalPatch`, `ReviewFixerProtocolError`, `NoteWindow`, `TranslatedSegmentEvidence` |

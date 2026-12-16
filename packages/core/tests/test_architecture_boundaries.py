@@ -790,9 +790,6 @@ WORKFLOW_FOUNDATION = (
 # is left here connects *saved book state* (paragraph metadata, derived EPUBs) to readers and
 # writers. This list may only shrink: give an outside workflow the same ability instead.
 PIPELINE_FORMAT_IMPORTS = {
-    "assemble.policy": {"export_plan"},
-    "assemble.writer": {"assemble", "validate_output_path"},
-    "assemble.writer_common": {"default_output_format"},
     "documents": {"paragraph_units"},
     "ingest.epub_reader": {"peek_epub_title", "read_epub"},
     "ingest.fb2_reader": {"peek_fb2_title"},
@@ -890,7 +887,7 @@ def test_the_engine_loads_no_document_parser_and_costs_nothing_until_used():
     used = _modules_after(
         "import wenyi_core as wy;"
         "[getattr(wy, name) for name in wy.__all__ if name not in "
-        "('read', 'write', 'PdfBridge', 'BookResult', 'BookWorkflow')]"
+        "('read', 'write', 'PdfBridge', 'BookExport', 'BookResult', 'BookWorkflow')]"
     )
     assert "wenyi_core.steps.translator" in used
     unwanted = ("lxml", "bs4", "pypdf", "wenyi_core.pipeline", "wenyi_core.formats")

@@ -49,8 +49,7 @@ def render_export(
     preserve_source_style: bool = False,
 ) -> str:
     """Return a complete private output; only the coordinator may publish it."""
-    from wenyi_core.formats.assemble.policy import export_plan
-    from wenyi_core.formats.assemble.writer import assemble
+    from wenyi_core import BookExport
     from wenyi_core.pipeline.prepare.input_preparation import load_parsed_document
     from wenyi_core.storage.language_policies import persist_plan
     from wenyi_core.storage.run_store import ExportSnapshotStore, source_sha256
@@ -80,27 +79,17 @@ def render_export(
             )
             del document
         with storage.assemble_lock():
-            plan = export_plan(
-                snapshot,
-                fmt,
-                bilingual=bilingual,
-                order=order,
-                preserve_source_style=preserve_source_style,
-                about_page=about_page,
-            )
-            persist_plan(storage, plan)
-            assemble(
+            edition = BookExport(
                 snapshot,
                 source,
-                out_path=out_path,
-                out_format=fmt,
+                format=fmt,
                 bilingual=bilingual,
-                order=order,
-                about_page=about_page,
+                source_first=order == "source_first",
                 preserve_source_style=preserve_source_style,
-                babeldoc_timeout=config.pipeline.babeldoc_timeout,
-                language_policy=plan,
+                about_page=about_page,
             )
+            persist_plan(storage, edition.policy)
+            edition.write(out_path, pdf_timeout=config.pipeline.babeldoc_timeout)
         if source_sha256(source) != source_digest:
             raise ValueError("Source changed during export; ensure the file is stable and retry")
         return out_path

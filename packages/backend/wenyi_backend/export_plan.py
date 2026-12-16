@@ -49,7 +49,7 @@ def export_input(
 def resolve_export(project: dict, manifest: dict | None, body: ExportRequest) -> tuple[str, dict]:
     if manifest is None:
         raise ApiError(SOURCE_NOT_READY, 409, "Parse the source before exporting")
-    fmt = body.format or ("docx" if project["fmt"] == "docx" else default_output_format(manifest))
+    fmt = body.format or default_output_format(manifest)
     try:
         output_backend(manifest, fmt)
     except ValueError as error:

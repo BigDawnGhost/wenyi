@@ -42,8 +42,8 @@ def output_backend(manifest: dict, fmt: str) -> str:
 
 def default_output_format(manifest: dict) -> str:
     """Select the export format from the backend recorded in the same state snapshot."""
-    if manifest.get("fmt") == "html":
-        return "html"
+    if manifest.get("fmt") in {"html", "docx"}:
+        return manifest["fmt"]
     return "pdf" if supports_pdf_export(manifest) else "epub"
 
 

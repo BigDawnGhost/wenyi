@@ -15,6 +15,7 @@ import pytest
 from bs4 import BeautifulSoup
 from bs4.element import Comment
 from wenyi_cli.commands.validation import runstore_for
+from wenyi_core import BookExport
 from wenyi_core.config import Config
 from wenyi_core.formats.assemble.epub_package import EpubChapter, EpubTocEntry, write_epub
 from wenyi_core.formats.assemble.writer import assemble
@@ -400,6 +401,8 @@ class TestPdfIngest(unittest.TestCase):
                 Orchestrator(config, client=FakeClient(), storage=store).prepare(pdf_path)
             with pytest.raises(ValueError, match="retired HTML format"):
                 assemble(store, pdf_path, out_path=output_path, out_format="epub")
+            with pytest.raises(ValueError, match="retired HTML format"):
+                BookExport(store, pdf_path)
             self.assertEqual(store.load_manifest(), before)
             self.assertFalse(os.path.exists(output_path))
 
