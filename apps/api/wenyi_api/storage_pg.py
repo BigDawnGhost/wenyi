@@ -290,7 +290,7 @@ class PostgresStorage:
                 raise KeyError(f"project {self.project_id} not found")
             chapters = conn.execute(
                 """SELECT seq,title,href,status,title_translated,
-                review_status,manifest_entry FROM chapters WHERE project_id=%s ORDER BY seq""",
+                manifest_entry FROM chapters WHERE project_id=%s ORDER BY seq""",
                 (self.project_id,),
             ).fetchall()
         manifest = dict(row[0] or {})
@@ -311,8 +311,8 @@ class PostgresStorage:
         manifest["meta"] = manifest.get("meta") or {}
         manifest["chapters"] = []
         for ch in chapters:
-            entry = dict(ch[6] or {})
-            entry.update(index=ch[0], title=ch[1], href=ch[2], status=ch[3], review_status=ch[5])
+            entry = dict(ch[5] or {})
+            entry.update(index=ch[0], title=ch[1], href=ch[2], status=ch[3])
             if ch[4] is not None:
                 entry["title_translated"] = ch[4]
             manifest["chapters"].append(entry)
@@ -349,10 +349,10 @@ class PostgresStorage:
             for entry in manifest.get("chapters", []):
                 conn.execute(
                     """INSERT INTO chapters(project_id,seq,title,href,status,
-                    title_translated,review_status,manifest_entry) VALUES(%s,%s,%s,%s,%s,%s,%s,%s)
+                    title_translated,manifest_entry) VALUES(%s,%s,%s,%s,%s,%s,%s)
                     ON CONFLICT(project_id,seq) DO UPDATE SET title=EXCLUDED.title,
                     href=EXCLUDED.href,status=EXCLUDED.status,title_translated=EXCLUDED.title_translated,
-                    review_status=EXCLUDED.review_status,manifest_entry=EXCLUDED.manifest_entry""",
+                    manifest_entry=EXCLUDED.manifest_entry""",
                     (
                         self.project_id,
                         entry["index"],
@@ -360,7 +360,6 @@ class PostgresStorage:
                         entry.get("href"),
                         entry.get("status", "pending"),
                         entry.get("title_translated"),
-                        entry.get("review_status", "pending"),
                         Jsonb(entry),
                     ),
                 )
@@ -369,13 +368,6 @@ class PostgresStorage:
         with self.state_lock(), self._conn as conn:
             conn.execute(
                 "UPDATE chapters SET status=%s WHERE project_id=%s AND seq=%s",
-                (status, self.project_id, ci),
-            )
-
-    def set_chapter_review_status(self, ci: int, status: str) -> None:
-        with self.state_lock(), self._conn as conn:
-            conn.execute(
-                "UPDATE chapters SET review_status=%s WHERE project_id=%s AND seq=%s",
                 (status, self.project_id, ci),
             )
 

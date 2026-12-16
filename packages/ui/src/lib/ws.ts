@@ -42,7 +42,6 @@ function changedSnapshots(kind: string): string[] {
     case "progress":
     case "pipeline": return [];
     case "translation":
-    case "chapter_translation":
     case "batch": return ["chapters", "stats"];
     case "chapter": return ["project", "chapters", "stats"];
     case "parse":
@@ -65,8 +64,8 @@ function fieldsDiffer(
 export function useProjectProgress(pid: string | undefined) {
   const qc = useQueryClient();
   const [msg, setMsg] = useState<ProgressMessage | null>(null);
-  // A terminal failure is not progress: it is kept apart so the stage label in
-  // `msg` stays readable while the reason is shown next to it.
+  // A terminal failure is not progress: it is kept apart so the phases can
+  // still read the last stage's counts in `msg` while the reason is shown.
   const [failure, setFailure] = useState<ProgressMessage | null>(null);
   const [connected, setConnected] = useState(false);
   const wsRef = useRef<WebSocket | null>(null);
@@ -195,7 +194,7 @@ export function useProjectProgress(pid: string | undefined) {
                 incoming.chapters.some((entry, index) => !entry || typeof entry !== "object" ||
                   fieldsDiffer(chapters[index], entry as Record<string, unknown>, [
                     "index", "title", "title_translated", "status", "word_count",
-                    "target_word_count", "review_status", "review_issue_count",
+                    "target_word_count",
                   ]))
               );
               // A pre-subscription read may have missed a change. Compare only;
@@ -225,8 +224,8 @@ export function useProjectProgress(pid: string | undefined) {
             // The frame is the only place the reason survives: the persisted
             // project row keeps a status, not the code the run failed with.
             // It is held beside `msg` rather than replacing it, because the
-            // current stage label is the last readable sign of work done and
-            // the panel still shows it after the failure.
+            // last stage's counts are the readable sign of work done and the
+            // phases still show them after the failure.
             setFailure({
               kind: "error",
               project_id: incoming.project_id,

@@ -58,7 +58,7 @@ def _reconcile_running(pid: str, runs: list[dict]) -> None:
         if (
             job
             and job["project_id"] == pid
-            and job["kind"] in {"translation", "chapter_translation", "review"}
+            and job["kind"] in {"translation", "review"}
             and job["status"] in {"paused", "interrupted", "error"}
         ):
             run["status"] = job["status"]
@@ -76,7 +76,7 @@ def _reconcile_running(pid: str, runs: list[dict]) -> None:
         # Older artifacts have only scoped Review events. The newest matching
         # invocation wins, including a live resume of a previously paused Review.
         for job in repository.list_jobs(pid):
-            if job["kind"] in {"translation", "chapter_translation", "review"}:
+            if job["kind"] in {"translation", "review"}:
                 rid = repository.job_review_id(job["id"])
                 if rid in legacy:
                     apply(legacy.pop(rid), job)
@@ -150,11 +150,10 @@ def edit_segment(pid: str, ci: int, seg_idx: int, body: SegmentEdit) -> dict:
         if before == body.target:
             return {"ok": True, "index": seg_idx}
         segment.target = body.target
-        chapter.meta.pop("review_passed", None)
+        # The latest review judged the text as it was; its findings no longer apply.
         chapter.meta["review_invalidated_at"] = datetime.now(timezone.utc).isoformat()
         with storage.state_lock():
             storage.save_chapter(chapter, revision_kind="manual")
-            storage.set_chapter_review_status(ci, "pending")
             storage.log_event(
                 "manual_translation_edited",
                 chapter=ci,
@@ -178,23 +177,3 @@ def segment_history(pid: str, ci: int, seg_idx: int) -> list[dict]:
         raise ApiError(SEGMENT_NOT_FOUND, 404, "segment not found") from None
     finally:
         storage.close()
-
-
-@router.post("/{ci}/complete")
-def mark_reviewed(pid: str, ci: int) -> dict:
-    with project_write(pid) as (_project, storage):
-        if not storage.exists():
-            raise HTTPException(409, "Prepare the book before marking review complete")
-        try:
-            chapter = storage.load_chapter(ci)
-        except (KeyError, FileNotFoundError):
-            raise ApiError(CHAPTER_NOT_FOUND, 404, "chapter not found") from None
-        if any(segment.target is None for segment in chapter.text_segments):
-            raise HTTPException(409, "Translate every text segment before marking review complete")
-        chapter.meta["review_passed"] = True
-        chapter.meta["manual_reviewed_at"] = datetime.now(timezone.utc).isoformat()
-        with storage.state_lock():
-            storage.save_chapter(chapter)
-            storage.set_chapter_review_status(ci, "completed")
-            storage.log_event("manual_review_completed", chapter=ci)
-    return {"ok": True, "chapter": ci, "review_passed": True}

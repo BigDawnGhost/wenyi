@@ -54,11 +54,6 @@ async def run_translation(ctx, *, project_id: str, run_id: str | None = None, **
 
 
 @_worker_entry
-async def run_chapter_translation(ctx, *, project_id: str, run_id: str | None = None, **params):
-    await _run("chapter_translation", project_id, run_id, params)
-
-
-@_worker_entry
 async def run_review(ctx, *, project_id: str, run_id: str | None = None, **params):
     await _run("review", project_id, run_id, params)
 

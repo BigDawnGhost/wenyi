@@ -8,7 +8,6 @@ from typing import Any, Literal, Optional
 
 from psycopg import Connection
 from psycopg.types.json import Jsonb
-from wenyi_backend.chapter_state import chapter_review_state
 from wenyi_backend.ports.projects import RUNNING_PROJECT_STATUSES
 from wenyi_core.storage.chapter_reading import SOURCE_WHITESPACE
 
@@ -197,7 +196,7 @@ def set_project_source(
 
 
 def chapter_summaries(pid: str) -> list[dict]:
-    """Return chapter summaries with source/target counts and review status."""
+    """Return chapter summaries with source/target paragraph counts."""
     with _conn() as c:
         rows = c.execute(
             """SELECT ch.seq, ch.title, ch.title_translated, ch.status,
@@ -206,23 +205,10 @@ def chapter_summaries(pid: str) -> list[dict]:
                           AND btrim(s.source,%s)<>'') AS src_words,
                       (SELECT COUNT(*) FROM segments s
                         WHERE s.project_id=ch.project_id AND s.chapter_seq=ch.seq
-                          AND btrim(s.source,%s)<>'' AND s.target IS NOT NULL) AS tgt_words,
-                      ch.review_status,ch.meta
+                          AND btrim(s.source,%s)<>'' AND s.target IS NOT NULL) AS tgt_words
                  FROM chapters ch WHERE ch.project_id=%s ORDER BY ch.seq""",
             (SOURCE_WHITESPACE, SOURCE_WHITESPACE, pid),
         ).fetchall()
-        latest = c.execute(
-            """SELECT value FROM artifacts WHERE project_id=%s
-                AND key ~ '^reviews/review-[^/]+/result[.]json$'
-                ORDER BY key DESC LIMIT 1""",
-            (pid,),
-        ).fetchone()
-    review = latest[0] if latest and isinstance(latest[0], dict) else {}
-    counts: dict[int, int] = {}
-    for issue in review.get("issues") or []:
-        chapter = issue.get("chapter")
-        if isinstance(chapter, int):
-            counts[chapter] = counts.get(chapter, 0) + 1
     return [
         {
             "index": r[0],
@@ -231,10 +217,6 @@ def chapter_summaries(pid: str) -> list[dict]:
             "status": r[3] or "pending",
             "word_count": r[4] or 0,
             "target_word_count": r[5] or 0,
-            "review_issue_count": counts.get(r[0], 0)
-            if chapter_review_state(review, r[7] or {}, r[6])[1]
-            else 0,
-            "review_status": chapter_review_state(review, r[7] or {}, r[6])[0],
         }
         for r in rows
     ]

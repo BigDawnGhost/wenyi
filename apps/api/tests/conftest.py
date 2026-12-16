@@ -144,7 +144,6 @@ def domain_client(pg_storage, pg_pool, monkeypatch):
         queued.append({"pid": pid, "kind": kind, "params": params})
         return {"job_id": "queued-task", "project_id": pid, "kind": kind}
 
-    monkeypatch.setattr(chapters, "start_job", start)
     monkeypatch.setattr(review, "start_job", start)
     app = FastAPI()
     app.add_middleware(

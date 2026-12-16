@@ -133,8 +133,16 @@ Review 问题仅在展开后加载。
 | `button` | 共享按钮基础组件 |
 
 新增共享结构 slot 时同步此表。测试通过 slot 定位结构区域，通过 ARIA 角色和可访问名
-定位交互，不依赖工具类或偶然的 DOM 嵌套。`data-route-pending` 和 Desktop
-`data-runtime-state` 等专用标记表达生命周期，不表达外观。
+定位交互，不依赖工具类或偶然的 DOM 嵌套。`data-route-pending`、Desktop
+`data-runtime-state` 和总览的 `data-progress-connection`（`live` 或 `polling`）
+等专用标记表达生命周期，不表达外观。
+
+`page.header` 中的操作使用共享 `Button`（链接用 `buttonVariants`）的
+`variant="outline"` 并显示文字，与项目列表的创建项目按钮一致；文字旁的图标为
+`h-4 w-4` 且 `aria-hidden`。随任务改变作用的控件（如总览的开始、暂停、恢复）保持
+同一个元素，只切换文字和图标，悬停状态因此不会丢失。请求进行中设置 `aria-busy`
+并忽略重复点击，不改为 `disabled`。没有可执行的操作时（如全书已完成）直接不显示，
+不显示禁用按钮。
 
 ## 样式
 

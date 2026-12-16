@@ -137,7 +137,7 @@ PHASES = frozenset(
         "autofix",
     }
 )
-KINDS = frozenset({"parse", "prepare", "translation", "chapter_translation", "review", "export"})
+KINDS = frozenset({"parse", "prepare", "translation", "review", "export"})
 _scope: ContextVar[tuple[Reporter | None, dict[str, str]]] = ContextVar(
     "desktop_diagnostics", default=(None, {})
 )

@@ -168,8 +168,18 @@ and primitives define the core vocabulary:
 
 Register new shared structural slots in this table. Tests should locate structural
 regions by slots and interactions by ARIA role plus accessible name, not utility
-classes or incidental DOM nesting. Dedicated markers such as `data-route-pending`
-and Desktop `data-runtime-state` describe lifecycle state, not visual appearance.
+classes or incidental DOM nesting. Dedicated markers such as `data-route-pending`,
+Desktop `data-runtime-state` and the overview's `data-progress-connection`
+(`live` or `polling`) describe lifecycle state, not visual appearance.
+
+Actions in `page.header` use the shared `Button` (or `buttonVariants` on a link) with
+`variant="outline"` and a visible label, as on the project list's create action; an
+icon beside the label is `h-4 w-4` and `aria-hidden`. A control whose role changes
+with the task, such as the overview's start/pause/resume, stays one element and
+swaps its label and icon, so the hover state survives the switch. While its request
+runs it sets `aria-busy` and ignores repeat presses instead of becoming `disabled`.
+When no action applies, as on a finished book, leave the control out rather than
+showing it disabled.
 
 ## Styling
 

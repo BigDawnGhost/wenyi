@@ -556,13 +556,15 @@ def test_postgres_dal_config_job_identity_errors_and_review_summary(
     later = dal.create_job(pid, "review", "queue-2", run_id="run-2")
     dal.set_job_status(later, "done")
     assert dal.latest_resumable_job(pid) is None
-    assert dal.chapter_summaries(pid)[0]["review_status"] == "pending"
-    pg_storage.write_artifact(
-        "reviews/review-2026/result.json",
-        {"status": "completed", "issues": [{"chapter": 0, "index": 0}]},
-    )
-    summary = dal.chapter_summaries(pid)[0]
-    assert summary["review_status"] == "completed" and summary["review_issue_count"] == 1
+    # Summaries carry counts only; review findings are read with the chapter.
+    assert set(dal.chapter_summaries(pid)[0]) == {
+        "index",
+        "title",
+        "title_translated",
+        "status",
+        "word_count",
+        "target_word_count",
+    }
 
 
 def test_postgres_initialization_preserves_only_matching_preview(pg_storage, pg_pool, tmp_path):

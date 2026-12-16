@@ -19,7 +19,7 @@ Web and Desktop share this workflow but keep separate projects and settings. Use
 
 Translation style, three drafts, and incremental notes are fixed once the project is created. To change the source file or target language after preparation, create a new project.
 
-Parsing continues after the project opens. When it finishes, choose **Read contents & source**; this does not require a translation model. Titles and translations become editable after preparation.
+Parsing continues after the project opens. When it finishes, open **Contents & titles** in the sidebar to read the source; this does not require a translation model. Titles and translations become editable after preparation.
 
 Closing the dialog during an upload does not cancel it, so the project may still appear. If a Desktop upload fails, select the file again before retrying.
 
@@ -50,11 +50,11 @@ By default, whole-book understanding, polishing, Review, and Autofix are on. **R
 
 ## Translate, pause, and resume
 
-Start translation from the project overview. **Current workflow** shows the current task, stage, progress, and token usage. A dash (`—`) means the provider has not reported a value. Token counts are not a bill.
+Start translation with the button at the top right of the project overview. The same button pauses a running task and resumes a paused or failed one; it is gone once the book is finished. The workflow card shows the book's three phases (preparation, translation, and review) with saved paragraphs counted under translation. While a task runs, a line below them shows the current stage; when a task stops with a reason, the reason appears there instead. Review reads **Off** when the project's workflow leaves it out. Token usage and run time follow. A dash (`—`) means the provider has not reported a value. Token counts are not a bill.
 
 - **Pause:** choose **Pause** and wait for **Paused** before editing. Saved progress is kept. Unfinished work may run again, and the provider may still bill a request already sent.
-- **Resume:** choose **Resume** to continue the interrupted task. Completed work is reused.
-- **After a failure:** read the reason in the overview, fix it, and resume. For a failed export, create a new export.
+- **Resume:** choose **Resume task** to continue the interrupted task. Completed work is reused.
+- **After a failure:** read the reason under the phases in the overview, fix it, and resume. For a failed export, create a new export.
 - **No recent update:** after two minutes without a stage update, the overview links to the event log. The task may simply be slow and is not stopped.
 
 While a task is queued, running, or stopping, you can read, copy, and export saved work, but not edit the project. If it was changed in another window, refresh to see the latest version.

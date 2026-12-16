@@ -192,7 +192,7 @@ SQLite 锁、占位文件及分时复制的 WAL 可能破坏一致性。应用�
 ## 并行工作流与退出排空
 
 [LocalRuntime](../../../apps/desktop/backend/wenyi_desktop/local_runtime.py#L197)
-监管跨项目独立执行的解析、准备、翻译、章节翻译和 Review。派发前先持久化 job/run
+监管跨项目独立执行的解析、准备、翻译和 Review。派发前先持久化 job/run
 身份和配置快照，准入失败需补偿。同一项目的冲突写入仍然互斥。
 
 每次调用独占一个异步监管任务和

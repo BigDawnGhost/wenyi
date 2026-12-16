@@ -15,7 +15,7 @@ test("ordinary progress displays its label without refreshing unrelated snapshot
       reads.push(new URL(req.url()).pathname);
   });
   await page.goto(`/projects/${pid}`);
-  await expect(page.getByText("24 / 24", { exact: true })).toBeVisible();
+  await expect(page.getByText("24 / 24 paragraphs", { exact: true })).toBeVisible();
   await expect(page.getByRole("status")).toContainText("Waiting for progress updates");
   await expect.poll(() => !!socket).toBe(true);
   await page.clock.pauseAt(new Date("2025-01-01T00:01:00Z"));
@@ -141,7 +141,7 @@ test("socket events refresh saved batch counts, usage, and final state", async (
     socket = ws;
   });
   await page.goto(`/projects/${pid}`);
-  await expect(page.getByText("0 / 12", { exact: true })).toBeVisible();
+  await expect(page.getByText("0 / 12 paragraphs", { exact: true })).toBeVisible();
   const metrics = page
     .getByRole("region", { name: "Total usage & run time" })
     .locator("dl");
@@ -160,7 +160,7 @@ test("socket events refresh saved batch counts, usage, and final state", async (
     }),
   );
   await page.clock.runFor(1000);
-  await expect(page.getByText("4 / 12", { exact: true })).toBeVisible();
+  await expect(page.getByText("4 / 12 paragraphs", { exact: true })).toBeVisible();
   await expect(metrics).toContainText("1,234");
   await expect(page.getByRole("status")).toContainText("Batch saved");
   // Background statistics updates must not replace the latest stage label.
@@ -178,11 +178,13 @@ test("socket events refresh saved batch counts, usage, and final state", async (
     JSON.stringify({ kind: "state", project_id: pid, run_id: "run-a" }),
   );
   await page.clock.runFor(1000);
-  await expect(page.getByText("12 / 12", { exact: true })).toBeVisible();
+  await expect(page.getByText("12 / 12 paragraphs", { exact: true })).toBeVisible();
   await expect(metrics).toContainText("3,456");
+  // A finished book offers no task control: the pause button leaves, and
+  // nothing takes its place.
   await expect(
-    page.getByRole("button", { name: "Start translation", exact: true }),
-  ).toBeVisible();
+    page.locator('[data-slot="page.header"]').getByRole("button"),
+  ).toHaveCount(0);
   socket!.send(
     JSON.stringify({
       kind: "translation",
@@ -328,36 +330,38 @@ test("newer cached progress wins and reconnecting refreshes without a page reloa
   await expect(page.getByRole("status")).toContainText(latest);
   await current.close();
   await page.clock.runFor(100);
-  await expect(page.getByText("Progress connection: Polling")).toBeVisible();
+  await expect(page.locator('[data-progress-connection="polling"]')).toBeVisible();
   latest = "Recovered stage";
   await page.clock.runFor(1500);
   await expect.poll(() => auth.length).toBe(2);
   await expect(page.getByRole("status")).toContainText(latest);
 });
-test("an error event from the worker keeps the last stage readable", async ({
+test("a worker failure replaces the stage line until the next run starts", async ({
   page,
 }) => {
   await page.clock.install();
   await fakeApi(page);
   let socket: WebSocketRoute | undefined;
   let workflowReads = 0;
+  let current = { status: "running", run_id: "run-a" };
   await page.route(`**/api/projects/${pid}`, (route) =>
-    route.fulfill({ json: { ...project, status: "translating" } }),
+    route.fulfill({
+      json: { ...project, status: current.status === "error" ? "error" : "translating" },
+    }),
   );
-  // Pin the workflow to a running state with no persisted progress, so the
-  // stage text can only come from the socket events this test sends.
+  // No persisted progress, so the stage text can only come from the socket
+  // events this test sends.
   await page.route(`**/api/projects/${pid}/workflow`, (route) => {
     workflowReads++;
-    return route.fulfill({
-      json: { ...workflow, status: "running", run_id: "run-a", progress: null },
-    });
+    return route.fulfill({ json: { ...workflow, ...current, progress: null } });
   });
   await page.routeWebSocket("**/ws/projects/*/progress", (ws) => {
     // A routed socket can exist before React's live subscription is ready.
     ws.onMessage(() => { socket = ws; });
   });
   await page.goto(`/projects/${pid}`);
-  await expect(page.getByRole("status")).toContainText("Waiting for progress updates");
+  const panel = page.getByRole("region", { name: "Current workflow", exact: true });
+  await expect(panel.getByRole("status")).toHaveText("Waiting for progress updates");
   await expect.poll(() => !!socket).toBe(true);
   socket!.send(
     JSON.stringify({
@@ -369,8 +373,9 @@ test("an error event from the worker keeps the last stage readable", async ({
       total: 12,
     }),
   );
-  await expect(page.getByRole("status")).toContainText("Batch saved");
+  await expect(panel.getByRole("status")).toContainText("Batch saved");
   const readsBeforeError = workflowReads;
+  current = { status: "error", run_id: "run-a" };
   socket!.send(
     JSON.stringify({
       kind: "error",
@@ -383,25 +388,29 @@ test("an error event from the worker keeps the last stage readable", async ({
   // Exercise the coalesced invalidation rather than asserting the pre-event DOM.
   await page.clock.runFor(500);
   await expect.poll(() => workflowReads).toBeGreaterThan(readsBeforeError);
-  await expect(page.getByRole("status")).toContainText("Batch saved");
-  await expect(page.getByRole("status")).not.toContainText(
-    "Waiting for progress updates",
-  );
   // The frame's own reason has to reach the page. The code is unknown to the
-  // client, so the text that survives is the message the worker sent; losing
-  // either field used to leave the progress bar simply stopped here.
-  await expect(page.getByRole("alert")).toContainText("Provider connection failed");
+  // client, so the text that survives is the message the worker sent. It
+  // takes the stage line's place, once, rather than stacking beside it.
+  await expect(panel.getByRole("alert")).toHaveText("Provider connection failed");
+  await expect(page.getByRole("alert")).toHaveCount(1);
+  await expect(panel.getByRole("status")).toHaveText("");
+  // A resume starts another run on the same socket; the old failure is not
+  // its reason.
+  current = { status: "running", run_id: "run-b" };
+  await page.getByRole("button", { name: "Resume task" }).click();
+  await expect(panel.getByRole("alert")).toHaveCount(0);
+  await expect(panel.getByRole("status")).toHaveText("Waiting for progress updates");
   socket!.send(
     JSON.stringify({
       kind: "translation",
       project_id: pid,
-      run_id: "run-a",
+      run_id: "run-b",
       label: "Recovered after error",
       done: 1,
       total: 12,
     }),
   );
-  await expect(page.getByRole("status")).toContainText("Recovered after error");
+  await expect(panel.getByRole("status")).toContainText("Recovered after error");
 });
 
 test("a known failure code is shown in the interface language in the current workflow", async ({
@@ -410,8 +419,9 @@ test("a known failure code is shown in the interface language in the current wor
   await page.clock.install();
   await fakeApi(page);
   let socket: WebSocketRoute | undefined;
-  // The saved reason remains available in the overview alongside the live
-  // failure code, without promoting either one to the application shell.
+  // The live failure code names the reason in the interface language; the
+  // saved reason is what is left after a reload. Neither reaches the
+  // application shell.
   await page.route(`**/api/projects/${pid}`, (route) =>
     route.fulfill({
       json: {
@@ -423,7 +433,7 @@ test("a known failure code is shown in the interface language in the current wor
   );
   await page.route(`**/api/projects/${pid}/workflow`, (route) =>
     route.fulfill({
-      json: { ...workflow, status: "failed", run_id: "run-a", progress: null },
+      json: { ...workflow, status: "error", run_id: "run-a", progress: null },
     }),
   );
   await page.routeWebSocket("**/ws/projects/*/progress", (ws) => {
@@ -447,11 +457,13 @@ test("a known failure code is shown in the interface language in the current wor
     .getByRole("alert")
     .filter({ hasText: "The project is busy. Try again when the current task finishes." });
   await expect(banner).toBeVisible();
-  // The frame's own message must not leak through next to the localized copy.
+  // The frame's own message must not leak through next to the localized copy,
+  // and the saved reason is not repeated beside it.
   await expect(banner).not.toContainText("raw worker text");
-  await expect(
-    page.getByRole("alert").filter({ hasText: "Provider connection failed" }),
-  ).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(1);
+  await page.reload();
+  await expect(workflowPanel.getByRole("alert")).toHaveText("Provider connection failed");
+  await expect(page.getByRole("alert")).toHaveCount(1);
   await page.getByRole("link", { name: "Glossary", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Glossary", exact: true })).toBeVisible();
   await expect(page.getByRole("alert")).toHaveCount(0);

@@ -332,7 +332,6 @@ def test_parsed_book_exposes_read_only_chapters_before_preparation(desktop, name
         root + "/review/0/segments/0", json={"target": "译文", "expected_target": None}
     )
     assert response.status_code == 409
-    assert client.post(root + "/review/0/complete").status_code == 409
     response = client.put(
         root + "/chapters/0/title",
         json={"title_translated": "标题", "expected_title_translated": None},

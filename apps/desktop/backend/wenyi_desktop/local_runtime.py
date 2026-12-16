@@ -38,7 +38,6 @@ TASK_NAMES = frozenset(
         "run_parse",
         "run_prepare",
         "run_translation",
-        "run_chapter_translation",
         "run_review",
         "run_export",
     }
@@ -356,7 +355,7 @@ class LocalRuntime:
                     "prepare_completed", project=project, run_id=run_id, task="prepare"
                 )
             )
-        elif name in {"run_translation", "run_chapter_translation"} and status == "done":
+        elif name == "run_translation" and status == "done":
             self._emit_notice(
                 notices.task_notice(
                     "project_completed",

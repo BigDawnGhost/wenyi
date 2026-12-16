@@ -40,14 +40,6 @@ def _project(backend, tmp_path, count):
     chapter.segments[0].target = "译文"
     chapter.segments[1].target = ""
     store.save_chapter_with_status(chapter, "done")
-    store.write_artifact(
-        "reviews/review-1/result.json",
-        {
-            "status": "completed",
-            "finished_at": "2026-01-01T00:00:00+00:00",
-            "issues": [{"chapter": 0}, {"chapter": 0}, {"chapter": 2}, {"chapter": "x"}],
-        },
-    )
     return pid, store
 
 
@@ -61,8 +53,6 @@ def _expected(count):
             # Headings are translated, so they count; blank sources do not.
             "word_count": 3,
             "target_word_count": 2 if index == 1 else 0,
-            "review_status": "completed",
-            "review_issue_count": {0: 2, 2: 1}.get(index, 0),
         }
         for index in range(count)
     ]

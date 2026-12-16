@@ -19,7 +19,7 @@ const data = {
   "/projects/fixture": project,
   "/projects/fixture/chapters": [{
     index: 0, title: "Fixture chapter", status: "translating", word_count: 12,
-    target_word_count: 0, review_issue_count: 0, review_status: "pending",
+    target_word_count: 0,
   }],
   "/projects/fixture/workflow": {
     source: "snapshot", kind: "translation", status: "running", run_id: "fixture-run",
@@ -74,7 +74,7 @@ async function measure(directory, desktop) {
     const firstLoadJsBytes = (await Promise.all(js)).reduce((a, b) => a + b, 0);
     await page.goto(`${origin}/projects/fixture`);
     await page.getByRole("heading", { name: "Performance fixture" }).waitFor();
-    await page.getByText("Progress connection: Live").waitFor();
+    await page.locator('[data-progress-connection="live"]').waitFor();
     // Exclude mount, snapshot reconciliation and the 500ms event coalescing window.
     await page.waitForTimeout(1500);
     let fetches = 0;

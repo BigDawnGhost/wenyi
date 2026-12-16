@@ -102,10 +102,6 @@ export const api = {
 
   listChapters: (pid: string) =>
     request<ChapterSummary[]>(`/projects/${pid}/chapters`),
-  translateChapter: (pid: string, ci: number) =>
-    request<JobEnqueued>(`/projects/${pid}/chapters/${ci}/translate`, {
-      method: "POST",
-    }),
 
   listTermsPage: (
     pid: string,

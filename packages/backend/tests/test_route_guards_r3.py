@@ -77,8 +77,6 @@ def test_review_mutations_answer_409_when_project_is_unprepared(backend_context)
         json={"expected_target": "a", "target": "b"},
     )
     assert edit.status_code == 409
-    complete = client.post("/projects/pid1/review/0/complete")
-    assert complete.status_code == 409
 
 
 def test_glossary_import_accepts_more_than_1000_short_terms(backend_context):

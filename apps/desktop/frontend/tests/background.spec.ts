@@ -54,7 +54,7 @@ test("native background suspends polling and socket refetch, then reconciles sav
       .every(path => responses.has(`/projects/${pid}${path}`));
   }).toBe(true);
   await page.clock.runFor(1000);
-  await expect(page.getByText("Progress connection: Live")).toBeVisible();
+  await expect(page.locator('[data-progress-connection="live"]')).toBeVisible();
   expect(await page.evaluate(() => document.visibilityState)).toBe("visible");
 
   const statsReads = () => requests.filter(path => path.endsWith("/stats")).length;
@@ -129,7 +129,7 @@ test("restoring follows an in-flight pre-hide snapshot with a fresh request", as
     return page.getByRole("heading", { name: "Test Book" }).count();
   }).toBe(1);
   await page.clock.runFor(1000);
-  await expect(page.getByText("Progress connection: Live")).toBeVisible();
+  await expect(page.locator('[data-progress-connection="live"]')).toBeVisible();
   holdNext = true;
   socket!.send(JSON.stringify({ kind: "state", project_id: pid, run_id: "run-a" }));
   await page.clock.runFor(1000);

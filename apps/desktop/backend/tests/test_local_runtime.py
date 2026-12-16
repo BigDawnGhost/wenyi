@@ -240,10 +240,8 @@ def test_cancelled_workflow_sends_no_status_notice(catalog, monkeypatch):
     [
         ("run_prepare", "prepare", "prepared", "prepare_completed"),
         ("run_translation", "translation", "done", "project_completed"),
-        ("run_chapter_translation", "chapter_translation", "done", "project_completed"),
-        # Paused runs and chapter runs that still have work return normally.
+        # A paused run returns normally too.
         ("run_translation", "translation", "paused", None),
-        ("run_chapter_translation", "chapter_translation", "prepared", None),
     ],
 )
 def test_completion_notice_requires_the_persisted_terminal_status(
