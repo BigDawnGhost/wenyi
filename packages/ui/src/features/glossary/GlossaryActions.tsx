@@ -50,8 +50,8 @@ export function GlossaryActions({
           aria-busy={exportGlossary.isPending || undefined}
           onClick={() => { if (!exportGlossary.isPending) onToggleMenu(); }}
         >
-          <Upload className="h-4 w-4" />
-          {tr("common.export")} <ChevronDown className="h-3 w-3" />
+          <Upload className="h-4 w-4" aria-hidden="true" />
+          {tr("common.export")} <ChevronDown className="h-3 w-3" aria-hidden="true" />
         </Button>
         {menuOpen && (
           <div className="pop-content absolute right-0 top-full z-10 mt-1 w-56 rounded-xl bg-popover p-1 text-popover-foreground shadow-e4">
@@ -77,11 +77,11 @@ export function GlossaryActions({
         )}
       </div>
       <Button variant="outline" disabled={busy} onClick={onImport}>
-        <Download className="h-4 w-4" />
+        <Download className="h-4 w-4" aria-hidden="true" />
         {tr("glossary.import")}
       </Button>
-      <Button disabled={busy} onClick={onAdd}>
-        <Plus className="h-4 w-4" />
+      <Button variant="outline" disabled={busy} onClick={onAdd}>
+        <Plus className="h-4 w-4" aria-hidden="true" />
         {tr("glossary.addTerm")}
       </Button>
     </div>

@@ -65,9 +65,6 @@ def book_operation(
     if request.kind == "prepare":
         orch.prepare_for_translation(source, progress=progress)
         return "prepared"
-    if request.kind == "chapter_translation":
-        orch.run(source, only_chapter=request.params["chapter_index"], progress=progress)
-        return "done" if not storage.pending_chapters() else "prepared"
     if request.kind == "review":
         orch.run_review(source, progress=progress)
         return "reviewed"

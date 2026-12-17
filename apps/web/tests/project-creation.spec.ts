@@ -1,5 +1,5 @@
 import { test, expect, type Route } from "@playwright/test";
-import { configuration, fakeApi, pid, project } from "../../../packages/ui/sandbox/fixtures";
+import { configuration, fakeApi, pid, project, workflow } from "../../../packages/ui/sandbox/fixtures";
 
 const preview = {
   title: "Source preview",
@@ -35,6 +35,18 @@ test("creation enters the overview while preparation continues after reload", as
       },
     }),
   );
+  // Preparation runs as its own job, reported the way the backend does.
+  await page.route(`**/api/projects/${pid}/workflow`, (r) =>
+    r.fulfill({
+      json: {
+        ...workflow,
+        kind: "prepare",
+        status: status === "preparing" ? "running" : "done",
+        stages: [{ id: "prepare", label: "prepare", enabled: true }],
+        progress: null,
+      },
+    }),
+  );
   await page.route("**/api/projects", async (r) => {
     if (r.request().method() !== "POST") return r.fallback();
     const submitted = await metadata(r);
@@ -57,7 +69,7 @@ test("creation enters the overview while preparation continues after reload", as
     .getByRole("button", { name: "Create project", exact: true })
     .click();
   await expect(page).toHaveURL(`/projects/${pid}`);
-  await expect(page.getByRole("heading", { name: "Translation overview", exact: true, level: 2 })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Current workflow", exact: true })).toBeVisible();
   expect(selectedPreparation).toBe(true);
   const start = page.getByRole("button", {
     name: "Start translation",
@@ -65,7 +77,9 @@ test("creation enters the overview while preparation continues after reload", as
   });
   await expect(start).toHaveCount(0);
   await page.reload();
-  await expect(page.getByText("Preparing", { exact: true })).toBeVisible();
+  const panel = page.getByRole("region", { name: "Current workflow", exact: true });
+  await expect(panel.getByRole("listitem").first()).toHaveAttribute("aria-current", "step");
+  await expect(panel.getByRole("status")).toHaveText("Waiting for progress updates");
   await expect(start).toHaveCount(0);
   status = "prepared";
   await expect(start).toBeEnabled();
@@ -185,12 +199,12 @@ test("precision creation saves multipart options and enters the overview after r
   await expect(create).toBeEnabled();
   await create.click();
   await expect(page).toHaveURL(`/projects/${pid}`);
-  await expect(page.getByRole("heading", { name: "Translation overview", exact: true, level: 2 })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Current workflow", exact: true })).toBeVisible();
   expect(submitted?.translation_mode).toBe("three_draft_synthesis");
   expect(submitted).not.toHaveProperty("precision_concurrency");
   await page.reload();
   await expect(page).toHaveURL(`/projects/${pid}`);
-  await expect(page.getByRole("heading", { name: "Translation overview", exact: true, level: 2 })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Current workflow", exact: true })).toBeVisible();
   await expect(page.getByRole("spinbutton")).toHaveCount(0);
 });
 
@@ -278,6 +292,19 @@ test("Chinese creation fits a compact desktop window and opens the overview befo
       json: { detail: "Source preview is not ready" },
     });
   });
+  await page.route(`**/api/projects/${pid}/workflow`, (r) =>
+    r.fulfill({
+      json: {
+        ...workflow,
+        kind: "parse",
+        status: ready ? "done" : "running",
+        stages: [{ id: "parse", label: "parse", enabled: true }],
+        progress: ready
+          ? null
+          : { project_id: pid, run_id: workflow.run_id, label: "progress.stage.parsing" },
+      },
+    }),
+  );
   await page.goto("/projects/new");
   await page.getByLabel("项目名称", { exact: true }).fill("新书翻译");
   await page.getByRole("switch", { name: "三译合润", exact: true }).check();
@@ -295,10 +322,12 @@ test("Chinese creation fits a compact desktop window and opens the overview befo
   ).toBeLessThanOrEqual(1024);
   await page.getByRole("button", { name: "创建项目", exact: true }).click();
   await expect(page).toHaveURL(`/projects/${pid}`);
-  await expect(page.getByText("解析中", { exact: true })).toBeVisible();
+  const panel = page.getByRole("region", { name: "当前翻译流程", exact: true });
+  await expect(panel.getByRole("status")).toContainText("正在解析原文…");
   await expect(page.getByRole("button", { name: "开始翻译", exact: true })).toHaveCount(0);
   await page.reload();
-  await expect(page.getByText("解析中", { exact: true })).toBeVisible();
+  await expect(panel.getByRole("status")).toContainText("正在解析原文…");
+  await expect(panel.getByRole("listitem").first()).toHaveAttribute("aria-current", "step");
   ready = true;
   await expect(
     page.getByRole("button", { name: "开始翻译", exact: true }),

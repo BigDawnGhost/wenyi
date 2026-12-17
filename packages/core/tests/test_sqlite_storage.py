@@ -649,7 +649,6 @@ def test_compact_chapter_statistics_track_atomic_edits(store, document, monkeypa
             "title": "Chapter",
             "title_translated": "第一章",
             "status": "done",
-            "review_status": "pending",
             "word_count": 3,
             "target_word_count": 3,
             "meta": chapter.meta,
@@ -804,7 +803,6 @@ def test_segment_revisions_manual_polish_and_rollback(store, document):
             raise RuntimeError("discard edit and revision")
     assert store.load_segment_history(3, 7) == history
     store.save_chapter(chapter, revision_kind="manual")
-    store.set_chapter_review_status(3, "completed")
     store.log_event(
         "manual_translation_edited",
         chapter=3,
@@ -815,7 +813,6 @@ def test_segment_revisions_manual_polish_and_rollback(store, document):
     )
     assert len(store.load_segment_history(3, 7)) == 3
     assert store.load_segment_history(3, 7)[0]["kind"] == "manual"
-    assert store.chapter_statistics()[0]["review_status"] == "completed"
     assert store.load_chapter(3) == chapter
     with pytest.raises(KeyError, match="segment not found"):
         store.load_segment_history(3, 888)

@@ -22,7 +22,7 @@ KINDS = frozenset(
         "project_completed",
     }
 )
-TASKS = frozenset({"parse", "prepare", "translation", "chapter_translation", "review", "export"})
+TASKS = frozenset({"parse", "prepare", "translation", "review", "export"})
 REASONS = frozenset(
     {"timeout", "permission", "io", "invalid", "dependency", "interrupted", "unknown"}
 )

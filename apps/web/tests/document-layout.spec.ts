@@ -7,18 +7,6 @@ const longTitle =
   );
 const reference = `https://example.test/archive/${"reference".repeat(35)}`;
 
-async function expectSingleLine(locator: Locator) {
-  expect(
-    await locator.evaluate((element) => {
-      const range = document.createRange();
-      range.selectNodeContents(element);
-      return new Set(
-        Array.from(range.getClientRects(), (rect) => Math.round(rect.top)),
-      ).size;
-    }),
-  ).toBe(1);
-}
-
 async function expectNoHorizontalOverflow(locator: Locator) {
   expect(
     await locator.evaluate(
@@ -44,44 +32,33 @@ for (const locale of ["en", "zh-CN"] as const) {
       });
     });
 
-    test("long PDF titles leave table statuses and actions readable", async ({
+    test("long PDF titles stay readable in the contents list", async ({
       page,
     }, testInfo) => {
       await page.setViewportSize({ width: 1440, height: 960 });
-      await page.goto(`/projects/${pid}`);
-      const table = page.getByRole("table");
-      const first = table.locator("tbody tr").first();
-      await expect(first.getByRole("cell").first()).toHaveText(
-        longTitle.trim(),
+      await page.goto(`/projects/${pid}/contents`);
+      const list = page.getByRole("list", {
+        name: locale === "en" ? "Contents & titles" : "目录与标题",
+      });
+      const rows = list.getByRole("listitem");
+      await expect(rows).toHaveCount(3);
+      await expect(rows.first()).toContainText(longTitle.trim());
+      await expect(rows.nth(1)).toContainText(
+        locale === "en" ? "Untitled chapter" : "未命名章节",
       );
       for (const width of [1440, 1280, 1024]) {
         await page.setViewportSize({ width, height: 960 });
-        for (const header of await table.getByRole("columnheader").all()) {
-          await expectSingleLine(header);
-        }
-        for (const cell of [2, 3]) {
-          await expectSingleLine(
-            first.getByRole("cell").nth(cell).locator("span"),
-          );
-        }
-        // The actions cell only keeps the translate button for pending rows.
-        await expectSingleLine(
-          table.locator("tbody tr").nth(1).getByRole("button"),
-        );
-        await expectNoHorizontalOverflow(first.getByRole("cell").first());
-        await expectNoHorizontalOverflow(
-          table.locator("tbody tr").nth(2).getByRole("cell").first(),
-        );
+        // Mixed-script prose wraps, and an unbroken reference breaks rather
+        // than pushing the row or the page sideways.
+        await expectNoHorizontalOverflow(rows.first());
+        await expectNoHorizontalOverflow(rows.nth(2));
         await expectNoHorizontalOverflow(page.getByRole("main"));
         if (width === 1440) {
-          await table.screenshot({
-            path: testInfo.outputPath("chapter-table.png"),
+          await list.screenshot({
+            path: testInfo.outputPath("contents-list.png"),
           });
         }
       }
-      await expect(
-        table.locator("tbody tr").nth(1).getByRole("cell").first(),
-      ).toHaveText(locale === "en" ? "Untitled chapter" : "未命名章节");
     });
 
     test("untitled PDF sections have a label after loading", async ({

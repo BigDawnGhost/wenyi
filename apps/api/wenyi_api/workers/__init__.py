@@ -12,7 +12,6 @@ from wenyi_backend.context import use_context
 from wenyi_backend.execution import process
 from wenyi_backend.execution.bindings import workflow_dependencies
 from wenyi_backend.workers.tasks import (
-    run_chapter_translation,
     run_export,
     run_parse,
     run_prepare,
@@ -84,7 +83,6 @@ class WorkerSettings:
         run_parse,
         run_prepare,
         run_translation,
-        run_chapter_translation,
         run_review,
     ]
     on_startup = workflow_startup

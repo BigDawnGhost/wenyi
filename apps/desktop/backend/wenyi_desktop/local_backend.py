@@ -11,7 +11,6 @@ import os
 import shutil
 import sqlite3
 import uuid
-from collections import Counter
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path, PureWindowsPath
@@ -1137,30 +1136,13 @@ class LocalBackend:
         return None
 
     def chapter_summaries(self, pid: str) -> list[dict]:
-        from wenyi_backend.chapter_state import chapter_review_state
-
         store = self.storage_for(pid, create=False)
         try:
-            result = []
-            with store.read_chapter_statistics_snapshot() as chapters:
-                review = store.load_latest_review_result() or {}
-                issue_counts = Counter(
-                    issue.get("chapter")
-                    for issue in review.get("issues", [])
-                    if isinstance(issue.get("chapter"), int)
-                )
-                for chapter in chapters:
-                    state, current = chapter_review_state(
-                        review, chapter.pop("meta"), chapter["review_status"]
-                    )
-                    result.append(
-                        {
-                            **chapter,
-                            "review_status": state or "pending",
-                            "review_issue_count": issue_counts[chapter["index"]] if current else 0,
-                        }
-                    )
-            return result
+            # Chapter meta stays private: these rows also travel in socket snapshots.
+            return [
+                {key: value for key, value in chapter.items() if key != "meta"}
+                for chapter in store.chapter_statistics()
+            ]
         finally:
             store.close()
 

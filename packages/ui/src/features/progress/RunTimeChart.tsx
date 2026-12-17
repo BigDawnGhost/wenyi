@@ -31,7 +31,7 @@ export default function RunTimeChart({
       className="min-w-0 border-t border-subtle pt-5 xl:border-l xl:border-t-0 xl:pl-6 xl:pt-0"
     >
       <div className="mb-2 flex items-center justify-between gap-2">
-        <h4 className="text-sm font-medium">{t("accounting.runHistory")}</h4>
+        <h3 className="text-sm font-medium">{t("accounting.runHistory")}</h3>
         <span className="text-xs text-muted-foreground">
           {t("review.runCount", { count: runs.length })}
         </span>

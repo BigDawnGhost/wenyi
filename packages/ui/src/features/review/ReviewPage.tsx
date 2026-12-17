@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Play } from "lucide-react";
 import { toast } from "../../lib/toast";
 import { useI18n } from "../../i18n";
 import { statusLabel } from "../../i18n/status";
@@ -139,9 +140,11 @@ function ReviewWorkbench({ pid }: { pid: string }) {
               !loading &&
               !error && (
                 <Button
+                  variant="outline"
                   aria-busy={review.isPending || undefined}
                   onClick={() => { if (!review.isPending) review.mutate(); }}
                 >
+                  <Play className="h-4 w-4" aria-hidden="true" />
                   {t("review.runWholeBookReview")}
                 </Button>
               )}

@@ -22,7 +22,9 @@ export function registerShellTests({ apiOrigin }: { apiOrigin?: string } = {}) {
         await expectCardSurface(page.getByRole("main").getByRole("textbox").first());
       }
       await page.goto(`/projects/${pid}`);
-      await expectCardSurface(page.getByText(/^Progress connection:/));
+      await expectCardSurface(
+        page.getByRole("region", { name: "Current workflow", exact: true }).getByRole("list"),
+      );
       await page.goto(`/projects/${pid}/proofreading/0`);
       await expectCardSurface(page.getByRole("main").getByText(/^\d+ \/ \d+ paragraphs saved$/));
       await page.route(`**/projects/${pid}`, route => route.fulfill({

@@ -128,7 +128,10 @@ test("known workflow labels and language names are localized without changing AP
   await expect(page.getByLabel("Default workflow template")).toHaveCount(0);
   await page.goto(`/projects/${pid}`);
   const workflow = page.getByRole("region", { name: "Current workflow" });
-  await expect(workflow.getByText("Book translation", { exact: true })).toBeVisible();
+  // Phases use the interface language; raw stage ids never leak through.
+  await expect(workflow.getByRole("listitem")).toHaveText([
+    /^Preparation/, /^Translation/, /^Review/,
+  ]);
   await expect(workflow.getByText("translation", { exact: true })).toHaveCount(0);
 });
 

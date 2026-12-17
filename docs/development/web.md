@@ -181,7 +181,7 @@ Each worker starts an independent asynchronous recovery loop, so maintenance can
 
 1. Try the appropriate project or export session lock without blocking. If another worker holds it, leave the job alone.
 2. Re-read the job under that lock. For queued jobs, check the matching Redis queue before declaring delivery lost.
-3. Publish the writer's recorded outcome if present; otherwise mark the orphaned workflow `interrupted`. Only the latest workflow can change project status. Resume continues the original task type and saved progress.
+3. Publish the writer's recorded outcome if present; otherwise mark the orphaned workflow `interrupted`. Only the latest workflow can change project status. Resume continues the original task type and saved progress; a single-chapter task left by an earlier version resumes as book translation.
 4. Mark orphaned export jobs and export records `error`; the user creates a new export.
 
 The two-minute age is a recovery-candidate threshold, not proof of failure and not a maximum legitimate run duration. Arq execution limits are separate from this recovery rule. Preserve the live-lock check when changing scheduling or recovery; a long model call can be healthy without updating the job row.

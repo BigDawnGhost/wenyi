@@ -1,4 +1,4 @@
-"""Book chapter inspection, title editing and resumable chapter translation."""
+"""Book chapter inspection and title editing."""
 
 from __future__ import annotations
 
@@ -10,8 +10,7 @@ from wenyi_core.storage.chapter_reading import ChapterReader
 from wenyi_core.storage.precision_drafts import read_precision_drafts
 
 from .. import chapter_reading
-from ..chapter_state import chapter_review_state
-from ..context import current_context
+from ..chapter_state import review_is_current
 from ..errors import CHAPTER_NOT_FOUND, ApiError
 from ..schemas import (
     ChapterRefresh,
@@ -20,7 +19,6 @@ from ..schemas import (
     ChapterTitleOut,
     ChapterTitleUpdate,
     ChapterWindow,
-    JobEnqueued,
     ParagraphUpdate,
     PrecisionDraftsOut,
 )
@@ -31,7 +29,6 @@ from .dependencies import (
     project_write,
     read_storage_for,
     require_project,
-    start_job,
 )
 
 router = APIRouter(prefix="/projects/{pid}/chapters", tags=["chapters"])
@@ -56,8 +53,7 @@ def chapter_payload(storage, ci: int, *, project: dict) -> dict:
         review = {}
     text_segments = chapter.text_segments
     issues = []
-    current_review = chapter_review_state(review, chapter.meta)[1]
-    for issue in (review.get("issues") or []) if current_review else []:
+    for issue in (review.get("issues") or []) if review_is_current(review, chapter.meta) else []:
         if issue.get("chapter") != ci:
             continue
         position = issue.get("index")
@@ -157,7 +153,7 @@ def get_chapter_issues(pid: str, ci: int) -> list[dict]:
             return []
         reader = cast(ChapterReader, storage)
         first = reader.read_chapter_window(ci, offset=0, limit=128)
-        if not chapter_review_state(review, first["_meta"])[1]:
+        if not review_is_current(review, first["_meta"]):
             return []
         positions = {
             issue["index"]
@@ -268,17 +264,3 @@ def update_chapter_title(pid: str, ci: int, body: ChapterTitleUpdate) -> dict:
                     toc_changes=changes,
                 )
     return {"index": ci, "title_translated": body.title_translated}
-
-
-@router.post("/{ci}/translate", response_model=JobEnqueued)
-async def translate_chapter(pid: str, ci: int) -> dict:
-    require_project(pid)
-    chapter = next(
-        (row for row in current_context().repository.chapter_summaries(pid) if row["index"] == ci),
-        None,
-    )
-    if chapter is None:
-        raise ApiError(CHAPTER_NOT_FOUND, 404, "chapter not found")
-    if chapter["status"] == "done":
-        raise HTTPException(409, "chapter is already translated")
-    return await start_job(pid, "chapter_translation", params={"chapter_index": ci})

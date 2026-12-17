@@ -341,7 +341,6 @@ fn attributes(input: BTreeMap<String, Value>) -> BTreeMap<String, Value> {
                     "parse"
                         | "prepare"
                         | "translation"
-                        | "chapter_translation"
                         | "review"
                         | "export"
                 )
