@@ -25,6 +25,7 @@ wy.Unit(text, meta=None, id="", group="", role="body", target=None)
 ```python
 wy.RichText(text, placeholders=(), spans=(), unresolved=(), readings=False)
 text.render(placeholder=None, span=None, text=None)  # -> str
+text.iter_runs()  # -> Iterator[TextRun]
 text.with_fallback()  # -> RichText
 text.items  # -> tuple[Placeholder | Span, ...]
 ```
@@ -36,10 +37,27 @@ text.items  # -> tuple[Placeholder | Span, ...]
 |---|---|
 | `str(...)` | 便于阅读的文字：不含样式，只显示数据为字符串的占位符。 |
 | `render(placeholder=, span=, text=)` | 按你的格式写出文本。三个函数分别负责渲染对象、包裹区间、转义普通文字。 |
+| `iter_runs()` | 按阅读顺序逐个返回连续的 [`TextRun`](#textrun)，跳过 `unresolved` 中的项。要把未定位的对象补到末尾，用 `text.with_fallback().iter_runs()`。 |
 | `unresolved` | 出现在译文上，列出原文中还没有可靠位置的区间和占位符。`render` 不会写出它们；其中有注释以外的对象时，会记录一条警告。 |
 | `with_fallback()` | 把 `unresolved` 中的占位符补到末尾，放弃其中的区间。 |
 | `items` | 全部占位符和区间。 |
 | `readings` | 这段文字里的 `〘…〙` 是否代表标在文字上方的读音，由 `read` 设置。 |
+
+## TextRun
+
+```python
+wy.TextRun(text, start, end, spans=(), placeholder=None)
+```
+
+`RichText` 中一个不可变的片段。每当区间开始或结束，就切分片段。每个占位符独占一个片段。
+纯文本只有一个片段，空文本没有片段。
+
+| 字段 | 含义 |
+|---|---|
+| `start`、`end` | 在 `RichText.text` 中按字符计数的位置，和 Python 切片一样，不含 `end`。 |
+| `text` | 切片中的文字；如果是占位符，则为 `""`。 |
+| `spans` | 覆盖这个片段的 `Span` 元组，从外层到内层排列。保留原对象的范围、键和数据。 |
+| `placeholder` | 普通文字为 `None`，否则是原来的 `Placeholder` 对象。即使数据是字符串，也只占一个 `OBJECT_CHAR`。 |
 
 ## RichTextBuilder
 
