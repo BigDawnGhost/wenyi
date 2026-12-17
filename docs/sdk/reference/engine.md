@@ -86,6 +86,10 @@ strings.
 The column "For a batch" is what the engine looks up if you do not pass the argument. Without a
 batch, it is empty. The same arguments of the other methods work in the same way.
 
+Units in the group `"titles"`, the contents and book titles that [`read`](documents.md#read) puts
+last, are translated together with [`translate_titles`](steps.md#translator), as the built-in
+workflow does. Of the arguments, only `glossary` applies to them.
+
 The method `align` does the last step alone, for translations from somewhere else.
 
 ## Improve

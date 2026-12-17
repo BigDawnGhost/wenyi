@@ -83,6 +83,9 @@ engine.align(units, targets)  # -> list[RichText]
 “批次的默认值”是你不传参数时引擎去查的内容；如果传入的不是批次，则为空。
 其他方法的同名参数也是如此。
 
+`"titles"` 组的单元，即 [`read`](documents.md#read) 放在最后的目录标题和书名，和内置流程一样交给
+[`translate_titles`](steps.md#translator) 一起翻译。各参数中只有 `glossary` 对它们起作用。
+
 `align` 方法单独完成最后一步，用于别处得到的译文。
 
 ## 改进

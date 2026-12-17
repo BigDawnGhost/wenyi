@@ -86,6 +86,31 @@ def test_titles_are_translated_together():
     assert translator.translate_titles([]) == []
 
 
+def test_many_titles_are_sent_forty_at_a_time_in_order():
+    model = ScriptedModel()
+    titles = [f"Chapter {index}" for index in range(41)]
+    assert wy.Translator(model, "en", "zh").translate_titles(titles) == [f"译{t}" for t in titles]
+    assert [request["items"] for request in model.requests] == [titles[:40], titles[40:]]
+
+
+def test_title_requests_stay_within_the_request_tokens():
+    model = ScriptedModel()
+    titles = ["夜" * 30] * 3  # 60 tokens each.
+    wy.Translator(model, "en", "zh", max_request_tokens=130).translate_titles(titles)
+    assert [len(request["items"]) for request in model.requests] == [2, 1]
+
+
+def test_a_wrong_number_of_titles_is_counted_for_its_own_request():
+    def reply(messages):
+        titles = numbered(messages[-1]["content"], "[Titles to translate]")
+        return {"titles": titles if len(titles) == 40 else titles[:-1]}
+
+    model = ScriptedModel(answers={"translation.title": reply})
+    with pytest.raises(wy.TitleOutputError) as raised:
+        wy.Translator(model, "en", "zh").translate_titles([f"T{index}" for index in range(45)])
+    assert (raised.value.expected, raised.value.actual) == (5, 4)
+
+
 # Glossary.
 
 

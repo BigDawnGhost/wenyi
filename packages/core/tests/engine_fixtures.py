@@ -52,6 +52,14 @@ class ScriptedModel(LLMClient):
             with self._lock:
                 self.requests.append({"operation": operation, "payload": payload})
             return json.dumps(self._locate(payload), ensure_ascii=False)
+        if operation == "translation.title":
+            titles = re.findall(r"^\[\d+\] (.*)$", user.split("[Titles to translate]", 1)[1], re.M)
+            with self._lock:
+                self.requests.append(
+                    {"operation": operation, "system": system, "user": user, "items": titles}
+                )
+            translated = [self._translate(title) for title in titles]
+            return json.dumps({"titles": translated}, ensure_ascii=False)
         assert operation == "translation.body", operation
         body = user.split("paragraphs to translate]", 1)[1].split("\n\n[Following source")[0]
         items = re.split(r"^\[\d+\] ", body, flags=re.M)[1:]

@@ -68,8 +68,10 @@ translator.draft(
 )  # -> Draft
 ```
 
-`translate` does the same as `engine.translate` with `align=False`, and finds nothing by itself.
-`translate_titles` translates headings together, without running text around them.
+`translate` does the same as `engine.translate` with `align=False`, and finds nothing by itself,
+but it translates units of the group `"titles"` as running text too.
+`translate_titles` translates headings together, without running text around them. One request
+holds at most 40 titles and `max_request_tokens`; more are sent as several requests, in order.
 
 `draft` translates plain paragraphs in one request. Where `translate` raises `TranslationError`,
 `draft` raises `wenyi_core.steps.translator.AlignmentError`, which is not a `WenyiError`.

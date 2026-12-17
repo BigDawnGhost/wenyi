@@ -211,18 +211,32 @@ class Engine:
         ``precise`` writes three drafts and merges them, for four times the requests. Links,
         styles and lost objects are put in place, with one small request each; ``align=False``
         leaves them ``unresolved``.
+
+        Units in the group ``titles``, the contents and book titles that ``read`` gives, go to
+        ``Translator.translate_titles`` together, with only the glossary.
         """
         items, offered = _items(units)
-        step = self._step("precise", PrecisionTranslator) if precise else self._translator
-        targets = step.translate(
-            items,
-            glossary=_chosen(glossary, offered, "terms", ()),
-            context=_chosen(context, offered, "recent", ""),
-            following=_chosen(following, offered, "following", ""),
-            style=style,
-            synopsis=synopsis,
-            digest=digest,
-        )
+        terms = _chosen(glossary, offered, "terms", ())
+        titles = [index for index, item in enumerate(items) if _standalone_title(item)]
+        targets: list[RichText] = [RichText("")] * len(items)
+        if titles:
+            texts = [items[index].text.text for index in titles]
+            translated_titles = self._translator.translate_titles(texts, glossary=terms)
+            for index, title in zip(titles, translated_titles, strict=True):
+                targets[index] = RichText(title)
+        if running := sorted(set(range(len(items))) - set(titles)):
+            step = self._step("precise", PrecisionTranslator) if precise else self._translator
+            translated = step.translate(
+                [items[index] for index in running],
+                glossary=terms,
+                context=_chosen(context, offered, "recent", ""),
+                following=_chosen(following, offered, "following", ""),
+                style=style,
+                synopsis=synopsis,
+                digest=digest,
+            )
+            for index, target in zip(running, translated, strict=True):
+                targets[index] = target
         return self.align(items, targets) if align else targets
 
     def align(
@@ -428,6 +442,15 @@ def _items(units: Iterable[Any]) -> tuple[list[Any], Batch | None]:
     if isinstance(units, Batch):
         return list(units.current()), units
     return unit_list(units), None
+
+
+def _standalone_title(item: Any) -> bool:
+    """A contents or book title that ``read`` keeps apart from the running text."""
+    return (
+        isinstance(item, Unit)
+        and item.group == "titles"
+        and not (item.text.placeholders or item.text.spans)
+    )
 
 
 def _whole(units: Project | Iterable[Unit]) -> list[Unit]:

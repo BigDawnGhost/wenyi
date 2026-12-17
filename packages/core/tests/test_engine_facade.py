@@ -317,6 +317,49 @@ def test_a_document_is_read_translated_and_written(tmp_path):
     assert "译She saw" in both and ">She saw" in both
 
 
+def test_contents_and_book_titles_are_translated_as_titles(tmp_path):
+    write_book(tmp_path / "book.epub")
+    model = ScriptedModel(locate=locate)
+    one = engine(model, prompts={"translate": "No slang."})
+    project = one.open(tmp_path / "p.wenyi", tmp_path / "book.epub")
+    project.glossary.add(wy.Term("Lighthouse", "灯塔"))
+    for batch in project.pending("translate"):
+        batch.save(one.translate(batch))
+    project.write(tmp_path / "out.epub")
+    [titles] = [
+        request for request in model.requests if request["operation"] == "translation.title"
+    ]
+    assert titles["items"] == ["Part Two: Return", "The Lighthouse", "Sea stories"]
+    assert "No slang." in titles["system"] and "Lighthouse → 灯塔" in titles["user"]
+    bodies = [item for request in model.bodies for item in request["items"]]
+    assert "One" in bodies and not set(titles["items"]) & set(bodies)  # Headings stay in place.
+    assert "译Part Two: Return" in member(tmp_path / "out.epub", "nav.xhtml")
+    assert "译The Lighthouse" in member(tmp_path / "out.epub", "c.opf")
+
+
+@pytest.mark.parametrize("precise", [False, True])
+def test_titles_keep_their_place_among_other_units(precise):
+    def reply(messages):
+        return {"translations": ["译Bob sat."]}
+
+    model = ScriptedModel(answers={"translation.body": reply, "polish.body": reply})
+    units = [
+        wy.Unit("Contents", group="titles", role="title"),
+        wy.Unit("Bob sat."),
+        wy.Unit("Index", group="titles", role="title"),
+    ]
+    assert [str(text) for text in engine(model).translate(units, precise=precise)] == [
+        "译Contents",
+        "译Bob sat.",
+        "译Index",
+    ]
+    [titles] = [
+        request for request in model.requests if request["operation"] == "translation.title"
+    ]
+    assert titles["items"] == ["Contents", "Index"]
+    assert len(model.requests) == (5 if precise else 2)
+
+
 def test_a_project_belongs_to_one_pair_of_languages(tmp_path):
     path = tmp_path / "p.wenyi"
     engine().open(path, lines("Hi.")).close()

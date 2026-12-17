@@ -65,8 +65,10 @@ translator.draft(
 )  # -> Draft
 ```
 
-`translate` 等同于 `engine.translate` 加上 `align=False`，而且不会自己去查任何资料。
-`translate_titles` 把一组标题放在一起翻译，周围不带正文。
+`translate` 等同于 `engine.translate` 加上 `align=False`，而且不会自己去查任何资料；
+不同的是，`"titles"` 组的单元它也当作正文来翻。
+`translate_titles` 把一组标题放在一起翻译，周围不带正文。一次请求最多 40 个标题、不超过
+`max_request_tokens`，更多的按顺序分成几次请求发出。
 
 `draft` 用一次请求翻译普通段落。`translate` 抛出 `TranslationError` 的情况，`draft` 抛出的是
 `wenyi_core.steps.translator.AlignmentError`，它不是 `WenyiError`。

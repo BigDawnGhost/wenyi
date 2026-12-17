@@ -31,6 +31,8 @@ from .customization import Readings
 __all__ = ["AlignmentError", "Draft", "TitleOutputError", "TranslationError", "Translator"]
 
 _CARRIED_CONTEXT_TOKENS = 600
+# More titles in one list make the model more likely to return a different number of them.
+_TITLES_PER_REQUEST = 40
 
 
 class TranslationError(WenyiError, ValueError):
@@ -220,12 +222,17 @@ class Translator(ModelStep):
         )
 
     def translate_titles(self, titles: Sequence[str], *, glossary: TermsLike = ()) -> list[str]:
-        """Translate chapter or contents titles together, without running text around them."""
-        if not titles:
-            return []
+        """Translate chapter or contents titles together, without running text around them.
+
+        One request holds at most 40 titles and ``max_request_tokens`` of them; more are sent
+        as several requests, in order.
+        """
         agent = self._agents[1]
         terms = rendering.render_glossary(term_list(glossary), source_lang=agent.src)
-        return agent.translate(list(titles), terms)
+        requests = group_by_budget(
+            list(titles), self._limit, size=count_tokens, max_items=_TITLES_PER_REQUEST
+        )
+        return [title for request in requests for title in agent.translate(request, terms)]
 
 
 def _slices(index: int, item: Marked, readings: bool, limit: int) -> Iterator[_Slice]:
