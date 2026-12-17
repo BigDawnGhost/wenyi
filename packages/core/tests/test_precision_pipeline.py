@@ -344,7 +344,9 @@ def test_precision_aligns_continuation_against_the_reloaded_chapter(tmp_path):
     config.segment.max_tokens_per_batch = 1
     chapter = store.load_chapter(0)
     chapter.segments[0].meta["docx_styles"] = {
-        "items": [{"id": "emphasis", "source_start": 0, "source_end": 3, "bold": True}]
+        "items": [
+            {"id": "emphasis", "mode": "range", "source_start": 0, "source_end": 3, "bold": True}
+        ]
     }
     chapter.segments[1].cont = True
     store.save_chapter(chapter)

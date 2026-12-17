@@ -4,19 +4,23 @@ import json
 import re
 
 import pytest
+import wenyi_core as wy
 from wenyi_core.config import Config
 from wenyi_core.llm.providers.fake import FakeClient
 from wenyi_core.models.document import Chapter, Document, Segment
 from wenyi_core.models.glossary import GlossaryTerm
 from wenyi_core.pipeline.orchestrator import Orchestrator
+from wenyi_core.pipeline.translate.lookahead import cut
 from wenyi_core.pipeline.translate.translation import TranslationService
 from wenyi_core.steps.agents.glossary_extractor import TranslatedSegmentEvidence
 from wenyi_core.steps.agents.polisher import Polisher
 from wenyi_core.steps.agents.translator import Translator
 from wenyi_core.storage.file import FileStorage
 from wenyi_core.storage.sqlite import SqliteStorage
+from wenyi_core.text.richtext import protect
 from wenyi_core.text.tokens import count_tokens
 
+from tests.engine_books import MATH, BookModel, write_book
 from tests.fake_llm import routing_handler
 
 
@@ -424,8 +428,12 @@ def test_split_fragments_and_chapter_ends_supply_one_reference_to_both_stages(
     store = orch.prepare(str(source))
     before = [store.load_chapter(index) for index in (0, 1)]
     assert any(segment.cont for chapter in before for segment in chapter.text_segments)
-    ordered_sources = [segment.source for chapter in before for segment in chapter.text_segments]
-    expected = [*ordered_sources[1:], ""]
+    # Slices refer to the next slice; a chapter ends without one, as the next opens with a title.
+    expected = [
+        reference
+        for chapter in before
+        for reference in [*(segment.source for segment in chapter.text_segments[1:]), ""]
+    ]
 
     orch.run(str(source))
 
@@ -482,6 +490,72 @@ def test_following_source_crosses_empty_chapters_without_translating_them_early(
         assert store.load_chapter(2) == chapters[2]
     finally:
         store.close()
+
+
+def test_the_workflow_offers_the_following_text_a_project_of_the_same_book_offers(tmp_path, config):
+    """Notes are skipped, objects show as … and a chapter opening with a title ends it."""
+    pages = {
+        "1.xhtml": (
+            "<h1>One</h1>"
+            '<p>She closed the door, and <a href="1.xhtml#n1" epub:type="noteref">1</a></p>'
+            '<aside epub:type="footnote" id="n1"><p>A note about the door.</p></aside>'
+        ),
+        "2.xhtml": (
+            f'<p>the house went quiet.</p><p>Let {MATH} be <img src="i.png" alt="pic"/> shown.</p>'
+        ),
+        "3.xhtml": "<h1>Three</h1><p>The end.</p>",
+    }
+    book = write_book(tmp_path / "book.epub", pages, dict.fromkeys(pages, "Part"))
+
+    def offered(client) -> list[tuple[str, str]]:
+        return [
+            (re.sub(r"〘object:[^〙]+〙", "…", sources[0]), _next_source(content))
+            for call in client.calls
+            if call["operation"] == "translation.body"
+            for content in [call["messages"][-1]["content"]]
+            for sources in [_numbered_sources(content)]
+        ]
+
+    client = FakeClient(handler=routing_handler)
+    Orchestrator(config, client=client).run(str(book))
+    model = BookModel()
+    engine = wy.Engine(model, "en", "zh")
+    with engine.open(tmp_path / "book.wenyi", book) as project:
+        for batch in project.pending("translate", tokens=1):
+            if batch.units[0].group != "titles":
+                batch.save(engine.translate(batch, align=False))
+
+    workflow = offered(client)
+    assert workflow == offered(model)
+    assert workflow == [
+        ("One", "She closed the door, and…"),
+        ("She closed the door, and", "the house went quiet."),
+        ("A note about the door.", "the house went quiet."),
+        ("the house went quiet.", "Let …be …shown."),
+        ("Let …be …shown.", ""),
+        ("Three", "The end."),
+        ("The end.", ""),
+    ]
+
+
+@pytest.mark.parametrize(
+    "text,sources,expected",
+    [
+        ("ab{x}cd{y}ef", ["ab", "cd", "ef"], ["ab{x}", "cd{y}", "ef"]),
+        ("{x}ab{y}", ["a", "b"], ["{x}a", "b{y}"]),
+        ("a{x}{y}b", ["a", "b"], ["a{x}{y}", "b"]),
+        ("abc", ["abc"], ["abc"]),
+    ],
+)
+def test_a_paragraph_is_cut_where_its_slices_meet(text, sources, expected):
+    """An object at a cut stays with the slice before it, as when the slices are translated."""
+    unit = wy.Unit(protect(text, r"\{\w+\}"), group="chapter 0")
+    slices = [
+        Segment(index=index, source=source, cont=index > 0) for index, source in enumerate(sources)
+    ]
+    pieces = cut(unit, slices)
+    assert [str(piece.text) for piece in pieces] == expected
+    assert {piece.group for piece in pieces} == {"chapter 0"}
 
 
 def test_resume_rebuilds_reference_after_batch_budget_change_without_saving_it_early(

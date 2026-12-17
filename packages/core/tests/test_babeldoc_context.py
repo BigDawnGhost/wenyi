@@ -441,7 +441,7 @@ def test_cross_chapter_pdf_context_still_stops_at_explicit_headings(store, headi
     service = Orchestrator(_config(), client=FakeClient())._translation
 
     assert (
-        service.following_source(store, chapters[0], 1, BabeldocContext.for_chapter(chapters[0]))
+        service.babeldoc_following(store, chapters[0], 1, BabeldocContext.for_chapter(chapters[0]))
         == ""
     )
     assert (

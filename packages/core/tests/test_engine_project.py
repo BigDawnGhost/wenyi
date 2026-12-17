@@ -215,6 +215,25 @@ def test_context_stays_in_its_group_role_and_token_window(tmp_path):
         assert by_text["A4 end"].following() == ""
 
 
+def test_following_text_crosses_into_the_next_group_until_its_title(tmp_path):
+    units = [
+        Unit("The door closed, and", group="1"),
+        Unit("A note.", group="1", role="note"),
+        Unit(protect("the house {x} went quiet.", r"\{\w+\}"), group="2"),
+        Unit("Three", group="3", role="title"),
+        Unit("Morning.", group="3"),
+        Unit("The Book", group="titles", role="title"),
+    ]
+    with Project(tmp_path / "p.wenyi", units) as project:
+        first, _, second, title, morning, _ = project.pending("t", tokens=1)
+        assert first.following() == ""
+        assert first.following(across_groups=True) == "the house … went quiet."
+        assert second.following(across_groups=True) == ""
+        assert second.following(across_groups=True, roles=("body",)) == ""
+        assert title.following(across_groups=True) == "Morning."
+        assert morning.following(across_groups=True) == ""
+
+
 def test_context_of_a_later_step_prefers_its_own_results(tmp_path):
     with Project(tmp_path / "p.wenyi", lines("a", "b")) as project:
         run(project, "translate", "1")

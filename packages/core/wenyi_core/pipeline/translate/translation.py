@@ -27,6 +27,7 @@ from wenyi_core.text.tokens import render_recent_translations
 from ..annotate.docx_styles import DocxStyleService
 from .babeldoc_context import BabeldocContext
 from .glossary_notes import GlossaryNotes
+from .lookahead import Lookahead
 from .precision import PrecisionBatchExecutor, PrecisionError
 from .title_translation import TitleTranslationService
 from .translation_batch import BatchPlan, BatchResult, TranslationBatchExecutor, resume_batches
@@ -45,6 +46,7 @@ class _ChapterRun:
     chapter: Chapter
     segments: list[Segment]
     policy: BabeldocContext | None
+    lookahead: Lookahead
     style: str
     synopsis: str
     references: list[list[dict[str, str]]]
@@ -116,6 +118,7 @@ class TranslationService:
         total, done = self.progress_counts(store, progress_chapters)
         translation_history, source_corpus, skipped = self.load_translation_inputs(store)
         annotation_context_registry = store.load_annotation_contexts()
+        lookahead = Lookahead(store, annotation_context_registry)
         store.log_event(
             "translate_run_started",
             only_chapter=only_chapter,
@@ -133,6 +136,7 @@ class TranslationService:
                     translation_history=translation_history,
                     source_corpus=source_corpus,
                     annotation_context_registry=annotation_context_registry,
+                    lookahead=lookahead,
                     progress=progress,
                     done=done,
                     total=total,
@@ -249,6 +253,7 @@ class TranslationService:
         translation_history: dict[tuple[int, int], TranslatedSegmentEvidence],
         source_corpus: str,
         annotation_context_registry: dict[str, Any] | None,
+        lookahead: Lookahead | None = None,
         progress: ProgressFn | None = None,
         done: int = 0,
         total: int = 0,
@@ -273,6 +278,7 @@ class TranslationService:
             chapter=chapter,
             segments=chapter.text_segments,
             policy=BabeldocContext.for_chapter(chapter),
+            lookahead=lookahead or Lookahead(store, annotation_context_registry),
             style=style,
             synopsis=book_synopsis,
             references=self._references(chapter, annotation_context_registry),
@@ -405,6 +411,12 @@ class TranslationService:
             run.terms_changed = False
         end = start + len(batch)
         body = run.policy is None or run.policy.body[start]
+        if not body:
+            following = ""
+        elif run.policy is None:
+            following = run.lookahead.following(run.chapter.index, end)
+        else:
+            following = self.babeldoc_following(run.store, run.chapter, end, run.policy)
         return BatchPlan.capture(
             run.chapter.index,
             start,
@@ -415,7 +427,7 @@ class TranslationService:
             run.synopsis if body else "",
             run.chapter.meta.get("source_digest", "") if body else "",
             run.references[start:end],
-            self.following_source(run.store, run.chapter, end, run.policy) if body else "",
+            following,
             allow_empty_translations=run.allow_empty,
         )
 
@@ -606,26 +618,26 @@ class TranslationService:
             targets(), self._runtime.config.pipeline.rolling_context_tokens
         )
 
-    def following_source(
+    def babeldoc_following(
         self,
         store: Storage,
         chapter: Chapter,
         end: int,
-        policy: BabeldocContext | None,
+        policy: BabeldocContext,
     ) -> str:
-        """Find one following source reference in book order without translating it early."""
+        """Find the next prose of a BabelDOC PDF, whose chapters cut through running text.
+
+        Its chapters come from contents pages, so the reference crosses them; layout labels
+        and headings bound it instead. Other books use ``Lookahead``.
+        """
         segments = chapter.text_segments
-        if policy is None:
-            if end < len(segments):
-                return segments[end].source
-        else:
-            if end <= 0 or not policy.body[end - 1]:
-                return ""
-            reference = policy.next_source(segments, end)
-            if reference:
-                return reference
-            if policy.sections[-1] != policy.sections[end - 1]:
-                return ""
+        if end <= 0 or not policy.body[end - 1]:
+            return ""
+        reference = policy.next_source(segments, end)
+        if reference:
+            return reference
+        if policy.sections[-1] != policy.sections[end - 1]:
+            return ""
         for following in self._neighboring_chapters(store, chapter.index, following=True):
             segments = following.text_segments
             following_policy = BabeldocContext.for_chapter(following)

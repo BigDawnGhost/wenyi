@@ -42,7 +42,7 @@ batch.terms()  # -> list[Term]
 batch.recent(
     tokens=600, roles=("body", "title"), across_groups=None
 )  # -> str
-batch.following(roles=("body", "title"))  # -> str
+batch.following(roles=("body", "title"), across_groups=None)  # -> str
 batch.save(targets)
 batch.saved()  # -> tuple[Unit, ...]
 batch.current()  # -> tuple[Unit, ...]
@@ -58,7 +58,7 @@ directly to the methods of the engine.
 | `positions` | Where the units are in `project.units()`. |
 | `terms()` | The project's terms that occur in this batch. |
 | `recent(tokens=, roles=, across_groups=)` | The latest translations before this batch, as text for `context=`. They come from the same group, or from anywhere before if the project holds a document; `across_groups` decides it. |
-| `following(roles=)` | The next source text in the same group, as text for `following=`. |
+| `following(roles=, across_groups=)` | The next source text, as text for `following=`. It comes from the same group, or, if the project holds a document, also from the next chapter, unless that chapter opens with a title. `across_groups` decides it. |
 | `save(targets)` | Stores one `RichText` or string per unit, all or nothing. |
 | `saved()` | The same units with this step's result as `target`. An error if the batch was not saved. |
 | `current()` | The same as `saved()`, or `units` before the batch was saved. The engine uses this. |

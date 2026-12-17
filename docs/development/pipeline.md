@@ -249,12 +249,18 @@ but must not filter inline content by tag or language.
 Recent context is derived from formal targets in book order, not an independent
 persisted rolling-context string. Stop at pending text; skip intentionally blank
 completed targets. Lookahead is read-only source text, excluded from numbered
-inputs and output count. BabelDOC role/section boundaries further restrict prose
-context without deleting non-prose translation units. The PDF lookahead skips
-table contents and looks for the next prose paragraph in the same section. If the
-next page opens with a table caption, the caption's first sentence is included
-before that paragraph. If there is no following prose in the section, only the
-caption's first sentence is included.
+inputs and output count. It follows the rule of the SDK's `Batch.following` for a
+project of the same book (`text/units.py`): the next body or heading paragraph, or
+the next slice of a split one, with objects shown as `…`. Notes, image descriptions
+and paragraphs a customization leaves out are skipped. It crosses into the next
+chapter unless that chapter opens with a heading. BabelDOC role/section boundaries
+further restrict prose context without deleting non-prose translation units, and
+BabelDOC PDFs keep their own lookahead, because their chapters come from contents
+pages and cut through running text. The PDF lookahead skips table contents and
+looks for the next prose paragraph in the same section. If the next page opens with
+a table caption, the caption's first sentence is included before that paragraph. If
+there is no following prose in the section, only the caption's first sentence is
+included.
 
 The full glossary owns name mappings. It retains stable insertion order, and fresh
 Reviewer requests share one complete final snapshot. Selective evidence and Fixer

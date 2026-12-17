@@ -287,7 +287,8 @@ def test_pipeline_modules_live_in_a_stage_subpackage():
             )
             staged[path.stem] = stage
     assert staged["glossary_notes"] == "translate"
-    assert len(staged) == 27, sorted(staged)
+    assert staged["lookahead"] == "translate"
+    assert len(staged) == 28, sorted(staged)
 
 
 # Stage -> sibling stages it may use besides run/. Changed wording needs new alignment, and

@@ -31,7 +31,7 @@ from .models.glossary import GlossaryTerm
 from .steps.terms import Glossary
 from .text.richtext import RichText, from_json, to_json
 from .text.tokens import count_tokens, group_by_budget, render_recent_translations
-from .text.units import Unit, as_translation
+from .text.units import PROSE, Unit, as_translation, following_text
 
 _LOGGER = logging.getLogger(__name__)
 _SCHEMA_VERSION = 1
@@ -67,7 +67,6 @@ SELECT units.*, (
 ) AS target FROM units
 """
 _TOP = 2**62
-PROSE = ("body", "title")
 
 
 class _Row(NamedTuple):
@@ -132,9 +131,18 @@ class Batch:
             across_groups = self._project._writer is not None
         return self._project._recent(self, tokens, roles, across_groups)
 
-    def following(self, *, roles: Collection[str] = PROSE) -> str:
-        """Return the next source text in the same group, or an empty string."""
-        return self._project._following(self, roles)
+    def following(
+        self, *, roles: Collection[str] = PROSE, across_groups: bool | None = None
+    ) -> str:
+        """Return the next source text after this batch, or an empty string.
+
+        It comes from the batch's own group, unless the project holds a document, where a
+        sentence may go on in the next chapter; one that opens with a title begins anew.
+        ``across_groups`` decides it, as for ``recent``. Objects appear as ``…``.
+        """
+        if across_groups is None:
+            across_groups = self._project._writer is not None
+        return self._project._following(self, roles, across_groups)
 
     def save(self, targets: Iterable[RichText | str]) -> None:
         """Commit one result per unit atomically and mark this step done for them.
@@ -436,15 +444,22 @@ class Project:
                 tokens,
             )
 
-    def _following(self, batch: Batch, roles: Collection[str]) -> str:
+    def _following(self, batch: Batch, roles: Collection[str], across_groups: bool) -> str:
         with self._lock:
-            unit = next(self._neighbors(batch, roles, False, False), None)
-            return "" if unit is None else unit.text.render(placeholder=_elided)
+            return following_text(
+                self._neighbors(batch, None, False, across_groups),
+                batch.units[0].group,
+                roles=roles,
+                across_groups=across_groups,
+            )
 
     def _neighbors(
-        self, batch: Batch, roles: Collection[str], before: bool, across_groups: bool
+        self, batch: Batch, roles: Collection[str] | None, before: bool, across_groups: bool
     ) -> Iterator[Unit]:
-        """Stream units outward from the batch lazily; a window usually needs only a few."""
+        """Stream units outward from the batch lazily; a window usually needs only a few.
+
+        ``roles`` of ``None`` keeps every unit, for a caller that must see where a part begins.
+        """
         layer = self._layer(batch.step)
         rows = self._connection.execute(
             _SELECT
@@ -461,7 +476,7 @@ class Project:
                 "at": batch._rows[0 if before else -1].position,
             },
         )
-        return (_unit(row) for row in rows if row["role"] in roles)
+        return (_unit(row) for row in rows if roles is None or row["role"] in roles)
 
     def _layer(self, step: str) -> int | None:
         row = self._connection.execute(
