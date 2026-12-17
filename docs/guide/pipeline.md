@@ -54,14 +54,15 @@ require MinerU or BabelDOC. Parsing alone does not initialize translation state.
 
 `prepare`, or preparation at the start of `translate`, then:
 
-1. Detects the source language when `language.source` is `auto`. An explicit source
-   language skips that request.
+1. Detects the source language from a passage in the middle of the body text when
+   `language.source` is `auto`. An explicit source language skips that request.
 2. With `pipeline.book_understanding: true`, summarizes the **headings and prose of
    every chapter**, splitting long chapters into bounded chunks. Notes, image
    descriptions, captions and page headers are not summarized, nor is a chapter with
    only a heading.
-3. Builds style and character-voice guidance from original opening, middle and
-   ending samples, with chapter digests as factual context.
+3. Builds style guidance from five passages spread across the body text, leaving out
+   contents pages, notes and other front and back matter, with chapter digests as
+   factual context.
 4. Builds the whole-book synopsis from that guidance and the chapter digests.
 
 Preparation **does not translate body text or extract glossary entries**. It keeps
@@ -94,8 +95,8 @@ translation, not the following source reference. BabelDOC uses a
 Ordinary glossary extraction starts with completed source-and-translation pairs.
 Without imported terms, the first batch therefore has no predefined mappings.
 New terms and conflicts inform later batches; they do not automatically rewrite
-earlier translations. The glossary is authoritative for name mappings, while style
-guidance retains source identities and descriptive character information.
+earlier translations. The glossary is authoritative for names and people; style
+guidance describes only the writing.
 
 Each pending body batch receives all current mappings, including terms absent from
 its chapter. Fresh Reviewer requests receive the complete final glossary.

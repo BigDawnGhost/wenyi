@@ -27,7 +27,7 @@ from .steps.reviewer import EvidenceReviewer, Issue, Reviewer, Reviser
 from .steps.terms import Term, TermExtractor
 from .steps.translator import Translator
 from .text.richtext import RichText
-from .text.tokens import count_tokens
+from .text.sampling import sample_text
 from .text.units import Unit, chapter_texts, unit_list
 
 if TYPE_CHECKING:
@@ -331,7 +331,7 @@ class Engine:
 
         Each group, such as a chapter, is summarized first from what :func:`chapter_texts`
         returns. ``style``, such as one from ``describe_style``, tells the model about the
-        genre and the characters. The result is empty if the model gave no usable summary of
+        genre and the tone. The result is empty if the model gave no usable summary of
         some part: better none than half of one.
         """
         analyst = self._step("summarize", Analyst)
@@ -340,17 +340,14 @@ class Engine:
         return analyst.book_synopsis(digests, style) if digests and all(digests) else ""
 
     def describe_style(self, units: Project | Iterable[Unit]) -> str:
-        """Read the beginning of the source text and return a style guide for ``style=``."""
-        sample: list[str] = []
-        used = 0
-        for unit in _whole(units):
-            text = str(unit.text)
-            used += count_tokens(text)
-            if sample and used > _STYLE_SAMPLE_TOKENS:
-                break
-            sample.append(text)
+        """Read passages from across the source text and return a style guide for ``style=``.
+
+        The passages are what :func:`sample_text` chooses: running text from evenly spread
+        points, so that front matter and the opening alone do not decide the style.
+        """
+        sample = sample_text(_whole(units), _STYLE_SAMPLE_TOKENS)
         analyst = self._step("describe_style", Analyst)
-        return analyst.style_brief(analyst.analyze("\n".join(sample))) if sample else ""
+        return analyst.style_brief(analyst.analyze(sample)) if sample else ""
 
     def ask(self, prompt: str, *, system: str = "", label: str = "custom.step") -> str:
         """Send a prompt of your own and return the reply. ``label`` names it in ``usage``."""

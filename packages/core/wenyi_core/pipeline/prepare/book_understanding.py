@@ -86,8 +86,8 @@ class BookUnderstandingService:
         digests = list(indexed.values())
 
         analysis = store.load_analysis() or {}
-        # Characters and their voices come from the style analysis. Names stay in their
-        # original spelling, so the synopsis does not depend on the glossary.
+        # People come from the chapter digests. Names stay in their original spelling, so the
+        # synopsis does not depend on the glossary.
         style = self._analyst.style_brief(analysis)
         inputs = {
             "language_policy": self._config.language_policy("analysis").task_fingerprint(

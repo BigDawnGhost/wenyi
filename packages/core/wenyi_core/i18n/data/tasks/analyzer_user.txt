@@ -2,4 +2,4 @@
 $sample
 
 Analyze the samples and return the requested JSON with style${genre_analysis_user_focus} observations in $tgt_label. Do not extract terminology or suggest name translations.
-Samples may come from the beginning, middle and end of the book, as labeled. Consider the overall style and how it develops.
+Labels give where each sample lies in the main text and the heading it falls under. Ignore any sample that is plainly front or back matter, such as a contents page, copyright notice or author biography. Consider the overall style and how it develops.

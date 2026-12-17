@@ -83,8 +83,8 @@ With book understanding enabled, every chapter with prose needs a complete diges
 before body work; a heading-only chapter has none. A failed chunk or merge cannot
 publish a partial chapter digest. A failed synopsis group invalidates the whole
 synopsis; stale retained analysis must not be injected as a current synopsis. Digests
-and the synopsis keep original-spelling identities, so the synopsis is built from the
-style analysis alone and no glossary edit invalidates it. Preparation never extracts
+and the synopsis keep original-spelling identities, so the synopsis does not
+read the glossary and no glossary edit invalidates it. Preparation never extracts
 or seeds glossary entries.
 
 Prescan content budgets use the shared `cl100k_base` token estimator, not character

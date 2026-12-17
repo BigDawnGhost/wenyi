@@ -74,37 +74,34 @@ class TestAgentCollectionNormalization(unittest.TestCase):
 
 
 class TestAnalyzer(unittest.TestCase):
-    def test_style_brief_omits_snapshot_target_and_preserves_character_guidance(self):
+    def test_style_brief_gives_the_style_and_no_people(self):
         analyzer = Analyzer(FakeClient(), _cfg())
         brief = analyzer.style_brief(
             {
-                "characters": [
-                    {
-                        "source": "H.H.",
-                        "target": "Stale snapshot name",
-                        "gender": " male ",
-                        "note": "Speaks in restrained, formal sentences.",
-                    }
-                ]
+                "genre": "Detective novel",
+                "tone": "Dry",
+                "narration": "Third person, close to the detective.",
+                # A saved analysis of a former schema.
+                "characters": [{"source": "H.H.", "gender": "male", "note": "Formal."}],
             }
         )
 
-        self.assertNotIn("Stale snapshot name", brief)
-        self.assertIn("H.H.", brief)
-        self.assertIn("male", brief)
-        self.assertIn("Speaks in restrained, formal sentences.", brief)
+        self.assertEqual(
+            brief,
+            "Genre: Detective novel\nTone: Dry\nNarration: Third person, close to the detective.",
+        )
 
-    def test_analyze_preserves_style_and_voice_without_glossary_candidates(self):
+    def test_analyze_keeps_style_and_drops_people_and_terms(self):
         analysis = {
             "genre": "校园",
             "tone": "冷峻第三人称",
             "style_guide": "保持克制",
+            "dialogue_style": "对白短促",
             "characters": [
                 {
                     "source": "綾小路",
                     "target": "绫小路",
                     "gender": "male",
-                    "reading": "あやのこうじ",
                     "note": "第一人称用俺",
                 }
             ],
@@ -113,52 +110,48 @@ class TestAnalyzer(unittest.TestCase):
         client = FakeClient(handler=lambda m, t, j: json.dumps(analysis, ensure_ascii=False))
         a = Analyzer(client, _cfg())
         result = a.analyze("……样章……")
-        self.assertEqual(result["genre"], "校园")
-        self.assertEqual(result["style_guide"], "保持克制")
         self.assertEqual(
-            result["characters"],
-            [{"source": "綾小路", "gender": "male", "note": "第一人称用俺"}],
+            result,
+            {
+                "genre": "校园",
+                "tone": "冷峻第三人称",
+                "style_guide": "保持克制",
+                "narration": "",
+                "pacing": "",
+                "register": "",
+                "dialogue_style": "对白短促",
+                "rhetoric": "",
+            },
         )
-        self.assertNotIn("terms", result)
 
         brief = a.style_brief(result)
-        self.assertIn("綾小路", brief)
+        self.assertIn("对白短促", brief)
+        self.assertNotIn("綾小路", brief)
         self.assertNotIn("绫小路", brief)
 
-    def test_malformed_collection_items_are_filtered(self):
+    def test_malformed_fields_become_text(self):
         analysis = {
             "genre": {"unexpected": True},
-            "characters": ["bad", {"source": "綾小路", "target": "绫小路"}],
-            "terms": [1, {"source": "学校", "target": "学校", "type": {"bad": 1}}],
+            "tone": 3,
+            "style_guide": ["Keep it plain.", 1, {"bad": 1}, "  ", "Short lines."],
         }
         client = FakeClient(handler=lambda m, t, j: json.dumps(analysis, ensure_ascii=False))
-        analyzer = Analyzer(client, _cfg())
-        result = analyzer.analyze("……样章……")
+        result = Analyzer(client, _cfg()).analyze("……样章……")
 
         self.assertEqual(result["genre"], "")
-        self.assertEqual(len(result["characters"]), 1)
-        self.assertEqual(result["characters"][0]["source"], "綾小路")
-        self.assertNotIn("target", result["characters"][0])
-        self.assertNotIn("terms", result)
+        self.assertEqual(result["tone"], "3")
+        self.assertEqual(result["style_guide"], "Keep it plain.\nShort lines.")
 
-    def test_numeric_character_collection_is_normalized_to_empty_list(self):
-        analysis = {
-            "genre": "novel",
-            "characters": 3,
-            "terms": 1.5,
-        }
+    def test_fields_of_former_schemas_are_ignored_without_warnings(self):
+        analysis = {"genre": "novel", "characters": 3, "terms": 1.5}
         client = FakeClient(handler=lambda m, t, j: json.dumps(analysis))
 
-        with self.assertLogs("wenyi_core.steps.agents.base", level="WARNING") as logs:
+        with self.assertNoLogs("wenyi_core.steps.agents.base", level="WARNING"):
             result = Analyzer(client, _cfg()).analyze("sample")
 
-        self.assertEqual(result["characters"], [])
+        self.assertEqual(result["genre"], "novel")
+        self.assertNotIn("characters", result)
         self.assertNotIn("terms", result)
-        self.assertEqual(len(logs.records), 1)
-        message = logs.records[0].getMessage()
-        self.assertIn("operation=analysis.style", message)
-        self.assertIn("field=characters", message)
-        self.assertIn("got int", message)
 
 
 class TestExtractor(unittest.TestCase):

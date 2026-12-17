@@ -14,7 +14,6 @@ from wenyi_core.i18n.languages import normalize_language
 from wenyi_core.llm.providers.fake import FakeClient
 from wenyi_core.models.glossary import GlossaryTerm
 from wenyi_core.pipeline.orchestrator import Orchestrator
-from wenyi_core.pipeline.prepare.preparation import PreparationService
 from wenyi_core.storage.file import FileStorage
 from wenyi_core.storage.run_store import slugify, source_sha256
 
@@ -93,7 +92,8 @@ def test_chapter_prescan_finishes_before_style_analysis(tmp_path, entry_point, b
             assert bool(chapter.meta.get("source_digest")) == book_understanding
             prompt = messages[-1]["content"]
             assert (digest in prompt) == book_understanding
-            assert chapter.text_segments[0].source in prompt, "Keep original prose evidence"
+            prose = next(s for s in chapter.text_segments if s.kind != "heading")
+            assert prose.source in prompt, "Keep original prose evidence"
             assert "[Source samples" in prompt
         return routing_handler(messages, tier, json_mode)
 
@@ -143,10 +143,8 @@ def test_preparation_does_not_seed_glossary(tmp_path, entry_point, book_understa
     analysis = store.load_analysis()
     assert analysis is not None
     assert analysis["style_guide"] == "Keep a restrained voice."
-    assert analysis["characters"] == [
-        {"source": "綾小路", "gender": "male", "note": "Speaks tersely."}
-    ]
-    assert "terms" not in analysis
+    # People belong to the glossary, which has evidence from every passage, not a sample.
+    assert "characters" not in analysis and "terms" not in analysis
     assert not any(call["operation"].startswith("glossary.") for call in client.calls)
     assert all(
         segment.target is None
@@ -284,46 +282,64 @@ def test_required_prescan_failure_prevents_style_and_manifest_commit(tmp_path):
     assert all(segment.target is None for segment in store.load_chapter(0).segments)
 
 
-class TestSampleText(unittest.TestCase):
-    def _long_doc(self, d):
-        from wenyi_core.formats.ingest.segmenter import load_document
+def _book_with_matter(tmp_path, body_language="en", source="en"):
+    """Three long parts between short pages of front and back matter, as a trade edition has.
 
-        txt = os.path.join(d, "long.txt")
-        chapters = []
-        for i in range(3):
-            # Avoid chapter-like prefixes so the TXT reader does not misclassify body paragraphs as headings.
-            body = "\n\n".join(f"章{i}の段落{j}です。" + "あ" * 60 for j in range(8))
-            chapters.append(f"# 第{i}章\n\n{body}")
-        with open(txt, "w", encoding="utf-8") as f:
-            f.write("\n\n".join(chapters))
-        return load_document(txt, "ja", "zh")
+    Choosing chapters by their position picks the contents, one part and the last page; every
+    page here is long enough to be chosen that way.
+    """
+    pages = ["Contents", "About the Author", "Copyright", "About the Publisher"]
+    matter = {
+        title: "\n\n".join(f"MATTER {title} line {i} in plain English." for i in range(12))
+        for title in pages
+    }
+    if body_language == "ja":
+        prose = "{part}の{i}番目の段落では、静かな町で人々が暮らしを続けていた。" * 4
+    else:
+        prose = "{part} paragraph {i} walks on through the quiet town at an even pace. " * 4
+    parts = {
+        name: "\n\n".join(prose.format(part=name, i=i) for i in range(40))
+        for name in ("PartOne", "PartTwo", "PartThree")
+    }
+    order = ["Contents", "PartOne", "PartTwo", "PartThree", *pages[1:]]
+    path = tmp_path / "book.txt"
+    path.write_text(
+        "\n\n".join(f"# {name}\n\n{matter.get(name) or parts[name]}" for name in order),
+        encoding="utf-8",
+    )
+    config = Config.from_dict(
+        {
+            "language": {"source": source, "target": "zh"},
+            "llm": {"preset": "fake"},
+            "pipeline": {"book_understanding": False, "review": False, "polish": False},
+            "paths": {"state_dir": str(tmp_path / "state")},
+        }
+    )
+    return path, config, FileStorage(str(tmp_path / "run"))
 
-    def test_sample_text_multipoint(self):
-        """Labeled sampling returns three labeled positions; unlabeled sampling returns pure
-        source text.
-        """
-        with tempfile.TemporaryDirectory() as d:
-            doc = self._long_doc(d)
-            labeled = PreparationService.sample_text(doc)
-            for tag in ("【Opening sample】", "【Middle sample】", "【Ending sample】"):
-                self.assertIn(tag, labeled)
-            plain = PreparationService.sample_text(doc, labeled=False)
-            self.assertNotIn("样章】", plain)
-            self.assertIn("章0の段落0です", plain)
 
-    def test_sample_text_short_book_dedup(self):
-        """Deduplicate all three sampling positions for a one-chapter book."""
-        with tempfile.TemporaryDirectory() as d:
-            from wenyi_core.formats.ingest.segmenter import load_document
+def _sent(client, operation):
+    return [
+        call["messages"][-1]["content"] for call in client.calls if call["operation"] == operation
+    ]
 
-            txt = os.path.join(d, "short.txt")
-            with open(txt, "w", encoding="utf-8") as f:
-                f.write("# 唯一章\n\n" + "长段落。" + "あ" * 300)
-            doc = load_document(txt, "ja", "zh")
-            sample = PreparationService.sample_text(doc)
-            self.assertEqual(sample.count("【Opening sample】"), 1)
-            self.assertNotIn("【Middle sample】", sample)
-            self.assertNotIn("【Ending sample】", sample)
+
+def test_style_samples_come_from_the_body_not_the_pages_around_it(tmp_path):
+    source, config, store = _book_with_matter(tmp_path)
+    client = FakeClient(handler=routing_handler)
+    Orchestrator(config, client=client, storage=store).prepare(str(source))
+    [sample] = _sent(client, "analysis.style")
+    assert "MATTER" not in sample
+    assert all(part in sample for part in ("PartOne", "PartTwo", "PartThree"))
+    assert "【Sample at about 50% of the text, under “PartTwo”】" in sample
+
+
+def test_language_is_detected_from_the_body_not_a_foreign_first_page(tmp_path):
+    source, config, store = _book_with_matter(tmp_path, body_language="ja", source="auto")
+    client = FakeClient(handler=routing_handler)
+    Orchestrator(config, client=client, storage=store).prepare(str(source))
+    [sample] = _sent(client, "language.detect")
+    assert "MATTER" not in sample and "番目の段落" in sample and "【" not in sample
 
 
 class TestLangNormalize(unittest.TestCase):

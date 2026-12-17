@@ -72,7 +72,6 @@ def test_output_rule_does_not_change_preparation_extraction_or_review_decisions(
 
 def test_source_identity_references_remain_original_not_target_renderings():
     analyzer = render("analyzer_system", src="fr", tgt="zh")
-    assert '"source":"Exact source spelling for identification only"' in analyzer
     assert "do not propose translated names" in analyzer
     digest = render("chapter_digest_system", src="fr", tgt="zh")
     assert "quote character and terminology identities in their original source spelling" in digest

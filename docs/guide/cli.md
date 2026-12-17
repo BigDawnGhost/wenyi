@@ -147,8 +147,8 @@ wenyi translate book.epub
   caches the parsed source under the printed state directory. It needs no LLM
   credentials, does not detect the language with a model, and does not initialize
   translation state. PDF parsing still requires the configured MinerU/BabelDOC service.
-- `prepare` parses, detects the language if needed, analyzes style and character
-  voices, and generates chapter digests and a book synopsis when enabled.
+- `prepare` parses, detects the language if needed, analyzes style, and generates
+  chapter digests and a book synopsis when enabled.
   **It neither translates body text nor extracts or pre-fills glossary entries.**
   It can incur model usage.
 - `translate` reuses matching parsing and preparation, then translates pending

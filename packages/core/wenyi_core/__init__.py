@@ -56,6 +56,7 @@ if TYPE_CHECKING:
     )
     from .steps.translator import Draft, TitleOutputError, TranslationError, Translator
     from .text.richtext import OBJECT_CHAR, Placeholder, RichText, RichTextBuilder, Span, protect
+    from .text.sampling import sample_text
     from .text.tokens import join_text, split_text
     from .text.units import Unit, chapter_texts
 
@@ -108,6 +109,7 @@ __all__ = [
     "parallel",
     "protect",
     "read",
+    "sample_text",
     "split_text",
     "write",
 ]
@@ -163,6 +165,7 @@ _EXPORTS = {
     "parallel": "concurrency",
     "protect": "text.richtext",
     "read": "formats.documents",
+    "sample_text": "text.sampling",
     "split_text": "text.tokens",
     "write": "formats.documents",
 }

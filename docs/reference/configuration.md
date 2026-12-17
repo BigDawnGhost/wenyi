@@ -273,7 +273,7 @@ its stage is disabled; reachable checks follow the selected workflow switches.
 | Operation | Purpose |
 |---|---|
 | `language.detect` | Source-language detection |
-| `analysis.style` | Style and character-voice analysis |
+| `analysis.style` | Style analysis |
 | `synopsis.chapter` | Chapter digest |
 | `synopsis.book` | Whole-book synopsis |
 | `translation.body` | Body translation, including the three drafts |

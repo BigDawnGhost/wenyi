@@ -252,15 +252,16 @@ The passages the model may read, as pairs of source and translation.
 
 ```python
 analyst.analyze(sample, chapter_digests=None)  # -> dict[str, Any]
-analyst.style_brief(analysis, terms=None)  # -> str
+analyst.style_brief(analysis)  # -> str
 analyst.digest_chapter(text)  # -> str
 analyst.book_synopsis(digests, analysis_brief="")  # -> str
 ```
 
-`analyze` describes genre, tone and voices from a sample, and `style_brief` condenses that into text
-for `style=`. `digest_chapter` summarizes one chapter, and `book_synopsis` merges such summaries.
-Both keep names in their original spelling: the glossary of each translation request decides
-their translation.
+`analyze` describes genre, tone, narration and dialogue from a sample such as
+[`sample_text`](text.md#sample_text) returns, and `style_brief` condenses that into text for
+`style=`. People and their names belong to the glossary, not to the analysis. `digest_chapter`
+summarizes one chapter, and `book_synopsis` merges such summaries. Both keep names in their
+original spelling: the glossary of each translation request decides their translation.
 
 ## detect_language
 

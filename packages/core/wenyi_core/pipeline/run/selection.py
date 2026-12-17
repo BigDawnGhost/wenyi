@@ -37,6 +37,15 @@ def select_paragraphs(
     return changed
 
 
+def wanted_units(chapters: Iterable[Chapter], registry: dict[str, Any] | None) -> list[Unit]:
+    """Return the paragraphs a run translates, as ``read`` returns them, in reading order."""
+    return [
+        unit
+        for unit, slices in paragraph_units(chapters, registry)
+        if not any(SKIP_META_KEY in segment.meta for segment in slices)
+    ]
+
+
 def update_selection(store: Storage, select: Select) -> None:
     """Change the choice for a started book; saved translations stay saved."""
     rows = store.load_manifest()["chapters"]

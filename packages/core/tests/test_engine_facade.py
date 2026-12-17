@@ -221,7 +221,7 @@ def test_a_summary_follows_the_style_it_is_given():
     assert not any("mappings" in prompt for prompt in seen)
 
 
-def test_a_style_guide_comes_from_the_beginning():
+def test_a_style_guide_reads_passages_from_across_the_text():
     seen = []
 
     def analyse(messages):
@@ -230,7 +230,9 @@ def test_a_style_guide_comes_from_the_beginning():
 
     units = lines(*(f"Sentence number {i} is here. " * 40 for i in range(60)))
     guide = engine(ScriptedModel(answers={"analysis.style": analyse})).describe_style(units)
-    assert "calm" in guide and "number 0 " in seen[0] and "number 59 " not in seen[0]
+    assert "calm" in guide and "number 0 " not in seen[0]
+    assert all(f"number {i} " in seen[0] for i in (6, 18, 30, 42, 54))
+    assert "【Sample at about 90% of the text】" in seen[0]
 
 
 def test_issues_are_checked_against_the_project_and_remembered(tmp_path):

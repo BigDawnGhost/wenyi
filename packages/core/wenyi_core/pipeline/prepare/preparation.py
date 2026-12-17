@@ -11,7 +11,7 @@ import os
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from wenyi_core import detect_language
+from wenyi_core import Unit, detect_language, sample_text
 from wenyi_core.events import ProgressFn
 from wenyi_core.files.source_hash import source_sha256
 from wenyi_core.i18n.policy.models import Phase, content_hash
@@ -20,7 +20,7 @@ from wenyi_core.models import Document
 from wenyi_core.storage import Storage
 
 from ..run.language_policies import commit_revision, initialize_policies, translation_revision
-from ..run.selection import select_paragraphs, update_selection
+from ..run.selection import select_paragraphs, update_selection, wanted_units
 from .book_understanding import BookUnderstandingService
 from .input_preparation import (
     locate_input_run,
@@ -31,6 +31,10 @@ from .input_preparation import (
 
 if TYPE_CHECKING:
     from ..run.runtime import PipelineRuntime
+
+# The style analysis reads about this much running text; language detection far less.
+_STYLE_SAMPLE_TOKENS = 6000
+_LANGUAGE_SAMPLE_TOKENS = 400
 
 
 class LanguageDetectionError(ValueError):
@@ -155,15 +159,17 @@ class PreparationService:
         source_hash: str,
     ) -> Storage:
         """Build a new run after source identity is established by initialization."""
+        registry = doc.meta.get("epub_annotation_contexts")
         if (select := self._runtime.customization.select) is not None:
             # Before anything reads the text: rejected parts are not sampled or summarized.
-            select_paragraphs(doc.chapters, doc.meta.get("epub_annotation_contexts"), select)
+            select_paragraphs(doc.chapters, registry, select)
+        units = wanted_units(doc.chapters, registry)
         # For new auto-language runs, use model detection only; require an explicit language on failure.
         if self._runtime.config.source_lang in ("auto", "", None):
             if progress:
                 progress(0, 0, "progress.stage.language")
             try:
-                detected = self.detect_language_ai(doc)
+                detected = self.detect_language_ai(units)
             except LanguageDetectionError as error:
                 store.log_event(
                     "language_detection_failed",
@@ -201,7 +207,7 @@ class PreparationService:
             digests = self._understanding.ensure_chapter_digests(store, doc.chapters, progress)
         if progress:
             progress(0, 0, "progress.stage.style")
-        analysis = self._analyze_document(store, doc, digests, source_hash)
+        analysis = self._analyze_document(store, units, digests, source_hash)
         analysis["language_policy"] = manifest["language_policies"]["analysis"]
         analysis["style_policy"] = self._runtime.config.language_policy(
             "analysis"
@@ -236,12 +242,12 @@ class PreparationService:
     def _analyze_document(
         self,
         store: Storage,
-        document: Document,
+        units: list[Unit],
         digests: list[str] | None,
         source_hash: str,
     ) -> dict[str, Any]:
         """Cache paid style analysis independently of the initialization manifest."""
-        sample = self.sample_text(document)
+        sample = sample_text(units, _STYLE_SAMPLE_TOKENS)
         if not sample:
             return {}
         policy = self._runtime.config.language_policy("analysis")
@@ -291,19 +297,13 @@ class PreparationService:
         digests = None
         if self._runtime.config.pipeline.book_understanding:
             digests = self._understanding.ensure_chapter_digests(store, chapters, None)
-        # Assemble only the source samples; formal chapters are never rewritten here.
-        document = Document(
-            title=manifest.get("title", ""),
-            source_lang=self._runtime.config.source_lang,
-            target_lang=self._runtime.config.target_lang,
-            fmt=manifest.get("fmt", "text"),
-            chapters=chapters,
-        )
+        # Read only the source samples; formal chapters are never rewritten here.
+        units = wanted_units(chapters, store.load_annotation_contexts())
         style_policy = self._runtime.config.language_policy("analysis").task_fingerprint("analyzer")
         analysis = store.load_analysis() or {}
         if analysis.get("style_policy") != style_policy:
             analysis = self._analyze_document(
-                store, document, digests, manifest.get("source_sha256", "")
+                store, units, digests, manifest.get("source_sha256", "")
             )
         analysis["style_policy"] = style_policy
         analysis["language_policy"] = (
@@ -315,45 +315,17 @@ class PreparationService:
             "language_policy_revision_refreshed", rebuild="analysis", completed_targets="preserved"
         )
 
-    def detect_language_ai(self, doc) -> str:
+    def detect_language_ai(self, units: list[Unit]) -> str:
         """Return a recognized source language code, or surface model request failures distinctly."""
-        # Use unlabeled source samples so sampling labels cannot contaminate language detection.
-        sample = self.sample_text(doc, labeled=False)
+        # One unlabeled passage from the middle of the body: front matter is often in another
+        # language, and label text could bias detection.
+        sample = sample_text(units, _LANGUAGE_SAMPLE_TOKENS, windows=1, labeled=False)
         if not sample[:1500].strip():
             return ""
         try:
             return detect_language(self._runtime.client, sample)
         except Exception as error:
             raise LanguageDetectionError(describe_provider_failure(error)) from error
-
-    @staticmethod
-    def sample_text(doc, *, labeled: bool = True) -> str:
-        """Select style samples from the beginning, middle and end with labels when requested.
-        For language detection, return one pure source sample without labels so the label
-        language cannot bias detection.
-        """
-        texts = ["\n".join(s.source for s in ch.text_segments) for ch in doc.chapters]
-        texts = [t for t in texts if len(t) > 200]
-        if not texts:  # Fallback when every chapter is short.
-            joined = "\n".join(s.source for ch in doc.chapters[:2] for s in ch.text_segments)
-            return joined[:6000]
-        if not labeled:
-            return texts[0][:6000]
-        picks = [
-            (0, "Opening sample"),
-            (len(texts) // 2, "Middle sample"),
-            (len(texts) - 1, "Ending sample"),
-        ]
-        parts: list[str] = []
-        seen: set[int] = set()
-        for idx, tag in picks:
-            if idx in seen:  # Deduplicate samples for short books with one or two chapters.
-                continue
-            seen.add(idx)
-            t = texts[idx]
-            chunk = t[-2800:] if tag == "Ending sample" else t[:2800]
-            parts.append(f"【{tag}】\n{chunk}")
-        return "\n\n".join(parts)
 
     # Book-understanding prescan: chapter digests and whole-book synopsis.
     def ensure_understanding(

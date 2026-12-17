@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import Mock, call
 
 import pytest
+from wenyi_core import Unit
 from wenyi_core.config import Config
 from wenyi_core.formats.markup.contracts import HTML_ATTRIBUTE_META_KEY
 from wenyi_core.i18n.policy.models import content_hash
@@ -397,22 +398,6 @@ def test_noncontracting_or_oversized_outputs_stop_without_looping(output_length,
     assert agent._ask_text.call_count <= 4
 
 
-def test_live_terms_replace_static_characters_even_when_empty():
-    agent = Analyzer(FakeClient(), _selected_config())
-    analysis = {
-        "narration": "Source-supported first person.",
-        "characters": [{"source": "Alice", "target": "Stale", "note": "Obsolete"}],
-    }
-    assert "Obsolete" in agent.style_brief(analysis)
-    assert "Alice" not in agent.style_brief(analysis, terms=[])
-    live = GlossaryTerm(source="Alice", target="Current", type="person", note="Live note")
-    brief = agent.style_brief(analysis, terms=[live])
-    assert "Alice" in brief and "Live note" not in brief
-    assert "Current" not in brief
-    assert "Stale" not in brief and "Obsolete" not in brief
-    assert analysis["narration"] in brief
-
-
 def test_synopsis_keeps_source_names_without_a_glossary():
     """Each translation request carries the glossary; the synopsis keeps original names."""
     agent = Synopsizer(FakeClient(), _selected_config())
@@ -540,16 +525,12 @@ def test_legacy_sampled_cache_is_rebuilt_without_touching_targets_or_terms(tmp_p
     assert all(store.load_chapter(i).segments[0].target == "Saved target." for i in range(2))
 
 
-def test_default_analysis_uses_digests_and_explicit_style_terms():
+def test_default_analysis_uses_digests():
     agent = Analyzer(FakeClient(), Config())
     agent._ask_json = Mock(return_value={})
     agent.analyze("Original samples.", chapter_digests=["FACTUAL-DIGEST"])
     assert "FACTUAL-DIGEST" in agent._ask_json.call_args.args[1]
     assert "Original samples." in agent._ask_json.call_args.args[1]
-    analysis = {"characters": [{"source": "Alice", "target": "Legacy", "note": "Voice"}]}
-    assert "Voice" in agent.style_brief(analysis)
-    brief = agent.style_brief(analysis, terms=[])
-    assert "Alice" not in brief and "Legacy" not in brief
 
 
 @pytest.mark.parametrize("enabled", [False, True])
@@ -579,17 +560,12 @@ def test_synopsis_style_budget_counts_tokens_not_characters():
 def test_analysis_uses_digest_context_and_resumes_paid_result(tmp_path, enabled):
     _, store, runtime = _service(tmp_path, terminology=enabled)
     service = PreparationService(runtime)
-    document = Document(
-        source_lang="en",
-        target_lang="zh",
-        fmt="text",
-        chapters=[store.load_chapter(0), store.load_chapter(1)],
-    )
+    units = [Unit("Opening."), Unit("Ending.")]
     runtime.analyst.analyze.return_value = {"style_guide": "Source-supported."}
-    result = service._analyze_document(store, document, ["Full digest."], "source-hash")
-    assert service._analyze_document(store, document, ["Full digest."], "source-hash") == result
+    result = service._analyze_document(store, units, ["Full digest."], "source-hash")
+    assert service._analyze_document(store, units, ["Full digest."], "source-hash") == result
     runtime.analyst.analyze.assert_called_once_with(
-        service.sample_text(document), chapter_digests=["Full digest."]
+        "Opening.\nEnding.", chapter_digests=["Full digest."]
     )
     agent = Analyzer(FakeClient(), runtime.config)
     agent._ask_json = Mock(return_value={})
@@ -605,8 +581,8 @@ def test_synopsis_reads_the_style_analysis_and_ignores_glossary_edits(tmp_path):
     runtime.analyst.book_synopsis.assert_called_once_with(
         ["Alice arrives.", "Alice arrives."], "Restrained."
     )
-    # The characters of the style analysis, not names chosen in the glossary.
-    assert all(c.kwargs == {} for c in runtime.analyst.style_brief.call_args_list)
+    # The style analysis, not names chosen in the glossary.
+    runtime.analyst.style_brief.assert_called_with(store.load_analysis())
     # The synopsis keeps original names, so no glossary edit makes it stale.
     store.resolve_term("Alice", "艾丽斯")
     store.upsert_term(GlossaryTerm("Bob", "鲍勃", type="person", gender="male"))

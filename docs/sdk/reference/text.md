@@ -99,6 +99,22 @@ sentence that is longer still is split within itself. Text that fits is one part
 the parts gives the text back exactly. The built-in workflow keeps a long paragraph in such
 parts, and `Translator` splits a unit that is too long for one request the same way.
 
+## sample_text
+
+```python
+wy.sample_text(units, tokens=6000, windows=5, labeled=True)  # -> str
+```
+
+Chooses about `tokens` tokens of running text that stand for all of `units`, such as for
+`Analyst.analyze`. Only units with the role `"body"` count, unless there are none, so a contents
+page, notes and the pages around the text are left out; a plain string counts as body. A body that
+fits is returned whole. Otherwise the sample is `windows` passages from evenly spread points: for
+five, at 10, 30, 50, 70 and 90 percent of the body. A passage is consecutive units of one `group`
+and is cut only at the end of a sentence. With `labeled`, each passage begins with a line that gives
+its position and the nearest title before it. `describe_style` reads such a sample. To detect the
+language, the built-in workflow reads one passage from the middle without a label:
+`wy.sample_text(units, 400, windows=1, labeled=False)`.
+
 ## join_text
 
 ```python
