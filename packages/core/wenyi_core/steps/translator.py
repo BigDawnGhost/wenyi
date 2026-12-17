@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import unicodedata
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, replace
 
@@ -15,7 +14,13 @@ from ..text.alignment.objects import marked_sources
 from ..text.markers import Marked, elide_markers, mark
 from ..text.richtext import RichText
 from ..text.ruby import strip_ruby_markers
-from ..text.tokens import count_tokens, render_recent_translations, split_sentences
+from ..text.tokens import (
+    count_tokens,
+    group_by_budget,
+    join_text,
+    render_recent_translations,
+    split_text,
+)
 from ..text.units import Unit, as_rich, unit_list
 from .agents.title_translator import TitleOutputError, TitleTranslator
 from .agents.translator import AlignmentError
@@ -26,7 +31,8 @@ from .customization import Readings
 __all__ = ["AlignmentError", "Draft", "TitleOutputError", "TranslationError", "Translator"]
 
 _CARRIED_CONTEXT_TOKENS = 600
-_SENTENCE_END = ".!?…\"'”’)"
+# More titles in one list make the model more likely to return a different number of them.
+_TITLES_PER_REQUEST = 40
 
 
 class TranslationError(WenyiError, ValueError):
@@ -156,11 +162,13 @@ class Translator(ModelStep):
                     translated.append(draft.targets[position])
                 else:  # Numbers and symbols are copied, with the objects between them.
                     translated.append(piece.marked)
-        parts: list[list[tuple[str, str]]] = [[] for _ in sources]
+        parts: list[list[str]] = [[] for _ in sources]
+        targets: list[list[str]] = [[] for _ in sources]
         for piece, text in zip(slices, translated, strict=True):
-            parts[piece.unit].append((piece.source, text))
+            parts[piece.unit].append(piece.source)
+            targets[piece.unit].append(text)
         return [
-            marked[index].restore(_joined(parts[index]), source.spans)
+            marked[index].restore((join_text(parts[index], targets[index]),), source.spans)
             if index in asked
             else replace(source, unresolved=(), readings=False)
             for index, source in enumerate(sources)
@@ -214,55 +222,27 @@ class Translator(ModelStep):
         )
 
     def translate_titles(self, titles: Sequence[str], *, glossary: TermsLike = ()) -> list[str]:
-        """Translate chapter or contents titles together, without running text around them."""
-        if not titles:
-            return []
+        """Translate chapter or contents titles together, without running text around them.
+
+        One request holds at most 40 titles and ``max_request_tokens`` of them; more are sent
+        as several requests, in order.
+        """
         agent = self._agents[1]
         terms = rendering.render_glossary(term_list(glossary), source_lang=agent.src)
-        return agent.translate(list(titles), terms)
+        requests = group_by_budget(
+            list(titles), self._limit, size=count_tokens, max_items=_TITLES_PER_REQUEST
+        )
+        return [title for request in requests for title in agent.translate(request, terms)]
 
 
 def _slices(index: int, item: Marked, readings: bool, limit: int) -> Iterator[_Slice]:
     plain = item.plain
     start = 0
-    for part in [plain] if count_tokens(plain) <= limit else split_sentences(plain, limit):
+    for part in split_text(plain, limit):
         end = start + len(part)
         yield _Slice(index, part, item.references(start, end), readings)
         start = end
 
 
-def _requests(slices: list[_Slice], limit: int) -> Iterator[list[_Slice]]:
-    request: list[_Slice] = []
-    used = 0
-    for piece in slices:
-        tokens = count_tokens(piece.source)
-        if request and used + tokens > limit:
-            yield request
-            request, used = [], 0
-        request.append(piece)
-        used += tokens
-    if request:
-        yield request
-
-
-def _joined(parts: list[tuple[str, str]]) -> tuple[str, ...]:
-    """Put back the white space between two parts that the model left out."""
-    targets = [text for _, text in parts]
-    for index in range(len(targets) - 1):
-        before, after = targets[index], targets[index + 1]
-        if not before or not after or before[-1].isspace() or after[0].isspace():
-            continue
-        left, right = parts[index][0], parts[index + 1][0]
-        gap = left[len(left.rstrip()) :] + right[: len(right) - len(right.lstrip())]
-        spaced = not (_wide(before[-1]) or _wide(after[0]))
-        if "\n" in gap:
-            targets[index] = before + gap
-        elif gap and spaced:
-            targets[index] = before + " "
-        elif not gap and spaced and _wide(left[-1:]) and before[-1] in _SENTENCE_END:
-            targets[index] = before + " "  # A language without spaces became one with them.
-    return tuple(targets)
-
-
-def _wide(char: str) -> bool:
-    return bool(char) and unicodedata.east_asian_width(char) in "WF"
+def _requests(slices: list[_Slice], limit: int) -> list[list[_Slice]]:
+    return group_by_budget(slices, limit, size=lambda piece: count_tokens(piece.source))

@@ -90,3 +90,12 @@ wy.PdfBridge(url="http://127.0.0.1:8765", pages=None, timeout=600.0)
 
 每个文件和每种 `pages` 只向 bridge 请求读取一次，写出 PDF 时再请求一次。如果 bridge 记住的版面已经不能用，
 `write` 会让它重新读取。如果这时文字的划分变了，`write` 会报错，下一次 `read` 或 `engine.open` 则返回新的单元。
+
+## book_title
+
+```python
+wy.book_title(path)  # -> str
+```
+
+不读章节，直接给出书名。EPUB 和 FB2 文件把书名写在元数据里；没写书名的 EPUB 和其他格式都用文件名。
+[内置流程](workflow.md)按这个书名给每本书的进度目录命名，所以文件改名后仍能找到原来的进度。

@@ -50,7 +50,8 @@ class BookWorkflow:
 
     Models, languages, prompts, genre and readings are those of the ``engine``. ``folder`` keeps
     all progress: run the same call again to continue, or to pick up changed choices for what is
-    not translated yet. ``select``, ``note_context`` and ``steps`` are explained in
+    not translated yet; a changed ``select`` also decides again what translated text is written.
+    ``select``, ``note_context`` and ``steps`` are explained in
     BookCustomization. Further keywords are settings of the ``pipeline`` section in the
     configuration reference, such as ``polish=False``, ``review=False`` or
     ``translation_mode="three_draft_synthesis"``.

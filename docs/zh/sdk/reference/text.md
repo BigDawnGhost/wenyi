@@ -85,6 +85,48 @@ wy.protect(text, pattern)  # -> RichText
 
 把正则表达式匹配到的每一处变成占位符，匹配到的文字就是它的数据。
 
+## split_text
+
+```python
+wy.split_text(text, max_tokens)  # -> list[str]
+```
+
+在句末把一段长文本切成若干部分，每部分不超过 `max_tokens` 个 token。单个句子仍然超长时，在句子内部再切。
+放得下的文本就是一部分；把各部分拼起来，正好是原来的文本。内置流程按这种方式分段保存长段落，
+`Translator` 遇到一次请求放不下的单元也这样切。
+
+## sample_text
+
+```python
+wy.sample_text(units, tokens=6000, windows=5, labeled=True)  # -> str
+```
+
+挑出约 `tokens` 个 token 的连续正文，代表 `units` 的全貌，例如交给 `Analyst.analyze`。只有角色为
+`"body"` 的单元参与（一个也没有时才用全部单元），因此目录、注释和正文前后的页面不会入选；普通字符串算作正文。
+正文放得下时原样返回。否则样本由 `windows` 段组成，取自正文中均匀分布的位置：五段时位于 10%、30%、50%、
+70% 和 90% 处。每段是同一 `group` 里相邻的单元，只在句末截断。`labeled` 为真时，每段开头有一行标注，
+说明它所在的位置和之前最近的标题。`describe_style` 读的就是这样的样本。内置流程检测语言时，
+从中间取一段不带标注的文字：`wy.sample_text(units, 400, windows=1, labeled=False)`。
+
+## join_text
+
+```python
+wy.join_text(parts, translations)  # -> str
+```
+
+把同一段文本各部分的译文拼起来。模型翻译时会丢掉首尾的空白，这里会补回两段译文之间：
+原文那里有空白就补，没有空格的文字译成用空格的文字时，在句末补一个空格。其余一概不变。
+
+## chapter_texts
+
+```python
+wy.chapter_texts(units)  # -> dict[str, str]
+```
+
+按 `group` 给出每组用来写摘要的文字：角色为 `title` 或 `body` 的单元按原顺序排列，每个一行。
+脚注、图片说明、图注和页眉不算在内；没有 `body` 单元的组也不算，比如只有一个标题的页面。
+`Engine.summarize` 和内置流程都按这段文字概括各章。
+
 ## OBJECT_CHAR
 
 字符 U+FFFC，在 `RichText.text` 里占据每个占位符的位置。

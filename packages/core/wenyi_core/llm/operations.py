@@ -65,7 +65,7 @@ OPERATIONS = register_operations(
         ),
         OperationSpec(
             "analysis.style",
-            "Analyze style and character voices",
+            "Analyze the style",
             workflows=("prepare", "translate"),
         ),
         OperationSpec(

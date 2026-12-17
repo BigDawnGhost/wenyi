@@ -15,13 +15,12 @@ from wenyi_core.formats.ingest.epub_reader import read_epub
 from wenyi_core.formats.markup.segments import annotate_epub_resource
 from wenyi_core.llm.providers.fake import FakeClient
 from wenyi_core.models.contexts import annotation_contexts_for_segments
-from wenyi_core.models.document import Chapter, Segment
+from wenyi_core.models.document import OBJECT_SCHEMA_VERSION, Chapter, Segment
 from wenyi_core.pipeline.annotate.annotations import AnnotationService
-from wenyi_core.pipeline.prepare.epub_objects import refresh_epub_objects
+from wenyi_core.pipeline.orchestrator import Orchestrator
 from wenyi_core.pipeline.prepare.input_preparation import ingest_config, load_parsed_document
 from wenyi_core.pipeline.run.runtime import PipelineRuntime
 from wenyi_core.pipeline.translate.translation_batch import BatchPlan, TranslationBatchExecutor
-from wenyi_core.steps.agents.annotation_aligner import target_digest
 from wenyi_core.steps.agents.precision import PrecisionAgent, PrecisionInputs
 from wenyi_core.storage.file import FileStorage
 from wenyi_core.text.alignment import AlignmentUnit, unresolved_alignment
@@ -259,34 +258,31 @@ def write_epub(path, html=HTML):
         archive.writestr("chapter.xhtml", html)
 
 
-def test_resume_refreshes_old_project_and_exports_pending_objects_as_omissions(tmp_path):
+def test_epub_reader_records_the_object_schema_the_resume_check_accepts(tmp_path):
     path = tmp_path / "source.epub"
     write_epub(path)
-    doc = read_epub(str(path), "en", "zh")
-    annotations, store, client = service(tmp_path, lambda *_: '{"abstain":true}')
-    manifest = store.stage_document(doc)
+    assert read_epub(str(path), "en", "zh").meta["epub_objects"] == OBJECT_SCHEMA_VERSION
+
+
+def test_project_saved_before_object_metadata_must_be_imported_again(tmp_path):
+    path = tmp_path / "source.epub"
+    write_epub(path)
+    store = FileStorage(str(tmp_path / "state"))
+    manifest = store.stage_document(read_epub(str(path), "en", "zh"))
     manifest["meta"].pop("epub_objects")
     store.save_manifest(manifest)
     chapter = store.load_chapter(0)
     chapter.segments[0].meta.pop("epub_annotations")
     chapter.segments[0].target = "设为正数。"
     store.save_chapter_with_status(chapter, "done")
-    with store.lock():
-        refresh_epub_objects(store, str(path))
-    saved = store.load_chapter(0)
-    assert saved.segments[0].target == "设为正数。"
-    assert store.load_manifest()["chapters"][0]["status"] == "done"
-    annotations.repair_fallbacks(store)
-    saved = store.load_chapter(0)
-    assert saved.segments[0].meta["epub_annotations"]["placements"][0]["status"] == "pending"
-    output = tmp_path / "output.epub"
-    output.write_bytes(b"existing export")
-    assemble(store, str(path), str(output), out_format="epub", about_page=False)
-    with zipfile.ZipFile(output) as archive:
-        rendered = BeautifulSoup(archive.read("chapter.xhtml"), "html.parser")
-    assert rendered.math is None
-    assert "设为正数。" in rendered.get_text()
-    assert len(client.calls) == 1
+    saved = store.load_manifest(), store.load_chapter(0)
+    config = Config.from_dict(
+        {"language": {"source": "en", "target": "zh"}, "llm": {"preset": "fake"}}
+    )
+    client = FakeClient(handler=lambda *_: pytest.fail("A refused resume asks no model"))
+    with pytest.raises(ValueError, match="Re-import the book as a new project"):
+        Orchestrator(config, client=client, storage=store).prepare(str(path))
+    assert (store.load_manifest(), store.load_chapter(0)) == saved
 
 
 def test_pending_objects_retry_without_retranslating_completed_text(tmp_path):
@@ -383,49 +379,6 @@ def test_unclosed_known_marker_is_cleaned_then_repaired_without_rewriting_prose(
     assert placement["method"] == "llm_local_patch"
     assert segments[0].target == "设为正数。"
     assert BeautifulSoup(_render_segments_html(template, segments), "html.parser").math
-    assert len(client.calls) == 1
-
-
-def test_refresh_and_repair_keep_successful_note_placements_without_paying_again(tmp_path):
-    path = tmp_path / "source.epub"
-    html = HTML.replace(
-        " be positive.",
-        ' be positive.<sup><a epub:type="noteref" href="#note">1</a></sup>',
-    ).replace("</body>", '<aside id="note" epub:type="footnote"><p>Explanation.</p></aside></body>')
-    write_epub(path, html)
-    doc = read_epub(str(path), "en", "zh")
-
-    def handler(messages, *_):
-        payload = json.loads(messages[-1]["content"].split("INPUT JSON:\n", 1)[1])
-        assert "object_reference" in payload
-        return json.dumps(
-            {"id": payload["id"], "search": "设为", "replacement": f"设{payload['markers'][0]}为"}
-        )
-
-    annotations, store, client = service(tmp_path, handler)
-    manifest = store.stage_document(doc)
-    manifest["meta"].pop("epub_objects")
-    store.save_manifest(manifest)
-    chapter = store.load_chapter(0)
-    paragraph = chapter.segments[0]
-    paragraph.target = "设为正数。"
-    metadata = paragraph.meta["epub_annotations"]
-    metadata["items"] = [item for item in metadata["items"] if item["relation"] != "inline_object"]
-    note = {
-        "id": metadata["items"][0]["id"],
-        "mode": "point",
-        "target_start": 5,
-        "target_end": 5,
-        "status": "aligned",
-        "method": "llm_local_patch",
-    }
-    metadata.update(target_digest=target_digest(paragraph.target), placements=[note])
-    chapter.segments[1].target = "说明。"
-    store.save_chapter_with_status(chapter, "done")
-    refresh_epub_objects(store, str(path))
-    annotations.repair_fallbacks(store)
-    saved = store.load_chapter(0)
-    assert note in saved.segments[0].meta["epub_annotations"]["placements"]
     assert len(client.calls) == 1
 
 

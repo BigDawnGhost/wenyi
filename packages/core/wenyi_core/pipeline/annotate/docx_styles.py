@@ -2,13 +2,9 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-from wenyi_core.formats.markup.docx_styles import (
-    merge_align_results,
-    needs_alignment,
-    proportional_range_placements,
-)
+from wenyi_core.formats.markup.placements import PlacementRecord
 from wenyi_core.models import Chapter, Segment
 from wenyi_core.storage import Storage
 from wenyi_core.text.alignment import AlignmentUnit, target_digest
@@ -52,9 +48,8 @@ class DocxStyleService:
         raw_items = metadata.get("items")
         if not isinstance(raw_items, list) or not raw_items:
             return
-        items = [
-            dict(item) for item in raw_items if isinstance(item, dict) and needs_alignment(item)
-        ]
+        record = PlacementRecord(segment)
+        items = [dict(item) for item in record.items]
         if not items:
             return
 
@@ -110,15 +105,10 @@ class DocxStyleService:
             items=tuple(align_items),
         )
 
+        found: tuple[dict[str, Any], ...] = ()
         try:
-            result = self._runtime.aligner.align_unit(unit)
-            raw_placements = [dict(row) for row in result.placements]
-            # Keep successful model positions with source styles and proportionally map only failed spans.
-            merged, any_fallback = merge_align_results(source, target, items, raw_placements)
-            used_fallback = any_fallback
+            found = self._runtime.aligner.align_unit(unit).placements
         except Exception as error:  # noqa: BLE001 - Styling failures must not block translation.
-            merged = proportional_range_placements(source, target, items)
-            used_fallback = True
             store.log_event(
                 "docx_style_alignment_failed",
                 chapter=ci,
@@ -127,8 +117,9 @@ class DocxStyleService:
                 detail=str(error),
             )
 
-        metadata["target_digest"] = target_digest(target)
-        metadata["placements"] = merged
+        # Keep the model's positions with source styles; map only the missed spans proportionally.
+        rows = record.settle(source, target, found)
+        used_fallback = any(row["status"] == "fallback" for row in rows)
         store.save_chapter(chapter)
         store.log_event(
             "docx_style_alignment_completed",

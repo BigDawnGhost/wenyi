@@ -15,19 +15,19 @@ from typing import Any
 
 from ..files.source_hash import source_sha256
 from ..i18n.languages import require_language
-from ..models.contexts import OBJECT_RELATION, annotation_metadata, reference_source
+from ..models.contexts import OBJECT_RELATION, reference_source
 from ..models.document import KIND_HEADING, Chapter, Document, Segment, uses_epub_template
 from ..storage.run_store import ExportSnapshotStore
-from ..text.alignment import AlignmentResult, target_digest
 from ..text.richtext import OBJECT_CHAR, Placeholder, RichText, Span
 from ..text.ruby import strip_ruby_markers
 from ..text.units import Unit
 from .assemble.writer import assemble
+from .ingest.epub_reader import peek_epub_title
+from .ingest.fb2_reader import peek_fb2_title
 from .ingest.pdf_babeldoc import BABELDOC_ID_META, read_pdf_babeldoc_once
 from .ingest.segmenter import load_document
 from .markup.contracts import HTML_ATTRIBUTE_META_KEY
-from .markup.docx_styles import merge_align_results, needs_alignment
-from .markup.objects import annotation_placements
+from .markup.placements import PlacementRecord
 from .pdf_bridge import BabeldocBridgeError, BabeldocSessionLostError
 from .pdf_bridge.settings import PdfBridge
 
@@ -41,6 +41,18 @@ _OUTPUT_FORMATS = {
     ".md": "markdown",
     ".pdf": "pdf",
     ".txt": "txt",
+}
+# Formats without a title of their own in the file.
+_NAMED_AFTER_FILE = {
+    ".docx",
+    ".htm",
+    ".html",
+    ".markdown",
+    ".md",
+    ".pdf",
+    ".text",
+    ".txt",
+    ".xhtml",
 }
 
 
@@ -66,12 +78,7 @@ def read(
     """
     document = _load(fspath(path), "auto", "zh", cache, pdf)
     registry = document.meta.get("epub_annotation_contexts")
-    notes = note_anchors(document.chapters, registry)
-    units = [
-        paragraph_unit(chapter, segment, registry, notes)
-        for chapter in document.chapters
-        for segment in chapter.text_segments
-    ]
+    units = [unit for unit, _ in paragraph_units(document.chapters, registry)]
     headings = {_flat(_plain(unit.text)) for unit in units if unit.role == "title"}
     units += [
         Unit(title, {"title": title}, group="titles", role="title")
@@ -152,6 +159,27 @@ def write(
         publish(renewed)
 
 
+def book_title(path: str | PathLike[str]) -> str:
+    """Return the title of a book without reading its chapters.
+
+    EPUB and FB2 files name the book in their metadata; an EPUB without one, like every other
+    format, is named after the file. The built-in workflow keeps a book's progress in a
+    folder named after this title, so it finds the book again after the file is renamed.
+    """
+    name = fspath(path)
+    extension = os.path.splitext(name)[1].lower()
+    if extension == ".epub":
+        return peek_epub_title(name)
+    if extension == ".fb2":
+        return peek_fb2_title(name)
+    if extension in _NAMED_AFTER_FILE:
+        return os.path.splitext(os.path.basename(name))[0]
+    raise ValueError(
+        f"Unsupported format: {extension} "
+        "(supported: .epub / .txt / .md / .fb2 / .html / .xhtml / .pdf / .docx)"
+    )
+
+
 def _is_pdf(path: str) -> bool:
     return os.path.splitext(path)[1].lower() == ".pdf"
 
@@ -196,13 +224,47 @@ def _paragraphs(document: Document) -> list[tuple[int, int, RichText]]:
     ]
 
 
-def paragraph_unit(
+def paragraph_units(
+    chapters: Iterable[Chapter], registry: dict[str, Any] | None
+) -> Iterator[tuple[Unit, tuple[Segment, ...]]]:
+    """Describe every paragraph of a parsed document the way ``read`` returns it.
+
+    A workflow may keep a long paragraph as slices: the first one and its continuations. Each
+    unit is still the whole paragraph, with the position ``read`` gives it, and comes with the
+    slices it was made of, so that one answer about it applies to all of them. Paragraphs
+    without text are left out; those a workflow marked as left out are not, so that it can
+    decide about them again.
+    """
+    loaded = list(chapters)
+    notes = _note_anchors(loaded, registry)
+    for chapter in loaded:
+        segments = chapter.segments
+        continuations = 0
+        for position, first in enumerate(segments):
+            if first.cont:
+                continuations += 1
+                continue
+            end = position + 1
+            while end < len(segments) and segments[end].cont:
+                end += 1
+            slices = tuple(segments[position:end])
+            whole = first
+            if len(slices) > 1 or continuations:
+                # The slices of one paragraph are numbered one by one; read counts paragraphs.
+                whole = first.model_copy(
+                    update={
+                        "index": first.index - continuations,
+                        "source": "".join(segment.source for segment in slices),
+                    }
+                )
+            if whole.source.strip():
+                yield _paragraph_unit(chapter, whole, registry, notes), slices
+
+
+def _paragraph_unit(
     chapter: Chapter, segment: Segment, registry: dict[str, Any] | None, notes: Collection[str]
 ) -> Unit:
-    """Describe one paragraph of a parsed document the way ``read`` returns it.
-
-    ``notes`` are the paragraphs ``note_anchors`` found in the same document.
-    """
+    """Describe one whole paragraph; ``notes`` are the paragraphs that are footnote text."""
     meta = {"chapter": chapter.index, "chapter_title": chapter.title, "segment": segment.index}
     if HTML_ATTRIBUTE_META_KEY in segment.meta:
         role = "attribute"  # Such as an image's alternative text: not prose, not context.
@@ -226,7 +288,7 @@ def paragraph_unit(
     )
 
 
-def note_anchors(chapters: Iterable[Chapter], registry: dict[str, Any] | None) -> set[str]:
+def _note_anchors(chapters: Iterable[Chapter], registry: dict[str, Any] | None) -> set[str]:
     """Find the paragraphs that are the text of a footnote or endnote."""
     contexts = (registry or {}).get("contexts", {})
     return {
@@ -241,10 +303,7 @@ def note_anchors(chapters: Iterable[Chapter], registry: dict[str, Any] | None) -
 
 def _items(segment: Segment) -> list[dict[str, Any]]:
     """Return the positioned items a format recorded, whichever of the two ways it uses."""
-    styles = segment.meta.get("docx_styles")
-    if isinstance(styles, dict):
-        return [item for item in styles.get("items", []) if needs_alignment(item)]
-    return (annotation_metadata(segment) or {}).get("items", [])
+    return PlacementRecord(segment).items
 
 
 def _rich(segment: Segment, registry: dict[str, Any] | None) -> RichText:
@@ -369,7 +428,8 @@ def _flatten(text: RichText) -> tuple[str, list[int]]:
 
 def _place(segment: Segment, target: RichText) -> None:
     """Record positions in the translated text the way the writers expect them."""
-    items = _items(segment)
+    record = PlacementRecord(segment)
+    items = record.items
     if not items:
         return
     plain, offsets = _flatten(target)
@@ -393,18 +453,7 @@ def _place(segment: Segment, target: RichText) -> None:
         for order, (key, mode, start, end) in enumerate(rows)
         if key in known
     )
-    styles = segment.meta.get("docx_styles")
-    if isinstance(styles, dict):
-        placed, _ = merge_align_results(segment.source, plain, items, list(placements))
-        styles.update(target_digest=target_digest(plain), placements=placed)
-        return
-    metadata = annotation_metadata(segment)
-    if metadata is not None:
-        result = AlignmentResult("unit", target_digest(plain), placements)
-        metadata.update(
-            target_digest=result.target_digest,
-            placements=annotation_placements(result, tuple(items), plain),
-        )
+    record.settle(segment.source, plain, placements)
 
 
 def _flat(value: object) -> str:

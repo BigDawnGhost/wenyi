@@ -7,6 +7,7 @@ from copy import deepcopy
 from unittest.mock import Mock
 
 import pytest
+from wenyi_core import Translator
 from wenyi_core.config import Config
 from wenyi_core.glossary.store import GlossaryStore
 from wenyi_core.i18n.prompts import render
@@ -17,6 +18,7 @@ from wenyi_core.pipeline.translate.title_translation import plan_titles
 from wenyi_core.steps.agents.prompts import numbered
 from wenyi_core.storage.file import FileStorage
 from wenyi_core.storage.protocol import Storage
+from wenyi_core.text.tokens import count_tokens
 
 
 def _titles(messages):
@@ -202,18 +204,41 @@ def test_title_completion_callback_type_error_propagates_without_retry(title_pro
     assert completion_payloads == [{"batch": 0, "batch_size": 1}]
 
 
-def test_title_requests_preserve_character_budget_and_location_duplicates(title_project):
+def test_title_requests_follow_the_token_budget_and_keep_location_duplicates(title_project):
     config, store, glossary, initialize = title_project
-    titles = ["a" * 2000, "b" * 2000, "Repeated", "Repeated", "c" * 4001, "Last\n title"]
+    # 2,300 characters would share one request; 2,400 and 2,200 tokens do not.
+    first, second = "夜" * 1200, "夜" * 1100
+    titles = [first, second, "Repeated", "Repeated", " ".join(["word"] * 4100), "Last\n title"]
     initialize([Chapter(index=i, title=title) for i, title in enumerate(titles)])
     client = FakeClient(handler=lambda messages, *args: json.dumps({"titles": _titles(messages)}))
     _run_titles(config, store, glossary, client)
     assert [_titles(call["messages"]) for call in client.calls] == [
-        titles[:2],
-        titles[2:4],
+        [first],
+        [second, "Repeated", "Repeated"],
         [titles[4]],
         ["Last title"],
     ]
+    assert [count_tokens(title) for title in titles[:2]] == [2400, 2200]
+
+
+def test_each_saved_title_batch_is_one_request_of_the_public_step(title_project):
+    config, store, glossary, initialize = title_project
+    titles = [f"Chapter {index}" for index in range(45)]  # Short: 40 to a request.
+    titles += [f"Part {index}: " + "夜" * (100 + index * 13 % 150) for index in range(60)]
+    initialize([Chapter(index=i, title=title) for i, title in enumerate(titles)])
+    client = FakeClient(handler=lambda messages, *args: json.dumps({"titles": _titles(messages)}))
+    saved = []
+    Orchestrator(config, client)._translation._titles.run(
+        store,
+        glossary,
+        progress=lambda done, total, label, payload=None: payload and saved.append(payload),
+    )
+    step = FakeClient(handler=lambda messages, *args: json.dumps({"titles": _titles(messages)}))
+    Translator(step, "en", "zh").translate_titles(titles)
+    requests = [_titles(call["messages"]) for call in client.calls]
+    assert requests == [_titles(call["messages"]) for call in step.calls]
+    assert [payload["batch_size"] for payload in saved] == [len(batch) for batch in requests]
+    assert [len(batch) for batch in requests] == [40, 16, 11, 11, 11, 11, 5]
 
 
 @pytest.mark.parametrize("chapter_title", [None, "手定标题"])

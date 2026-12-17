@@ -14,12 +14,12 @@ from wenyi_core.i18n.resources import read_text
 from wenyi_core.llm.providers.fake import FakeClient
 from wenyi_core.models.document import Chapter, Segment
 from wenyi_core.pipeline.orchestrator import Orchestrator
-from wenyi_core.pipeline.review.review_chunks import ReviewChunkService
 from wenyi_core.pipeline.translate.translation_batch import (
     TranslationBatchExecutor,
     resume_batches,
 )
 from wenyi_core.storage.file import FileStorage
+from wenyi_core.text.tokens import count_tokens, group_by_budget
 
 from tests.fake_llm import routing_handler
 from tests.pipeline_fixtures import batch_plan as _plan
@@ -33,10 +33,9 @@ def test_resume_and_review_pack_by_tokens_and_preserve_completed_blank():
         Segment(index=12, source="x"),
     ]
     assert [[s.index for s in b] for b in resume_batches(segments, 4)] == [[10], [11], [12]]
-    assert [[s.index for s in b] for b in ReviewChunkService.pack_contiguous(segments, 4)] == [
-        [10, 11],
-        [12],
-    ]
+    # Review packs the same budget without splitting at completed paragraphs.
+    review = group_by_budget(segments, 4, size=lambda segment: count_tokens(segment.source))
+    assert [[s.index for s in b] for b in review] == [[10, 11], [12]]
 
 
 @pytest.mark.parametrize("genre", ["literary", "academic"])

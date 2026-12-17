@@ -35,7 +35,9 @@ def test_export_defaults_and_failure_records(
     monkeypatch.setattr(
         export,
         "storage_for",
-        lambda pid: SimpleNamespace(load_manifest=lambda: {"meta": meta}, close=lambda: None),
+        lambda pid: SimpleNamespace(
+            load_manifest=lambda: {"fmt": source_fmt, "meta": meta}, close=lambda: None
+        ),
     )
 
     def admit(pid, fmt, opts, run, config, *, source):

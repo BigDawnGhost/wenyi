@@ -15,7 +15,7 @@ import pytest
 import wenyi_core as wy
 from wenyi_core import Draft
 
-from tests.engine_books import MATH, BookModel, member, write_book
+from tests.engine_books import MATH, PAGES, BookModel, member, write_book
 from tests.engine_fixtures import ScriptedModel, fix_reply
 
 
@@ -178,6 +178,19 @@ def test_notes_can_be_left_untranslated_and_unread(book, tmp_path):
     assert 'href="2.xhtml#n1"' in member(out, "1.xhtml") and "<math" in member(out, "1.xhtml")
 
 
+def test_chapters_are_summarized_from_what_the_engine_summarizes(book, tmp_path):
+    model = BookModel()
+    workflow(model, tmp_path).run(book, tmp_path / "out.epub")
+    sources = [
+        call["messages"][-1]["content"].split("\n\n")[0].split("\n", 1)[1]
+        for call in model.calls
+        if call["operation"] == "synopsis.chapter"
+    ]
+    assert sorted(sources) == sorted(wy.chapter_texts(wy.read(book)).values())
+    assert "A note." not in model.sent("synopsis.chapter")
+    assert "mappings" not in model.sent("synopsis.book")
+
+
 def test_the_choice_can_change_while_work_is_kept(book, tmp_path):
     out = tmp_path / "out.epub"
     workflow(BookModel(), tmp_path, select=lambda unit: unit.role != "note").run(book, out)
@@ -186,12 +199,113 @@ def test_the_choice_can_change_while_work_is_kept(book, tmp_path):
     bodies = [request["items"] for request in model.scripted.bodies]
     assert bodies == [["A note."]]
     assert "<p>译A note.</p>" in member(out, "2.xhtml")
-    # Without a choice, the last one stays in force; finished text is never taken back.
+    # Without a choice, the last one stays in force. What is rejected later is written in its
+    # source text, and nothing is asked for that.
     silent = BookModel()
     workflow(silent, tmp_path).run(book, out)
     workflow(silent, tmp_path, select=lambda unit: False).run(book, out)
     assert silent.calls == []
+    assert "<p>A note.</p>" in member(out, "2.xhtml")
+
+
+FILLER = "The keeper counted the waves that broke against the old stone wall tonight. "
+
+
+def long_book(path: Path, ending: str, *, sentences: int = 95) -> Path:
+    """A book whose first paragraph is too long for one piece: the workflow keeps it as two."""
+    paragraph = FILLER * sentences + ending
+    pages = {
+        "1.xhtml": f"<h1>One</h1><p>{paragraph}</p><p>After it.</p>",
+        "2.xhtml": PAGES["2.xhtml"],
+    }
+    return write_book(path, pages)
+
+
+def test_select_sees_a_long_paragraph_whole(tmp_path):
+    book = long_book(
+        tmp_path / "book.epub",
+        'Then he opened <a href="2.xhtml">the map</a> and found the SECRET'
+        '<a href="2.xhtml#n1" epub:type="noteref">1</a>.',
+    )
+    seen = []
+
+    def wanted(unit):
+        seen.append(unit)
+        return "SECRET" not in str(unit.text)
+
+    model = BookModel()
+    out = tmp_path / "out.epub"
+    workflow(model, tmp_path, select=wanted).run(book, out)
+    # Every time it is asked, select sees the units read returns: the link, the note and the
+    # end of the paragraph are where they are in the book.
+    units = [unit for unit in wy.read(book) if unit.group != "titles"]
+    assert seen == units * (len(seen) // len(units))
+    assert "SECRET" not in model.sent()
+    page = member(out, "1.xhtml")
+    assert "found the SECRET" in page and "译The keeper" not in page
+    assert "<p>译After it.</p>" in page
+
+
+def test_a_rejected_translation_is_written_in_the_source_and_kept(book, tmp_path):
+    out = tmp_path / "out.epub"
+    workflow(BookModel(), tmp_path).run(book, out)
+    silent = BookModel()
+    no_notes = workflow(silent, tmp_path, select=lambda unit: unit.role != "note")
+    no_notes.export(book, out)
+    [bilingual] = no_notes.export(book, out, bilingual=True).files
+    assert silent.calls == []
+    page = member(out, "2.xhtml")
+    assert "<p>A note.</p>" in page and "译A note." not in page and "<p>译Second.</p>" in page
+    assert "译A note." not in member(bilingual, "2.xhtml")
+    # An export does not change the saved choice; a run does, and without a new choice it stays.
+    workflow(silent, tmp_path).export(book, out)
     assert "<p>译A note.</p>" in member(out, "2.xhtml")
+    no_notes.run(book, out)
+    workflow(silent, tmp_path).export(book, out)
+    assert "<p>A note.</p>" in member(out, "2.xhtml")
+    workflow(silent, tmp_path, select=lambda unit: True).run(book, out)
+    assert "<p>译A note.</p>" in member(out, "2.xhtml")
+    assert silent.scripted.bodies == []
+
+
+def test_a_long_paragraph_is_left_out_or_continued_whole(tmp_path):
+    book = long_book(tmp_path / "book.epub", "The SECRET is the last sentence.", sentences=150)
+    interrupted = BookModel()
+    interrupted.scripted.fail_on = "SECRET"
+    with pytest.raises(ConnectionError):
+        workflow(interrupted, tmp_path).translate(book)
+    out = tmp_path / "out.epub"
+    rejected = workflow(BookModel(), tmp_path, select=lambda u: "SECRET" not in str(u.text))
+    rejected.export(book, out)
+    page = member(out, "1.xhtml")
+    assert "译The keeper" not in page and "The SECRET is the last sentence." in page
+    model = BookModel()
+    workflow(model, tmp_path).run(book, out)
+    # The part that was translated is not asked for again; the rest is.
+    items = [item for request in model.scripted.bodies for item in request["items"]]
+    assert not any(item.startswith("The keeper") for item in items)
+    assert any("The SECRET is the last sentence." in item for item in items)
+    page = member(out, "1.xhtml")
+    assert "译The keeper" in page and "The SECRET is the last sentence." in page
+
+
+def test_the_parts_of_a_long_paragraph_keep_the_space_between_them(tmp_path):
+    sentence = "守灯人在夜里数着拍打旧石墙的浪花。"
+    book = write_book(
+        tmp_path / "book.epub", {"1.xhtml": f"<h1>一</h1><p>{sentence * 70}</p>"}, {"1.xhtml": "一"}
+    )
+
+    def english(text: str) -> str:  # A model answers without the white space at the edges.
+        return " ".join(["He counted the waves."] * text.count("。")) or "One"
+
+    model = BookModel(translate=english)
+    out = tmp_path / "out.epub"
+    wy.BookWorkflow(wy.Engine(model, "zh", "en"), folder=tmp_path / "work", review=False).run(
+        book, out
+    )
+    assert len(model.scripted.bodies) == 2
+    page = member(out, "1.xhtml")
+    assert page.count("He counted the waves.") == 70 and "waves.He" not in page
 
 
 def test_prompts_are_set_per_step_and_identify_saved_work(book, tmp_path):

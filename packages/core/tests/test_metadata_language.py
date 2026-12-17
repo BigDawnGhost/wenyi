@@ -33,12 +33,12 @@ def test_glossary_reading_schema_depends_on_source_not_target(source, target):
 
 @pytest.mark.parametrize("source", [*supported_languages(), "auto"])
 @pytest.mark.parametrize("target", ["en", "ja"])
-def test_analysis_schema_only_requests_style_and_character_guidance(source, target):
+def test_analysis_schema_only_requests_style_guidance(source, target):
     prompt = render("analyzer_system", src=source, tgt=target)
     schema = json.loads(prompt[prompt.index("\n{") :])
     assert "style_guide" in schema
-    assert "terms" not in schema
-    assert set(schema["characters"][0]) == {"source", "gender", "note"}
+    # People are the glossary's: it has evidence from every passage, not from a sample.
+    assert "terms" not in schema and "characters" not in schema and "gender" not in prompt
     assert '"target":' not in prompt
     assert '"reading":' not in prompt
     assert "do not propose translated names, readings or glossary entries" in prompt
@@ -57,8 +57,7 @@ def test_analysis_ignores_unsolicited_glossary_fields(source):
         Config.from_dict({"language": {"source": source, "target": "en"}}),
     )
     result = analyzer.analyze("綾小路〘あやのこうじ〙は学校〘がっこう〙に行った。")
-    assert result["characters"] == [{"source": "綾小路", "gender": ""}]
-    assert "terms" not in result
+    assert "characters" not in result and "terms" not in result
 
 
 @pytest.mark.parametrize(
@@ -68,15 +67,13 @@ def test_analysis_ignores_unsolicited_glossary_fields(source):
 def test_metadata_language_is_explicit(task, target, name):
     prompt = render(task, src="ru", tgt=target)
     assert f"Write all human-readable metadata in {name}" in prompt
-    assert "including every note" in prompt
     if task == "analyzer_system":
-        schema = json.loads(prompt[prompt.index("\n{") :])
-        assert schema["characters"][0]["source"] == "Exact source spelling for identification only"
         assert "Preserve source exactly in its original language" not in prompt
         assert "Do not prescribe in any field what to translate or leave untranslated" in prompt
     else:
+        assert "including every note" in prompt
         assert "Preserve source and aliases" in prompt
-    assert "male|female|unknown" in prompt
+        assert "male|female|unknown" in prompt
 
 
 def test_metadata_round_trip_preserves_source_aliases_and_notes(tmp_path):
@@ -105,7 +102,7 @@ def test_metadata_round_trip_preserves_source_aliases_and_notes(tmp_path):
         store.close()
 
 
-def test_analysis_preserves_style_bullets_and_normalizes_character_metadata():
+def test_analysis_preserves_style_bullets_and_drops_people_and_terms():
     data = {
         "style_guide": ["Keep the sparse dialogue.", "Preserve ambiguity."],
         "characters": [{"source": "Вадим", "target": "Vadim", "gender": "male"}],
@@ -118,10 +115,7 @@ def test_analysis_preserves_style_bullets_and_normalizes_character_metadata():
     result = analyzer.analyze("A short synthetic sample.")
     assert "Keep the sparse dialogue." in result["style_guide"]
     assert "Preserve ambiguity." in result["style_guide"]
-    assert result["characters"][0]["source"] == "Вадим"
-    assert result["characters"][0]["gender"] == "male"
-    assert "target" not in result["characters"][0]
-    assert "terms" not in result
+    assert "characters" not in result and "terms" not in result
 
 
 def test_cli_and_generated_configuration_use_english(tmp_path, monkeypatch):

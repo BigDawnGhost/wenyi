@@ -65,8 +65,10 @@ translator.draft(
 )  # -> Draft
 ```
 
-`translate` 等同于 `engine.translate` 加上 `align=False`，而且不会自己去查任何资料。
-`translate_titles` 把一组标题放在一起翻译，周围不带正文。
+`translate` 等同于 `engine.translate` 加上 `align=False`，而且不会自己去查任何资料；
+不同的是，`"titles"` 组的单元它也当作正文来翻。
+`translate_titles` 把一组标题放在一起翻译，周围不带正文。一次请求最多 40 个标题、不超过
+`max_request_tokens`，更多的按顺序分成几次请求发出。
 
 `draft` 用一次请求翻译普通段落。`translate` 抛出 `TranslationError` 的情况，`draft` 抛出的是
 `wenyi_core.steps.translator.AlignmentError`，它不是 `WenyiError`。
@@ -246,13 +248,15 @@ wy.NoteWindow(chapter, start, pairs, history=[])
 
 ```python
 analyst.analyze(sample, chapter_digests=None)  # -> dict[str, Any]
-analyst.style_brief(analysis, terms=None)  # -> str
+analyst.style_brief(analysis)  # -> str
 analyst.digest_chapter(text)  # -> str
-analyst.book_synopsis(digests, analysis_brief="", glossary=None)  # -> str
+analyst.book_synopsis(digests, analysis_brief="")  # -> str
 ```
 
-`analyze` 从一段样本里归纳体裁、语气和人物口吻，`style_brief` 把它浓缩成可用于 `style=` 的文字。
-`digest_chapter` 概括一章，`book_synopsis` 把各章摘要合成概要。
+`analyze` 从样本（例如 [`sample_text`](text.md#sample_text) 的返回值）里归纳体裁、语气、叙述和对白，
+`style_brief` 把它浓缩成可用于 `style=` 的文字。人物和名称归术语表管理，不在分析结果里。
+`digest_chapter` 概括一章，`book_synopsis` 把各章摘要合成概要。两者都保留人名的原文拼写，
+译名由每次翻译请求里的术语表决定。
 
 ## detect_language
 

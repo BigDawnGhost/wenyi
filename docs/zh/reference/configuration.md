@@ -256,7 +256,7 @@ BabelDOC 是独立 HTTP 服务。
 | 操作 | 用途 |
 |---|---|
 | `language.detect` | 源语言识别 |
-| `analysis.style` | 风格与人物语气分析 |
+| `analysis.style` | 风格分析 |
 | `synopsis.chapter` | 章节摘要 |
 | `synopsis.book` | 全书概要 |
 | `translation.body` | 正文翻译，包括三译合润的初稿 |

@@ -97,3 +97,14 @@ is [the kind of text on the page](../manual/pdf.md#units) if it is neither a hea
 The bridge is asked once for each file and choice of `pages`, and again when a PDF is written. If it can
 no longer use the layout it remembered, `write` lets it read the PDF again. If the text is divided
 differently then, `write` raises an error, and the next `read` or `engine.open` returns the new units.
+
+## book_title
+
+```python
+wy.book_title(path)  # -> str
+```
+
+Gives the title of a book without reading its chapters. EPUB and FB2 files name the book in their
+metadata. An EPUB without one, like every other format, is named after the file. The
+[built-in workflow](workflow.md) keeps the progress of a book in a folder named after this title,
+so it finds the book again after the file is renamed.

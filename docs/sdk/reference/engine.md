@@ -86,6 +86,10 @@ strings.
 The column "For a batch" is what the engine looks up if you do not pass the argument. Without a
 batch, it is empty. The same arguments of the other methods work in the same way.
 
+Units in the group `"titles"`, the contents and book titles that [`read`](documents.md#read) puts
+last, are translated together with [`translate_titles`](steps.md#translator), as the built-in
+workflow does. Of the arguments, only `glossary` applies to them.
+
 The method `align` does the last step alone, for translations from somewhere else.
 
 ## Improve
@@ -116,15 +120,15 @@ engine.revise(
 engine.extract_terms(
     units, targets=None, known=None, history=()
 )  # -> list[Term]
-engine.summarize(units)  # -> str
+engine.summarize(units, style="")  # -> str
 engine.describe_style(units)  # -> str
 ```
 
 | Method | Result |
 |---|---|
 | `extract_terms` | Names and fixed expressions, with the translations these units use. `targets` is what `translate` returned: extract first and save afterwards, and an interruption cannot lose the terms of a batch. Without it, the saved translations are used. Nothing is stored: add what you accept to your glossary. `known` terms are shown to the model; for a batch, these are those of the project. With `history`, a list of earlier units, a new term takes its translation from its first appearance. |
-| `summarize` | A synopsis of the source text, or an empty text. Pass the project, or a list of units. |
-| `describe_style` | A style guide, from the beginning of the source text |
+| `summarize` | A synopsis of the source text, or an empty text. Pass the project, or a list of units. Each chapter is summarized from its [`chapter_texts`](text.md#chapter_texts). `style`, such as one from `describe_style`, tells the model about the genre and the tone. |
+| `describe_style` | A style guide, from passages across the body of the source text, as [`sample_text`](text.md#sample_text) chooses them |
 
 ## Ask
 

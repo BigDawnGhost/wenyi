@@ -529,7 +529,6 @@ const en = {
   "settings.fullRouteParameters": "Full route parameters",
   "style.saved": "Saved",
   "style.styleAnalysis": "Style analysis",
-  "style.characters": "Characters",
   "style.bookSynopsis": "Book synopsis",
   "style.chapterSummaries": "Chapter summaries",
   "style.styleOverview": "Style overview",
@@ -541,12 +540,6 @@ const en = {
   "style.dialogueStyle": "Dialogue style",
   "style.rhetoric": "Rhetoric",
   "style.styleGuide": "Style guide",
-  "style.characterName": "Character name",
-  "style.translatedName": "Translated name",
-  "style.description": "Description",
-  "style.firstAppearance": "First appearance",
-  "style.noCharacterDataYetEnableStyleAnalysis":
-    "No characters yet",
   "style.wholeBookSynopsis": "Whole-book synopsis",
   "style.noChapterSummariesYetEnableBookUnderstanding":
     "No chapter summaries yet",

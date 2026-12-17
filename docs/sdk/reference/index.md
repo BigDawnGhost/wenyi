@@ -20,9 +20,9 @@ Argument types are in the source files and in the hints of your editor.
 | [Engine](engine.md) | `Engine`, `Issue`, `Prompt`, `Readings`, `parallel` |
 | [Models](models.md) | `Model`, `Reply` |
 | [Project](project.md) | `Project`, `Batch` |
-| [Text and units](text.md) | `Unit`, `RichText`, `RichTextBuilder`, `Span`, `Placeholder`, `protect`, `OBJECT_CHAR` |
+| [Text and units](text.md) | `Unit`, `RichText`, `RichTextBuilder`, `Span`, `Placeholder`, `protect`, `split_text`, `sample_text`, `join_text`, `chapter_texts`, `OBJECT_CHAR` |
 | [Glossary](glossary.md) | `Glossary`, `Term` |
-| [Reading and writing](documents.md) | `read`, `write`, `PdfBridge` |
-| [Built-in workflow](workflow.md) | `BookWorkflow`, `BookResult` |
+| [Reading and writing](documents.md) | `read`, `write`, `PdfBridge`, `book_title` |
+| [Built-in workflow](workflow.md) | `BookWorkflow`, `BookExport`, `BookResult` |
 | [Errors](errors.md) | `TranslationError`, `ReviewOutputError`, `PrecisionError`, `TitleOutputError` |
 | [Steps](steps.md) | `ModelStep`, `Translator`, `PrecisionTranslator`, `Aligner`, `Polisher`, `Reviewer`, `EvidenceReviewer`, `Reviser`, `TermExtractor`, `TermNotes`, `Analyst`, `detect_language`, `Draft`, `PrecisionInputs`, `ProvisionalPatch`, `ReviewFixerProtocolError`, `NoteWindow`, `TranslatedSegmentEvidence` |

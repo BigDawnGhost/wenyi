@@ -9,7 +9,7 @@ from ...files.export_paths import bilingual_out_path as bilingual_out_path
 from ...i18n.languages import require_language
 from ...i18n.policy.models import PolicyContext
 from ...i18n.policy.resolver import resolve_policy
-from ...models.document import Chapter, Segment, uses_epub_template
+from ...models.document import Chapter, Segment, supports_pdf_export
 from ..markup.contracts import HTML_ATTRIBUTE_META_KEY
 
 _ILLEGAL_FN = re.compile(r'[\\/:*?"<>|\r\n\t]+')
@@ -22,25 +22,6 @@ _OUT_EXT = {
     "pdf": ".pdf",
     "docx": ".docx",
 }
-
-
-def supports_pdf_export(manifest: dict) -> bool:
-    """Only persisted BabelDOC state can be filled back into the original PDF layout."""
-    raw_meta = manifest.get("meta")
-    meta = raw_meta if isinstance(raw_meta, dict) else {}
-    return meta.get("pdf_export") == "babeldoc" or bool(meta.get("babeldoc"))
-
-
-def validate_pdf_source_format(manifest: dict) -> None:
-    """Require re-import for projects whose only template was a MinerU HTML export."""
-    if (
-        manifest.get("fmt") == "pdf"
-        and not uses_epub_template("pdf", manifest.get("meta"))
-        and not supports_pdf_export(manifest)
-    ):
-        raise ValueError(
-            "This MinerU project uses the retired HTML format. Re-import the PDF as a new project."
-        )
 
 
 def output_formats(manifest: dict) -> list[str]:
@@ -61,8 +42,8 @@ def output_backend(manifest: dict, fmt: str) -> str:
 
 def default_output_format(manifest: dict) -> str:
     """Select the export format from the backend recorded in the same state snapshot."""
-    if manifest.get("fmt") == "html":
-        return "html"
+    if manifest.get("fmt") in {"html", "docx"}:
+        return manifest["fmt"]
     return "pdf" if supports_pdf_export(manifest) else "epub"
 
 

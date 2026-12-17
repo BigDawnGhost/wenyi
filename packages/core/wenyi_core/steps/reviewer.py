@@ -24,7 +24,7 @@ from ..review.models import ReviewLoopOutcome, SegmentRef
 from ..text.markers import mark_pair, mark_revision
 from ..text.richtext import RichText
 from ..text.ruby import present_readings
-from ..text.tokens import count_tokens
+from ..text.tokens import count_tokens, group_by_budget
 from ..text.units import Unit, as_translation, unit_list
 from .agents.prompts import readonly_object_context
 from .agents.review_arbiter import ReviewConflictArbiter
@@ -496,12 +496,10 @@ def _as_chapters(units: list[Unit]) -> tuple[list[Chapter], dict[int, tuple[int,
 
 
 def _chunks(sources: list[str]) -> list[tuple[int, int]]:
+    """Return the ``[start, end)`` positions of each block a verification request covers."""
     chunks = []
-    start = used = 0
-    for position, source in enumerate(sources):
-        size = count_tokens(source)
-        if position > start and used + size > _EVIDENCE_CHUNK_TOKENS:
-            chunks.append((start, position))
-            start, used = position, 0
-        used += size
-    return [*chunks, (start, len(sources))] if sources else chunks
+    start = 0
+    for group in group_by_budget(sources, _EVIDENCE_CHUNK_TOKENS, size=count_tokens):
+        chunks.append((start, start + len(group)))
+        start += len(group)
+    return chunks

@@ -14,7 +14,7 @@ from wenyi_core.models import GlossaryTerm
 from wenyi_core.review.evidence import BookEvidenceIndex
 from wenyi_core.review.models import integer_index
 from wenyi_core.review.run_store import ReviewRunStore
-from wenyi_core.text.tokens import count_tokens
+from wenyi_core.text.tokens import count_tokens, group_by_budget
 
 from .review_checkpoint import ReviewTraceStore
 
@@ -87,7 +87,9 @@ class ReviewChunkService:
         each completed chunk checkpoint so interrupted scans keep finished-chunk usage.
         """
         budget = self._config.segment.max_tokens_per_batch * 3
-        chunks = self.pack_contiguous(text_segs, budget)
+        chunks = group_by_budget(
+            text_segs, budget, size=lambda segment: count_tokens(segment.source)
+        )
         if not chunks:
             return []
 
@@ -517,22 +519,3 @@ class ReviewChunkService:
                     issues=cached.get("dismissed", []),
                 )
         return merged
-
-    @staticmethod
-    def pack_contiguous(segs, budget: int) -> list[list]:
-        """Pack paragraphs into contiguous blocks by source-token budget without changing
-        order.
-        """
-        chunks: list[list] = []
-        cur: list = []
-        size = 0
-        for s in segs:
-            tokens = count_tokens(s.source)
-            if cur and size + tokens > budget:
-                chunks.append(cur)
-                cur, size = [], 0
-            cur.append(s)
-            size += tokens
-        if cur:
-            chunks.append(cur)
-        return chunks

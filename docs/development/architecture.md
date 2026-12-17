@@ -43,7 +43,7 @@ checks them.
 | Prompts and reply protocols | `steps/agents/`, private to the steps |
 | Resumable state | `project.py` |
 | Models and concurrency | `llm/connection.py` turns names and `Model` settings into the routing configuration of the applications; `llm/providers/function.py` gives a caller's function the same retries, limits and accounting as a built-in provider. `concurrency.py` runs requests in parallel. |
-| Built-in formats | `formats/documents.py`, on top of `formats/ingest/`, `formats/assemble/`, `formats/markup/` and `formats/pdf_bridge/` |
+| Built-in formats | `formats/documents.py`, on top of `formats/ingest/`, `formats/assemble/`, `formats/markup/` and `formats/pdf_bridge/`; `formats/book_export.py` writes saved book state with the same writers |
 | Built-in workflow | `pipeline/`; `pipeline/workflow.py` wraps it for library users, with the choices in `pipeline/customization.py` |
 
 - **The import path is the API, the directory is not.** Outside programs import names from
@@ -70,7 +70,7 @@ checks them.
   saved policies identify it.
 - **Importing the package stays cheap.** `wenyi_core/__init__.py` resolves public names on
   first use, because importing any submodule runs that file. Using the engine without
-  `read` or `write` loads no document parser.
+  `read`, `write` or `BookExport` loads no document parser.
 
 Every model step derives from `ModelStep` in `steps/base.py`. A subclass names the agents it
 creates and the prompt templates that receive `instructions`. It accepts a replacement
@@ -110,7 +110,7 @@ are relative to the repository root.
 | Whole-book review | `pipeline/review/review_workflow.py` coordinates sessions; `review_checkpoint.py`, `review_rounds.py`, `review_chunks.py`, and `review_results.py` separate recovery, decisions, execution, and result handling. |
 | Autofix | `pipeline/autofix/review_autofix.py` coordinates the separate publication service; `autofix_candidates.py`, `autofix_plan.py`, and `autofix_publish.py` separate candidates, the recoverable index, and writes to formal translations. |
 | Agents | `steps/agents/` implements the prompts and reply protocols behind the [public steps](#engine), the only modules that create agents. `review/` provides shared evidence, types, and run artifacts without depending on pipeline orchestration. |
-| EPUB / HTML | `formats/markup/` defines the annotation and segment state contracts; `models/contexts.py` projects saved annotations into references for a model, and `text/ruby.py` owns the ruby notation. `packages/core/rust/` owns EPUB parsing, template backfill and EPUB 3 package generation. Python HTML handling and cross-format adapters remain in `formats/ingest/` and `formats/assemble/`. |
+| EPUB / HTML | `formats/markup/` defines the annotation and segment state contracts, and its `placements.py` records where annotations and DOCX styles landed in a translation; `models/contexts.py` projects saved annotations into references for a model, and `text/ruby.py` owns the ruby notation. `packages/core/rust/` owns EPUB parsing, template backfill and EPUB 3 package generation. Python HTML handling and cross-format adapters remain in `formats/ingest/` and `formats/assemble/`. |
 | DOCX | `formats/markup/docx_styles.py` owns pure style policy; DOCX readers and writers own parsing and document emission. |
 | Persistence | Domain services use `storage/protocol.py`. CLI uses `storage/file.py`; Desktop injects `storage/sqlite.py` for each project directory resolved through its catalog's registered library location; Web injects `apps/api/wenyi_api/storage_pg.py` for PostgreSQL state. |
 | Settings reconstruction | `config_rebuild.py` validates saved fields against the current Core schema; `packages/backend/wenyi_backend/config_rebuild.py` applies global/project scope. Each platform owns backup and replacement. |

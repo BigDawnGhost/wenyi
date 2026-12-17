@@ -83,6 +83,9 @@ engine.align(units, targets)  # -> list[RichText]
 “批次的默认值”是你不传参数时引擎去查的内容；如果传入的不是批次，则为空。
 其他方法的同名参数也是如此。
 
+`"titles"` 组的单元，即 [`read`](documents.md#read) 放在最后的目录标题和书名，和内置流程一样交给
+[`translate_titles`](steps.md#translator) 一起翻译。各参数中只有 `glossary` 对它们起作用。
+
 `align` 方法单独完成最后一步，用于别处得到的译文。
 
 ## 改进
@@ -113,15 +116,15 @@ engine.revise(
 engine.extract_terms(
     units, targets=None, known=None, history=()
 )  # -> list[Term]
-engine.summarize(units)  # -> str
+engine.summarize(units, style="")  # -> str
 engine.describe_style(units)  # -> str
 ```
 
 | 方法 | 结果 |
 |---|---|
 | `extract_terms` | 人名和固定说法，以及这些单元实际使用的译法。`targets` 是 `translate` 返回的译文，先提取、再保存，中断后就不会漏掉这一批的术语；不传时使用已保存的译文。它不存储任何内容：接受哪些，由你加进术语表。`known` 是给模型看的已有术语，对批次来说就是项目的术语。用 `history` 传入前面的单元时，新术语以首次出现处的译法为准。 |
-| `summarize` | 原文的概要，或空文字。传入项目，或单元列表。 |
-| `describe_style` | 根据原文开头归纳的文风指导 |
+| `summarize` | 原文的概要，或空文字。传入项目，或单元列表。每章按它的 [`chapter_texts`](text.md#chapter_texts) 概括。`style` 告诉模型体裁和语气，比如 `describe_style` 的结果。 |
+| `describe_style` | 文风指导，根据 [`sample_text`](text.md#sample_text) 从原文正文各处挑出的段落归纳 |
 
 ## 提问
 

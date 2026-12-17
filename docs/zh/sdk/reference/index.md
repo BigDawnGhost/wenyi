@@ -20,9 +20,9 @@ import wenyi_core as wy
 | [引擎](engine.md) | `Engine`、`Issue`、`Prompt`、`Readings`、`parallel` |
 | [模型](models.md) | `Model`、`Reply` |
 | [项目](project.md) | `Project`、`Batch` |
-| [文本与单元](text.md) | `Unit`、`RichText`、`RichTextBuilder`、`Span`、`Placeholder`、`protect`、`OBJECT_CHAR` |
+| [文本与单元](text.md) | `Unit`、`RichText`、`RichTextBuilder`、`Span`、`Placeholder`、`protect`、`split_text`、`sample_text`、`join_text`、`chapter_texts`、`OBJECT_CHAR` |
 | [术语](glossary.md) | `Glossary`、`Term` |
-| [读写文件](documents.md) | `read`、`write`、`PdfBridge` |
-| [内置流程](workflow.md) | `BookWorkflow`、`BookResult` |
+| [读写文件](documents.md) | `read`、`write`、`PdfBridge`、`book_title` |
+| [内置流程](workflow.md) | `BookWorkflow`、`BookExport`、`BookResult` |
 | [错误](errors.md) | `TranslationError`、`ReviewOutputError`、`PrecisionError`、`TitleOutputError` |
 | [步骤](steps.md) | `ModelStep`、`Translator`、`PrecisionTranslator`、`Aligner`、`Polisher`、`Reviewer`、`EvidenceReviewer`、`Reviser`、`TermExtractor`、`TermNotes`、`Analyst`、`detect_language`、`Draft`、`PrecisionInputs`、`ProvisionalPatch`、`ReviewFixerProtocolError`、`NoteWindow`、`TranslatedSegmentEvidence` |

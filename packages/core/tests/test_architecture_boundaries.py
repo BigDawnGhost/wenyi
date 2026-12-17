@@ -287,6 +287,7 @@ def test_pipeline_modules_live_in_a_stage_subpackage():
             )
             staged[path.stem] = stage
     assert staged["glossary_notes"] == "translate"
+    assert staged["lookahead"] == "translate"
     assert len(staged) == 28, sorted(staged)
 
 
@@ -787,24 +788,12 @@ WORKFLOW_FOUNDATION = (
 )
 
 # The built-in workflow uses the public names, which an outside workflow imports as well. What
-# is left here connects *saved book state* (paragraph metadata, derived EPUBs) to readers and
-# writers. This list may only shrink: give an outside workflow the same ability instead.
+# is left here connects *saved book state* (the parsed document, paragraph metadata) to readers
+# and writers. This list may only shrink: give an outside workflow the same ability instead.
 PIPELINE_FORMAT_IMPORTS = {
-    "assemble.policy": {"WRITER_OPERATIONS", "export_plan"},
-    "assemble.writer": {"assemble", "validate_output_path"},
-    "assemble.writer_common": {"default_output_format", "validate_pdf_source_format"},
-    "documents": {"note_anchors", "paragraph_unit"},
-    "ingest.epub_reader": {"peek_epub_title", "read_epub"},
-    "ingest.fb2_reader": {"peek_fb2_title"},
-    "ingest.pdf_reader": {"cached_epub_source"},
-    "ingest.segmenter": {"batch_segments", "load_document"},
-    "markup.contracts": {"ANNOTATION_META_KEY"},
-    "markup.docx_styles": {
-        "merge_align_results",
-        "needs_alignment",
-        "proportional_range_placements",
-    },
-    "markup.objects": {"OBJECT_SCHEMA_VERSION", "annotation_placements", "object_anchors"},
+    "documents": {"paragraph_units"},
+    "ingest.segmenter": {"load_document"},
+    "markup.placements": {"PlacementRecord"},
 }
 
 
@@ -890,7 +879,7 @@ def test_the_engine_loads_no_document_parser_and_costs_nothing_until_used():
     used = _modules_after(
         "import wenyi_core as wy;"
         "[getattr(wy, name) for name in wy.__all__ if name not in "
-        "('read', 'write', 'PdfBridge', 'BookResult', 'BookWorkflow')]"
+        "('read', 'write', 'book_title', 'PdfBridge', 'BookExport', 'BookResult', 'BookWorkflow')]"
     )
     assert "wenyi_core.steps.translator" in used
     unwanted = ("lxml", "bs4", "pypdf", "wenyi_core.pipeline", "wenyi_core.formats")

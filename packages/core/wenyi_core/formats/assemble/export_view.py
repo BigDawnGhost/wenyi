@@ -11,7 +11,7 @@ from typing import Any, Protocol, TypeAlias
 from ...i18n.policy.models import PolicyContext, PolicyPlan
 from ...i18n.policy.resolver import resolve_policy
 from ...models.contexts import annotation_metadata
-from ...models.document import Chapter
+from ...models.document import SKIP_META_KEY, Chapter
 from ...storage.protocol import Storage
 from ...storage.run_store import ExportSnapshotStore, RunStore
 from ...text.alignment.objects import resolve_objects
@@ -83,6 +83,7 @@ class ExportViewStore(RunStore):
         cached = self._chapters.get(ci)
         if cached is None:
             cached = self._store.load_chapter(ci)
+            _show_source_where_left_out(cached)
             self._resolve_protected_objects(cached)
             self._chapters[ci] = cached
         return cached
@@ -101,6 +102,7 @@ class ExportViewStore(RunStore):
                 continue
             # The snapshot already returns a deep copy, including nested annotation metadata.
             chapter = self._store.load_chapter(ci)
+            _show_source_where_left_out(chapter)
             if any(segment.target is not None for segment in chapter.segments):
                 self._resolve_protected_objects(chapter)
             yield chapter
@@ -145,3 +147,14 @@ class ExportViewStore(RunStore):
 
 
 AssembleStore: TypeAlias = Storage | ExportViewStore | ExportSnapshotStore
+
+
+def _show_source_where_left_out(chapter: Chapter) -> None:
+    """Write a paragraph that a workflow left out in its source text, translated or not.
+
+    Only this export copy changes: the saved translation returns once it is wanted again.
+    """
+    for segment in chapter.segments:
+        if SKIP_META_KEY in segment.meta:
+            segment.target = None
+            segment.target_before_polish = None

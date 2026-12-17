@@ -10,7 +10,7 @@ from ..i18n.prompts import render
 from ..llm.connection import ModelLike, as_client
 from .agents.analyzer import Analyzer
 from .agents.synopsis import Synopsizer
-from .base import ModelStep, TermsLike, term_list
+from .base import ModelStep
 
 
 class Analyst(ModelStep):
@@ -21,28 +21,26 @@ class Analyst(ModelStep):
     _agents: tuple[Analyzer, Synopsizer]
 
     def analyze(self, sample: str, chapter_digests: list[str] | None = None) -> dict[str, Any]:
-        """Describe genre, tone, narration and the characters' voices from a source sample."""
+        """Describe genre, tone, narration and dialogue from a source sample."""
         if chapter_digests is None:
             return self._agents[0].analyze(sample)
         return self._agents[0].analyze(sample, chapter_digests=chapter_digests)
 
-    def style_brief(self, analysis: dict[str, Any], terms: TermsLike | None = None) -> str:
+    def style_brief(self, analysis: dict[str, Any]) -> str:
         """Condense an analysis into the ``style`` text translators and polishers accept."""
-        if terms is None:
-            return self._agents[0].style_brief(analysis)
-        return self._agents[0].style_brief(analysis, terms=term_list(terms))
+        return self._agents[0].style_brief(analysis)
 
     def digest_chapter(self, text: str) -> str:
         """Summarize one chapter; long chapters are read in parts. Empty if any part fails."""
         return self._agents[1].digest_chapter(text)
 
-    def book_synopsis(
-        self, digests: Sequence[str], analysis_brief: str = "", glossary: TermsLike | None = None
-    ) -> str:
-        """Merge chapter digests into one synopsis. Empty if any group of digests fails."""
-        return self._agents[1].book_synopsis(
-            list(digests), analysis_brief, None if glossary is None else term_list(glossary)
-        )
+    def book_synopsis(self, digests: Sequence[str], analysis_brief: str = "") -> str:
+        """Merge chapter digests into one synopsis. Empty if any group of digests fails.
+
+        Names stay in their original spelling, so the synopsis needs no glossary and no
+        glossary change makes it stale.
+        """
+        return self._agents[1].book_synopsis(list(digests), analysis_brief)
 
 
 def detect_language(model: ModelLike, sample: str) -> str:

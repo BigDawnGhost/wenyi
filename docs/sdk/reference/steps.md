@@ -68,8 +68,10 @@ translator.draft(
 )  # -> Draft
 ```
 
-`translate` does the same as `engine.translate` with `align=False`, and finds nothing by itself.
-`translate_titles` translates headings together, without running text around them.
+`translate` does the same as `engine.translate` with `align=False`, and finds nothing by itself,
+but it translates units of the group `"titles"` as running text too.
+`translate_titles` translates headings together, without running text around them. One request
+holds at most 40 titles and `max_request_tokens`; more are sent as several requests, in order.
 
 `draft` translates plain paragraphs in one request. Where `translate` raises `TranslationError`,
 `draft` raises `wenyi_core.steps.translator.AlignmentError`, which is not a `WenyiError`.
@@ -252,13 +254,16 @@ The passages the model may read, as pairs of source and translation.
 
 ```python
 analyst.analyze(sample, chapter_digests=None)  # -> dict[str, Any]
-analyst.style_brief(analysis, terms=None)  # -> str
+analyst.style_brief(analysis)  # -> str
 analyst.digest_chapter(text)  # -> str
-analyst.book_synopsis(digests, analysis_brief="", glossary=None)  # -> str
+analyst.book_synopsis(digests, analysis_brief="")  # -> str
 ```
 
-`analyze` describes genre, tone and voices from a sample, and `style_brief` condenses that into text
-for `style=`. `digest_chapter` summarizes one chapter, and `book_synopsis` merges such summaries.
+`analyze` describes genre, tone, narration and dialogue from a sample such as
+[`sample_text`](text.md#sample_text) returns, and `style_brief` condenses that into text for
+`style=`. People and their names belong to the glossary, not to the analysis. `digest_chapter`
+summarizes one chapter, and `book_synopsis` merges such summaries. Both keep names in their
+original spelling: the glossary of each translation request decides their translation.
 
 ## detect_language
 

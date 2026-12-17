@@ -43,7 +43,7 @@ without the payload. Callback exceptions propagate without retrying the callback
 
 When given a progress callback, Core's `AssemblyService` emits one stage tick,
 `progress(0, 0, "progress.stage.assembling")`, before running the writers for any
-output format. Standalone Web and Desktop exports call the writer directly and
+output format. Standalone Web and Desktop exports write through `BookExport` directly and
 do not emit this Core tick. BabelDOC fillback renders the entire session without
 reporting page progress. Repeating the request re-renders the same PDF rather
 than advancing a chunk; object counts do not measure export progress.
@@ -76,23 +76,25 @@ manifest, the unfinished `.initializing.json` marker, or, for parse-only state, 
 parsed cache. Check the saved target in the manifest or parsed cache; the marker
 is scoped by its parent target directory. Injected storage bypasses this lookup.
 
-With book understanding enabled, every nonempty chapter needs a complete digest
-before body work. A failed chunk or merge cannot publish a partial chapter digest.
-A failed synopsis group invalidates the whole synopsis; stale retained analysis must
-not be injected as a current synopsis. The synopsis passes only digest-matched terms
-to style and synopsis synthesis, and keeps a snapshot of their `[target, type, gender]`
-mappings. Terms added later, unmatched terms, and note or non-sole alias edits reuse
-it; changing a matched term's target, type, or normalized gender, or removing a
-matched term, regenerates it. Preparation never extracts or seeds glossary entries.
+A chapter digest reads the chapter's [`chapter_texts`](../sdk/reference/text.md#chapter_texts),
+the same text `Engine.summarize` reads: headings and prose as whole paragraphs, without
+notes, attribute text, layout furniture or paragraphs a customized workflow leaves out.
+With book understanding enabled, every chapter with prose needs a complete digest
+before body work; a heading-only chapter has none. A failed chunk or merge cannot
+publish a partial chapter digest. A failed synopsis group invalidates the whole
+synopsis; stale retained analysis must not be injected as a current synopsis. Digests
+and the synopsis keep original-spelling identities, so the synopsis does not
+read the glossary and no glossary edit invalidates it. Preparation never extracts
+or seeds glossary entries.
 
 Prescan content budgets use the shared `cl100k_base` token estimator, not character
 counts or a provider-specific tokenizer. The source and reduction limits come from
 the [synopsis settings](../reference/configuration.md#translation).
 Oversized source and individual digests are split into the fewest chunks that fit,
 as evenly as complete Unicode characters permit. Merge groups retain intact digest
-order and count newline separators. Style and glossary context have separate
-4,000- and 6,000-token budgets; prompt instructions and formatting are additional,
-so these are not whole-request context limits. Budget-only changes preserve
+order and count newline separators. Style context has a separate 4,000-token
+budget; prompt instructions and formatting are additional, so this is not a
+whole-request context limit. Budget-only changes preserve
 verified complete digests and cached synopses; unfinished chapters use the current
 budgets on retry without discarding other completed work.
 
@@ -109,6 +111,15 @@ anchors and annotation IDs, DOCX style metadata, and `babeldoc_id`. Identity sur
 batch splitting, resume, Review and export. Join long-paragraph continuations only
 for operations that need the complete logical paragraph, then map results back to
 the original stable segments.
+
+Slices come from the public `split_text`. When a continuation's target is saved, the
+public `join_text` restores the white space the model dropped at the slice boundary, at
+the start of the continuation, so every plain join of slice targets (alignment, writers,
+DOCX) sees the same paragraph. A customization's `select` sees whole logical paragraphs
+through `documents.paragraph_units` and marks all their slices with `skip_translation`,
+translated or not. Marks never delete targets: marked paragraphs leave every stage, the
+export view writes them in source text, and they return unchanged when wanted again.
+A standalone export applies the current `select` to its snapshot only.
 
 For each body batch:
 
@@ -131,7 +142,9 @@ A point normally follows its translated referent; supplying an `object_reference
 instead requests the insertion boundary of an omitted immutable object. Format
 adapters supply that reference and decide rendering policy: markup notes can become
 paragraph-end fallbacks, protected objects become pending, and DOCX retains its style
-fallback policy. The model agent does not inspect format-specific relation tags.
+fallback policy. `formats/markup/placements.py` applies that policy once: `write()` and the
+built-in workflow both store placements through `PlacementRecord`, which also selects the
+items worth a request. The model agent does not inspect format-specific relation tags.
 
 Protected-object transport lives in `alignment.objects`. Each `ObjectAnchor` supplies
 an ID, marker and original source boundary; it needs no EPUB metadata. Marker IDs use
@@ -221,9 +234,9 @@ EPUB adapts its `epub_annotations` items and existing annotation-context registr
 these contracts. Save safely cleaned slices and digest-bound placements together.
 Pending objects are omitted with warnings during export, not moved to note-link
 fallback positions. An omitted formula can change meaning; inspect the reported
-paragraphs. Translation resume reparses missing EPUB object references under the book
-lock, validates original logical sources before writing, and commits its metadata
-version last, preserving targets, paragraph identities and completion checkpoints.
+paragraphs. EPUB state saved before Wenyi 1.5.6 has no object references and cannot
+resume; it must be imported again as a new project. A parsed cache without them is
+parsed again.
 
 Template-backed bilingual export snapshots all source subtrees before any translated
 text or attributes are backfilled. Source copies do not use target placements or
@@ -236,12 +249,18 @@ but must not filter inline content by tag or language.
 Recent context is derived from formal targets in book order, not an independent
 persisted rolling-context string. Stop at pending text; skip intentionally blank
 completed targets. Lookahead is read-only source text, excluded from numbered
-inputs and output count. BabelDOC role/section boundaries further restrict prose
-context without deleting non-prose translation units. The PDF lookahead skips
-table contents and looks for the next prose paragraph in the same section. If the
-next page opens with a table caption, the caption's first sentence is included
-before that paragraph. If there is no following prose in the section, only the
-caption's first sentence is included.
+inputs and output count. It follows the rule of the SDK's `Batch.following` for a
+project of the same book (`text/units.py`): the next body or heading paragraph, or
+the next slice of a split one, with objects shown as `…`. Notes, image descriptions
+and paragraphs a customization leaves out are skipped. It crosses into the next
+chapter unless that chapter opens with a heading. BabelDOC role/section boundaries
+further restrict prose context without deleting non-prose translation units, and
+BabelDOC PDFs keep their own lookahead, because their chapters come from contents
+pages and cut through running text. The PDF lookahead skips table contents and
+looks for the next prose paragraph in the same section. If the next page opens with
+a table caption, the caption's first sentence is included before that paragraph. If
+there is no following prose in the section, only the caption's first sentence is
+included.
 
 The full glossary owns name mappings. It retains stable insertion order, and fresh
 Reviewer requests share one complete final snapshot. Selective evidence and Fixer
@@ -325,7 +344,7 @@ fails; never reinterpret a diagnostic as successful work.
 | Parsed source | Source content and parsing configuration |
 | Chapter digest | Chapter source, digest policy and version, and the `synopsis.chapter` inference identity |
 | Style analysis | Consumed source and summaries, task policy, and model configuration |
-| Book synopsis | Chapter digests, synopsis policy, style guidance, languages, the `synopsis.book` inference identity, and its digest-matched glossary mapping snapshot |
+| Book synopsis | Chapter digests, synopsis policy, style guidance, languages and the `synopsis.book` inference identity |
 | Translation precision | Source and stable segment plan, context, glossary, translation policy and effective inference identity |
 | Annotation/style placement | Complete logical target digest and source item identities |
 | Review | Reviewed content, ordered full glossary including all metadata, guidance, policy, Review options and reachable inference identities |
@@ -500,7 +519,8 @@ digest/style caches; an interrupted rebuild must not prematurely commit the new
 checkpoint. Completed targets and glossary notes remain intact.
 
 Export identity is separate and includes actual format/backend and the consistent
-source/target snapshot. Font and source-presentation changes require re-export rather
+source/target snapshot. Every exporter plans an edition with the public `BookExport`, which
+binds this identity before writing; callers persist its `policy` first. Font and source-presentation changes require re-export rather
 than retranslation. Export keeps pending, intentionally empty, and source-fallback
 segments distinct.
 

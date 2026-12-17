@@ -177,7 +177,51 @@ def test_a_summary_covers_every_chapter_or_is_empty(tmp_path):
     assert one.summarize(project) == "" and one.summarize([]) == ""
 
 
-def test_a_style_guide_comes_from_the_beginning():
+def test_a_summary_reads_the_headings_and_prose_of_each_chapter():
+    sources: list[str] = []
+
+    def digest(messages):
+        sources.append(messages[-1]["content"])
+        return "Digest."
+
+    units = [
+        wy.Unit("Chapter One", group="1", role="title"),
+        wy.Unit("Alice left.", group="1"),
+        wy.Unit("The lighthouse closed in 1921.", group="1", role="note"),
+        wy.Unit("A lighthouse at dusk", group="1", role="attribute"),
+        wy.Unit("She ran.", group="1"),
+        wy.Unit("Part Two", group="2", role="title"),
+        wy.Unit("Page 7", group="3", role="page_header"),
+        wy.Unit("Bob stayed.", group="3"),
+        wy.Unit("The Lighthouse", group="titles", role="title"),
+    ]
+    texts = {"1": "Chapter One\nAlice left.\nShe ran.", "3": "Bob stayed."}
+    assert wy.chapter_texts(units) == texts
+    model = ScriptedModel(answers={"synopsis.chapter": digest, "synopsis.book": lambda m: "All."})
+    assert engine(model).summarize(units) == "All."
+    assert sorted(source.split("\n\n")[0].split("\n", 1)[1] for source in sources) == sorted(
+        texts.values()
+    )
+
+
+def test_a_summary_follows_the_style_it_is_given():
+    seen: list[str] = []
+
+    def synopsis(messages):
+        seen.append(messages[-1]["content"])
+        return "All of it."
+
+    model = ScriptedModel(
+        answers={"synopsis.chapter": lambda m: "Digest.", "synopsis.book": synopsis}
+    )
+    one = engine(model)
+    assert one.summarize(lines("Alice left."), style="Tone: calm") == "All of it."
+    assert one.summarize(lines("Alice left.")) == "All of it."
+    assert "Tone: calm" in seen[0] and "Tone: calm" not in seen[1]
+    assert not any("mappings" in prompt for prompt in seen)
+
+
+def test_a_style_guide_reads_passages_from_across_the_text():
     seen = []
 
     def analyse(messages):
@@ -186,7 +230,9 @@ def test_a_style_guide_comes_from_the_beginning():
 
     units = lines(*(f"Sentence number {i} is here. " * 40 for i in range(60)))
     guide = engine(ScriptedModel(answers={"analysis.style": analyse})).describe_style(units)
-    assert "calm" in guide and "number 0 " in seen[0] and "number 59 " not in seen[0]
+    assert "calm" in guide and "number 0 " not in seen[0]
+    assert all(f"number {i} " in seen[0] for i in (6, 18, 30, 42, 54))
+    assert "【Sample at about 90% of the text】" in seen[0]
 
 
 def test_issues_are_checked_against_the_project_and_remembered(tmp_path):
@@ -269,6 +315,49 @@ def test_a_document_is_read_translated_and_written(tmp_path):
     project.write(tmp_path / "both.html", bilingual=True)
     both = (tmp_path / "both.html").read_text(encoding="utf-8")
     assert "译She saw" in both and ">She saw" in both
+
+
+def test_contents_and_book_titles_are_translated_as_titles(tmp_path):
+    write_book(tmp_path / "book.epub")
+    model = ScriptedModel(locate=locate)
+    one = engine(model, prompts={"translate": "No slang."})
+    project = one.open(tmp_path / "p.wenyi", tmp_path / "book.epub")
+    project.glossary.add(wy.Term("Lighthouse", "灯塔"))
+    for batch in project.pending("translate"):
+        batch.save(one.translate(batch))
+    project.write(tmp_path / "out.epub")
+    [titles] = [
+        request for request in model.requests if request["operation"] == "translation.title"
+    ]
+    assert titles["items"] == ["Part Two: Return", "The Lighthouse", "Sea stories"]
+    assert "No slang." in titles["system"] and "Lighthouse → 灯塔" in titles["user"]
+    bodies = [item for request in model.bodies for item in request["items"]]
+    assert "One" in bodies and not set(titles["items"]) & set(bodies)  # Headings stay in place.
+    assert "译Part Two: Return" in member(tmp_path / "out.epub", "nav.xhtml")
+    assert "译The Lighthouse" in member(tmp_path / "out.epub", "c.opf")
+
+
+@pytest.mark.parametrize("precise", [False, True])
+def test_titles_keep_their_place_among_other_units(precise):
+    def reply(messages):
+        return {"translations": ["译Bob sat."]}
+
+    model = ScriptedModel(answers={"translation.body": reply, "polish.body": reply})
+    units = [
+        wy.Unit("Contents", group="titles", role="title"),
+        wy.Unit("Bob sat."),
+        wy.Unit("Index", group="titles", role="title"),
+    ]
+    assert [str(text) for text in engine(model).translate(units, precise=precise)] == [
+        "译Contents",
+        "译Bob sat.",
+        "译Index",
+    ]
+    [titles] = [
+        request for request in model.requests if request["operation"] == "translation.title"
+    ]
+    assert titles["items"] == ["Contents", "Index"]
+    assert len(model.requests) == (5 if precise else 2)
 
 
 def test_a_project_belongs_to_one_pair_of_languages(tmp_path):

@@ -4,7 +4,6 @@ import json
 
 import pytest
 from wenyi_core.config import Config
-from wenyi_core.models.glossary import GlossaryTerm
 from wenyi_core.pipeline.orchestrator import Orchestrator
 from wenyi_core.steps.agents.analyzer import Analyzer
 from wenyi_core.steps.agents.synopsis import Synopsizer
@@ -66,12 +65,10 @@ def test_preparation_agents_cover_source_and_preserve_original_identities(enable
     Analyzer(client, selected).analyze("Original prose sample.", chapter_digests=[digest])
     analysis_prompt = client.calls[-1]["messages"][-1]["content"]
     assert digest in analysis_prompt and "Original prose sample." in analysis_prompt
-    term = GlossaryTerm("Alice", "艾丽丝", type="person", note="DO_NOT_COPY_FULL_NOTE")
-    synopsis.book_synopsis([digest], "Restrained prose.", glossary=[term])
+    synopsis.book_synopsis([digest], "Restrained prose.")
     prompt = client.calls[-1]["messages"]
     assert "original source spellings" in prompt[0]["content"]
-    assert '["Alice", "艾丽丝", "person"]' in prompt[-1]["content"]
-    assert "DO_NOT_COPY_FULL_NOTE" not in prompt[-1]["content"]
+    assert digest in prompt[-1]["content"] and "Restrained prose." in prompt[-1]["content"]
     assert not any(call["operation"].startswith("terminology.") for call in client.calls)
 
 

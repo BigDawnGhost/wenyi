@@ -38,7 +38,7 @@ BabelDOC 保持外部 HTTP 服务，不成为 Core 的 AGPL 依赖。
 | 提示词与回答协议 | `steps/agents/`，只供步骤使用 |
 | 可续跑状态 | `project.py` |
 | 模型连接与并发 | `llm/connection.py` 把名称和 `Model` 设置转换成各端应用使用的路由配置；`llm/providers/function.py` 让调用方的函数享有与内置 provider 相同的重试、限额和记账。`concurrency.py` 并行执行请求。 |
-| 内置格式 | `formats/documents.py`，建立在 `formats/ingest/`、`formats/assemble/`、`formats/markup/` 和 `formats/pdf_bridge/` 之上 |
+| 内置格式 | `formats/documents.py`，建立在 `formats/ingest/`、`formats/assemble/`、`formats/markup/` 和 `formats/pdf_bridge/` 之上；`formats/book_export.py` 用同一套写出器写出已保存的书籍状态 |
 | 内置流程 | `pipeline/`；`pipeline/workflow.py` 为库的使用者包装它，可更改的选择在 `pipeline/customization.py` |
 
 - **导入路径是 API，目录不是。** 外部程序只从 `wenyi_core` 导入名称。模块可以搬动，
@@ -57,7 +57,7 @@ BabelDOC 保持外部 HTTP 服务，不成为 Core 的 AGPL 依赖。
 - **只有 `pipeline/workflow.py` 和各端应用了解 Orchestrator。** 自定义措辞会成为已冻结语言策略的
   一部分（`i18n/policy/overrides.py`），缓存和已保存的策略因此能够识别它。
 - **导入这个包要保持轻量。** 导入任何子模块都会先执行 `wenyi_core/__init__.py`，
-  所以公开名称在首次使用时才解析。不使用 `read` 和 `write` 时，引擎不加载文档解析器。
+  所以公开名称在首次使用时才解析。不使用 `read`、`write` 和 `BookExport` 时，引擎不加载文档解析器。
 
 所有模型步骤都继承 `steps/base.py` 的 `ModelStep`。子类声明要创建的 Agent，以及哪些提示词模板接收
 `instructions`。只有同时声明了固定输出契约的步骤才接受用 `system` 替换提示词；
@@ -90,7 +90,7 @@ Core 路径相对于 `packages/core/wenyi_core/`；应用与包路径相对于�
 | 全书审校 | `pipeline/review/review_workflow.py` 协调会话；`review_checkpoint.py`、`review_rounds.py`、`review_chunks.py` 和 `review_results.py` 分别处理恢复、决策、执行和结果。 |
 | 自动修复 | `pipeline/autofix/review_autofix.py` 协调独立发布服务；`autofix_candidates.py`、`autofix_plan.py` 和 `autofix_publish.py` 分离候选、可恢复索引与正式译文写回。 |
 | Agent | `steps/agents/` 实现[公开步骤](#engine)背后的提示词与回答协议，只有公开步骤会创建 Agent。`review/` 提供共享证据、类型和运行产物，不依赖 pipeline 编排。 |
-| EPUB / HTML | `formats/markup/` 定义注释与段落状态约定；`models/contexts.py` 把已保存的注释投影成供模型参考的资料，`text/ruby.py` 负责注音记法；`packages/core/rust/` 负责 EPUB 解析、模板回填和 EPUB 3 打包。Python 的 HTML 处理及其他格式适配仍在 `formats/ingest/` 与 `formats/assemble/`。 |
+| EPUB / HTML | `formats/markup/` 定义注释与段落状态约定，其中 `placements.py` 记录注释和 DOCX 样式落在译文中的位置；`models/contexts.py` 把已保存的注释投影成供模型参考的资料，`text/ruby.py` 负责注音记法；`packages/core/rust/` 负责 EPUB 解析、模板回填和 EPUB 3 打包。Python 的 HTML 处理及其他格式适配仍在 `formats/ingest/` 与 `formats/assemble/`。 |
 | DOCX | `formats/markup/docx_styles.py` 负责纯样式策略；DOCX Reader 和 Writer 负责解析与文档生成。 |
 | 持久化 | 领域服务使用 `storage/protocol.py`；CLI 使用 `storage/file.py`，Desktop 为目录库中已登记项目库位置解析出的各项目目录注入 `storage/sqlite.py`，Web 注入 `apps/api/wenyi_api/storage_pg.py` 保存 PostgreSQL 状态。 |
 | 设置重建 | `config_rebuild.py` 按当前 Core schema 校验已保存字段；`packages/backend/wenyi_backend/config_rebuild.py` 应用全局／项目作用域，各平台拥有备份与替换。 |

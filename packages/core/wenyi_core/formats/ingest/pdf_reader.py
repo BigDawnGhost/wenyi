@@ -4,14 +4,13 @@ from __future__ import annotations
 
 import logging
 import os
-import re
 from collections.abc import Callable
 from errno import ENOSPC
 from pathlib import Path
 from types import TracebackType
 
 from ...files.publish import publish_target
-from ...files.source_hash import source_sha256
+from ...files.source_hash import pdf_cache_epub_path, source_sha256
 from ...models import Document, MinerUError
 from ...models.document import MINERU_EPUB_DIGEST
 from .epub_reader import read_epub
@@ -33,34 +32,6 @@ def _loggable_failure(
     diagnostic log. The reported MinerUError still carries no exception chain.
     """
     return type(error), _WithheldFailureText("details withheld"), error.__traceback__
-
-
-def _valid_digest(value: object) -> bool:
-    return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None
-
-
-def _source_cache(cache_dir: str, source_hash: str) -> Path:
-    if not _valid_digest(source_hash):
-        raise ValueError("Invalid source SHA-256 format")
-    return Path(cache_dir) / source_hash
-
-
-def pdf_cache_epub_path(cache_dir: str, source_hash: str) -> Path:
-    return _source_cache(cache_dir, source_hash) / "converted.epub"
-
-
-def cached_epub_source(cache_dir: str, source_hash: str, expected_digest: object) -> str:
-    """Resolve the exact derived source used to establish the saved EPUB anchors."""
-    cached = pdf_cache_epub_path(cache_dir, source_hash)
-    if (
-        not _valid_digest(expected_digest)
-        or not cached.is_file()
-        or source_sha256(cached) != expected_digest
-    ):
-        raise ValueError(
-            "MinerU source EPUB is missing or changed. Restore the original cache or re-import the PDF as a new project."
-        )
-    return str(cached)
 
 
 def _resolve_token(api_token: str | None, resolver: Callable[[], str | None] | None) -> str:

@@ -6,7 +6,8 @@ is a working workflow of your own, and ``wenyi_core`` never depends on it.
     workflow.py       the whole workflow as one object for library users
     customization.py  what a caller may change about it
     orchestrator.py   the facade of the applications, which alone assembles the stages
-    run/              runtime ownership, usage checkpoints and language policy persistence
+    run/              runtime ownership, usage checkpoints, language policies and the
+                      choice of what to translate, which preparation and export share
     prepare/          source parsing, language detection, prescan and book synthesis
     translate/        batches, polishing, terminology, titles and precision drafts
     annotate/         EPUB annotation alignment and DOCX style placement

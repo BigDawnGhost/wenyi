@@ -12,10 +12,14 @@ import os
 from pathlib import Path
 from typing import Literal
 
+from ...files.source_hash import cached_epub_source, pdf_cache_epub_path
 from ...i18n.policy.models import PolicyContext, PolicyPlan
 from ...i18n.policy.resolver import resolve_policy
-from ...models.document import MINERU_EPUB_DIGEST, uses_epub_template
-from ..ingest.pdf_reader import cached_epub_source, pdf_cache_epub_path
+from ...models.document import (
+    MINERU_EPUB_DIGEST,
+    uses_epub_template,
+    validate_pdf_source_format,
+)
 from .about import AboutPage
 from .docx_writer import _assemble_docx
 from .epub_writer import (
@@ -34,7 +38,6 @@ from .writer_common import (
     _manifest_target_lang,
     default_output_format,
     output_backend,
-    validate_pdf_source_format,
 )
 
 __all__ = ["assemble"]
@@ -74,7 +77,8 @@ def assemble(
     language_policy: PolicyPlan | None = None,
     warnings: list[str] | None = None,
 ) -> str:
-    """Generate translated output, defaulting to PDF for BabelDOC state and EPUB otherwise.
+    """Generate translated output, by default HTML or DOCX for those sources, PDF for BabelDOC
+    state and EPUB otherwise.
     EPUB input reuses the original layout and resources; template-free input produces a
     standard EPUB with headings and paragraphs. TXT and Markdown rebuild chapters. HTML
     prefers source templates and otherwise rebuilds chapters. PDF is only available through

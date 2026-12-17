@@ -10,17 +10,18 @@ import os
 from collections.abc import Callable
 from typing import Any
 
+from wenyi_core import book_title
 from wenyi_core.config import Config
 from wenyi_core.events import ProgressFn
-from wenyi_core.files.source_hash import source_sha256
-from wenyi_core.formats.assemble.writer_common import validate_pdf_source_format
-from wenyi_core.formats.ingest.epub_reader import peek_epub_title
-from wenyi_core.formats.ingest.fb2_reader import peek_fb2_title
-from wenyi_core.formats.ingest.pdf_reader import cached_epub_source
+from wenyi_core.files.source_hash import cached_epub_source, source_sha256
 from wenyi_core.formats.ingest.segmenter import load_document
-from wenyi_core.formats.markup.objects import OBJECT_SCHEMA_VERSION
 from wenyi_core.models import Document
-from wenyi_core.models.document import MINERU_EPUB_DIGEST, uses_epub_template
+from wenyi_core.models.document import (
+    MINERU_EPUB_DIGEST,
+    OBJECT_SCHEMA_VERSION,
+    uses_epub_template,
+    validate_pdf_source_format,
+)
 from wenyi_core.storage import Storage
 from wenyi_core.storage.run_store import resolve_file_run_dir
 
@@ -66,6 +67,26 @@ def load_parsed_document(
         return None
     document.source_path = input_path
     return document
+
+
+def require_resumable(storage: Storage) -> None:
+    """Refuse saved state that this version cannot continue; the caller holds the book lock.
+
+    A MinerU project also needs the derived EPUB its anchors came from, so a missing or changed
+    cache stops the run before it pays for more work.
+    """
+    manifest = storage.load_manifest()
+    validate_pdf_source_format(manifest)
+    meta = manifest.get("meta") or {}
+    if not uses_epub_template(manifest.get("fmt"), meta):
+        return
+    if MINERU_EPUB_DIGEST in meta:
+        cached_epub_source(storage.source_dir, manifest["source_sha256"], meta[MINERU_EPUB_DIGEST])
+    if meta.get("epub_objects") != OBJECT_SCHEMA_VERSION:
+        raise ValueError(
+            "This project was saved by Wenyi before 1.5.6, without protected-object metadata. "
+            "Re-import the book as a new project."
+        )
 
 
 def parse_document(
@@ -146,31 +167,10 @@ def locate_input_run(
     """Locate CLI state using the filename or metadata title, without parsing chapters."""
     if progress:
         progress(0, 0, "progress.stage.locateSource")
-    extension = os.path.splitext(input_path)[1].lower()
-    peek_title = {".epub": peek_epub_title, ".fb2": peek_fb2_title}.get(extension)
-    if peek_title is not None:
-        digest = source_sha256(input_path)
-        title = peek_title(input_path)
-        if source_sha256(input_path) != digest:
-            raise ValueError("Source changed during parsing; ensure the file is stable and retry.")
-    elif extension in (
-        ".txt",
-        ".text",
-        ".md",
-        ".markdown",
-        ".html",
-        ".htm",
-        ".xhtml",
-        ".docx",
-        ".pdf",
-    ):
-        title = os.path.splitext(os.path.basename(input_path))[0]
-        digest = source_sha256(input_path)
-    else:
-        raise ValueError(
-            f"Unsupported format: {extension} "
-            "(supported: .epub / .txt / .md / .fb2 / .html / .xhtml / .pdf / .docx)"
-        )
+    digest = source_sha256(input_path)
+    title = book_title(input_path)
+    if source_sha256(input_path) != digest:
+        raise ValueError("Source changed during parsing; ensure the file is stable and retry.")
     run_dir = resolve_file_run_dir(
         config.state_dir,
         title,

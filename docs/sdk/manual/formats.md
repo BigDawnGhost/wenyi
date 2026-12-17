@@ -21,7 +21,7 @@ Three optional arguments help the engine:
 | Argument | Use it for |
 |---|---|
 | `role` | Set `"title"` for headings. Use a name of your choice, such as `"label"`, for text that should not serve as context. The default is `"body"`. |
-| `group` | Text that belongs together, such as a scene or a chapter. Batches and context do not cross groups. |
+| `group` | Text that belongs together, such as a scene or a chapter. Batches do not cross groups, and context does so only between the chapters of a document. |
 | `id` | Entries with a name of their own. It must be unique. Without it, a unit is recognized by its text, and repeated texts by their order. |
 
 ## Protect what is not text

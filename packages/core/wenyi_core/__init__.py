@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from .concurrency import parallel
     from .engine import Engine
+    from .formats.book_export import BookExport
     from .formats.documents import read, write
     from .formats.pdf_bridge.settings import PdfBridge
     from .llm.connection import Model, Reply
@@ -55,12 +56,15 @@ if TYPE_CHECKING:
     )
     from .steps.translator import Draft, TitleOutputError, TranslationError, Translator
     from .text.richtext import OBJECT_CHAR, Placeholder, RichText, RichTextBuilder, Span, protect
-    from .text.units import Unit
+    from .text.sampling import sample_text
+    from .text.tokens import join_text, split_text
+    from .text.units import Unit, chapter_texts
 
 __all__ = [
     "Aligner",
     "Analyst",
     "Batch",
+    "BookExport",
     "BookResult",
     "BookWorkflow",
     "Draft",
@@ -98,10 +102,15 @@ __all__ = [
     "TranslationError",
     "Translator",
     "Unit",
+    "book_title",
+    "chapter_texts",
     "detect_language",
+    "join_text",
     "parallel",
     "protect",
     "read",
+    "sample_text",
+    "split_text",
     "write",
 ]
 
@@ -111,6 +120,7 @@ _EXPORTS = {
     "Aligner": "steps.aligner",
     "Analyst": "steps.analyst",
     "Batch": "project",
+    "BookExport": "formats.book_export",
     "BookResult": "pipeline.workflow",
     "BookWorkflow": "pipeline.workflow",
     "Draft": "steps.translator",
@@ -148,10 +158,15 @@ _EXPORTS = {
     "TranslationError": "steps.translator",
     "Translator": "steps.translator",
     "Unit": "text.units",
+    "book_title": "formats.documents",
+    "chapter_texts": "text.units",
     "detect_language": "steps.analyst",
+    "join_text": "text.tokens",
     "parallel": "concurrency",
     "protect": "text.richtext",
     "read": "formats.documents",
+    "sample_text": "text.sampling",
+    "split_text": "text.tokens",
     "write": "formats.documents",
 }
 

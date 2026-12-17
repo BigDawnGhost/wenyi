@@ -41,7 +41,7 @@ batch.terms()  # -> list[Term]
 batch.recent(
     tokens=600, roles=("body", "title"), across_groups=None
 )  # -> str
-batch.following(roles=("body", "title"))  # -> str
+batch.following(roles=("body", "title"), across_groups=None)  # -> str
 batch.save(targets)
 batch.saved()  # -> tuple[Unit, ...]
 batch.current()  # -> tuple[Unit, ...]
@@ -56,7 +56,7 @@ batch.current()  # -> tuple[Unit, ...]
 | `positions` | 这些单元在 `project.units()` 中的位置。 |
 | `terms()` | 项目术语表中出现在本批的术语。 |
 | `recent(tokens=, roles=, across_groups=)` | 本批之前最近的译文，可直接用于 `context=`。取自同一组；如果项目里是文档，则取自前面的任何位置。`across_groups` 可以改变这一点。 |
-| `following(roles=)` | 同组的下一条原文，可直接用于 `following=`。 |
+| `following(roles=, across_groups=)` | 下一条原文，可直接用于 `following=`。取自同一组；如果项目里是文档，也会取下一章的开头，但下一章以标题开头时不取。`across_groups` 可以改变这一点。 |
 | `save(targets)` | 为每个单元保存一个 `RichText` 或字符串，要么全部保存，要么都不保存。 |
 | `saved()` | 同一批单元，`target` 换成本步骤的结果。没有保存过会报错。 |
 | `current()` | 与 `saved()` 相同；保存之前则是 `units`。引擎使用的就是它。 |

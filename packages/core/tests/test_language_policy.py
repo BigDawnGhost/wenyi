@@ -5,12 +5,14 @@ from dataclasses import replace
 from typing import cast
 
 import pytest
-from wenyi_core.formats.assemble.policy import export_plan
+from wenyi_core.formats.assemble.policy import WRITER_OPERATIONS, export_plan
 from wenyi_core.i18n import languages
 from wenyi_core.i18n.policy.models import OperationBinding, OperationSpec, PolicyContext
-from wenyi_core.i18n.policy.registry import OPERATIONS
+from wenyi_core.i18n.policy.registry import OPERATIONS, validate_implementations
 from wenyi_core.i18n.policy.resolver import resolve_policy, sort_operations
+from wenyi_core.i18n.prompts import PROMPT_OPERATIONS
 from wenyi_core.i18n.resources import read_json
+from wenyi_core.llm.operations import OPERATIONS as MODEL_OPERATIONS
 from wenyi_core.models.document import Chapter, Document, Segment
 from wenyi_core.storage.file import FileStorage
 
@@ -151,6 +153,14 @@ def test_sort_uses_stable_ids_and_rejects_invalid_graphs():
 def test_registry_is_immutable():
     with pytest.raises(TypeError):
         cast(dict[str, OperationSpec], OPERATIONS)["oops"] = OPERATIONS["docx.chinese_font"]
+
+
+def test_every_language_operation_has_an_implementation():
+    """Writers and prompts implement every registered operation, with known model operations."""
+    implementations = {**WRITER_OPERATIONS, "prompt.compose": PROMPT_OPERATIONS}
+    validate_implementations(implementations, tuple(MODEL_OPERATIONS))
+    with pytest.raises(ValueError, match="docx.chinese_font at export.style"):
+        validate_implementations({**implementations, "export.style": ()}, tuple(MODEL_OPERATIONS))
 
 
 def test_recursive_inheritance_replaces_bindings_and_rejects_cycles(monkeypatch):

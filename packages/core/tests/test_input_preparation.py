@@ -3,11 +3,14 @@
 from unittest.mock import patch
 
 import pytest
+from docx import Document as DocxDocument
 from typer.testing import CliRunner
 from wenyi_cli.cli import app
+from wenyi_core import book_title
 from wenyi_core.config import Config
+from wenyi_core.files.source_hash import pdf_cache_epub_path
 from wenyi_core.formats.assemble.epub_package import EpubChapter, EpubTocEntry, write_epub
-from wenyi_core.formats.ingest.fb2_reader import peek_fb2_title, read_fb2
+from wenyi_core.formats.ingest.fb2_reader import read_fb2
 from wenyi_core.llm.providers.fake import FakeClient
 from wenyi_core.pipeline.orchestrator import Orchestrator
 from wenyi_core.pipeline.prepare import input_preparation
@@ -70,6 +73,23 @@ def inputs(tmp_path):
         }
     )
     return source, config, FileStorage(str(tmp_path / "run"))
+
+
+def write_mineru_cache(store, digest):
+    """Stand in for the EPUB that MinerU made from the PDF."""
+    epub = pdf_cache_epub_path(store.source_dir, digest)
+    epub.parent.mkdir(parents=True)
+    write_epub(
+        epub,
+        title="book",
+        lang="en",
+        chapters=[
+            EpubChapter("chapter.xhtml", "First", "<html><body><p>A story.</p></body></html>")
+        ],
+        toc=[EpubTocEntry("chapter.xhtml", "First")],
+        resources=[],
+    )
+    return epub
 
 
 @pytest.mark.parametrize("extension", [".txt", ".docx", ".fb2"])
@@ -151,7 +171,7 @@ def test_fb2_metadata_title_matches_parser(tmp_path, namespace, encoding, metada
         "<body><section><p>A story.</p></section></body></FictionBook>"
     )
     source.write_bytes(xml.encode("utf-8" if encoding == "unknown-encoding" else encoding))
-    assert peek_fb2_title(str(source)) == read_fb2(str(source), "en", "zh").title == expected
+    assert book_title(source) == read_fb2(str(source), "en", "zh").title == expected
 
 
 @pytest.mark.parametrize(
@@ -166,6 +186,18 @@ def test_filename_location_matches_parser(tmp_path, extension):
         store, _ = input_preparation.locate_input_storage(str(source), config, FileStorage)
     assert parsed.title == source.stem
     assert store.run_dir == translation_run_dir(config.state_dir, parsed.title, config.target_lang)
+
+
+def test_word_and_pdf_books_are_named_after_the_file(tmp_path):
+    word = tmp_path / "Report draft.DOCX"
+    document = DocxDocument()
+    document.core_properties.title = "Not the book title"
+    document.add_paragraph("A story.")
+    document.save(str(word))
+    parsed = input_preparation.load_document(str(word), "en", "zh")
+    assert book_title(word) == parsed.title == "Report draft"
+    # Reading a PDF needs a service; MinerU's parser names the book after the file as well.
+    assert book_title(tmp_path / "paper.pdf") == "paper"
 
 
 def test_unknown_format_location_rejected(tmp_path):
@@ -186,7 +218,7 @@ def test_source_changed_during_metadata_lookup_rejected(tmp_path):
         source.write_text("Changed source")
         return "book"
 
-    with patch.object(input_preparation, "peek_fb2_title", side_effect=changing_title):
+    with patch.object(input_preparation, "book_title", side_effect=changing_title):
         with pytest.raises(ValueError, match="Source changed"):
             input_preparation.locate_input_storage(str(source), config, FileStorage)
     assert not (tmp_path / "state").exists()
@@ -251,21 +283,8 @@ def test_parse_then_prepare_reuses_artifact_and_preserves_initialized_state(tmp_
     if pdf:
         source = tmp_path / "book.pdf"
         source.write_bytes(b"%PDF-1.4 offline mock")
-        from wenyi_core.formats.ingest.pdf_reader import pdf_cache_epub_path
-
         store, digest = input_preparation.locate_input_storage(str(source), config, FileStorage)
-        epub = pdf_cache_epub_path(store.source_dir, digest)
-        epub.parent.mkdir(parents=True)
-        write_epub(
-            epub,
-            title="book",
-            lang="en",
-            chapters=[
-                EpubChapter("chapter.xhtml", "First", "<html><body><p>A story.</p></body></html>")
-            ],
-            toc=[EpubTocEntry("chapter.xhtml", "First")],
-            resources=[],
-        )
+        write_mineru_cache(store, digest)
         with (
             store.lock(),
             patch.object(
@@ -309,3 +328,18 @@ def test_parse_then_prepare_reuses_artifact_and_preserves_initialized_state(tmp_
         input_preparation.parse_document(store, str(source), config)
     assert store.load_manifest() == manifest
     assert store.load_chapter(0) == chapter
+
+
+def test_mineru_resume_stops_before_paying_when_the_derived_epub_changed(tmp_path):
+    _, config, _ = inputs(tmp_path)
+    source = tmp_path / "book.pdf"
+    source.write_bytes(b"%PDF-1.4 offline mock")
+    store, digest = input_preparation.locate_input_storage(str(source), config, FileStorage)
+    epub = write_mineru_cache(store, digest)
+    client = FakeClient(handler=routing_handler)
+    Orchestrator(config, client=client).prepare(str(source))
+    calls = len(client.calls)
+    epub.write_bytes(b"changed")
+    with pytest.raises(ValueError, match="MinerU source EPUB is missing or changed"):
+        Orchestrator(config, client=client).prepare(str(source))
+    assert len(client.calls) == calls

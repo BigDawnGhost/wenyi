@@ -502,7 +502,6 @@ const zhCN = {
   "settings.fullRouteParameters": "完整路由参数",
   "style.saved": "已保存",
   "style.styleAnalysis": "风格分析",
-  "style.characters": "角色列表",
   "style.bookSynopsis": "书籍概要",
   "style.chapterSummaries": "章节摘要",
   "style.styleOverview": "风格概览",
@@ -514,12 +513,6 @@ const zhCN = {
   "style.dialogueStyle": "对话风格",
   "style.rhetoric": "修辞",
   "style.styleGuide": "风格指南",
-  "style.characterName": "角色名",
-  "style.translatedName": "译名",
-  "style.description": "描述",
-  "style.firstAppearance": "首次出场",
-  "style.noCharacterDataYetEnableStyleAnalysis":
-    "暂无角色",
   "style.wholeBookSynopsis": "全书概要",
   "style.noChapterSummariesYetEnableBookUnderstanding":
     "暂无章节摘要",

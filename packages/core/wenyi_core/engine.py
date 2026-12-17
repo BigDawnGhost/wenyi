@@ -27,8 +27,8 @@ from .steps.reviewer import EvidenceReviewer, Issue, Reviewer, Reviser
 from .steps.terms import Term, TermExtractor
 from .steps.translator import Translator
 from .text.richtext import RichText
-from .text.tokens import count_tokens
-from .text.units import Unit, unit_list
+from .text.sampling import sample_text
+from .text.units import Unit, chapter_texts, unit_list
 
 if TYPE_CHECKING:
     from .formats.pdf_bridge.settings import PdfBridge
@@ -211,18 +211,32 @@ class Engine:
         ``precise`` writes three drafts and merges them, for four times the requests. Links,
         styles and lost objects are put in place, with one small request each; ``align=False``
         leaves them ``unresolved``.
+
+        Units in the group ``titles``, the contents and book titles that ``read`` gives, go to
+        ``Translator.translate_titles`` together, with only the glossary.
         """
         items, offered = _items(units)
-        step = self._step("precise", PrecisionTranslator) if precise else self._translator
-        targets = step.translate(
-            items,
-            glossary=_chosen(glossary, offered, "terms", ()),
-            context=_chosen(context, offered, "recent", ""),
-            following=_chosen(following, offered, "following", ""),
-            style=style,
-            synopsis=synopsis,
-            digest=digest,
-        )
+        terms = _chosen(glossary, offered, "terms", ())
+        titles = [index for index, item in enumerate(items) if _standalone_title(item)]
+        targets: list[RichText] = [RichText("")] * len(items)
+        if titles:
+            texts = [items[index].text.text for index in titles]
+            translated_titles = self._translator.translate_titles(texts, glossary=terms)
+            for index, title in zip(titles, translated_titles, strict=True):
+                targets[index] = RichText(title)
+        if running := sorted(set(range(len(items))) - set(titles)):
+            step = self._step("precise", PrecisionTranslator) if precise else self._translator
+            translated = step.translate(
+                [items[index] for index in running],
+                glossary=terms,
+                context=_chosen(context, offered, "recent", ""),
+                following=_chosen(following, offered, "following", ""),
+                style=style,
+                synopsis=synopsis,
+                digest=digest,
+            )
+            for index, target in zip(running, translated, strict=True):
+                targets[index] = target
         return self.align(items, targets) if align else targets
 
     def align(
@@ -326,33 +340,28 @@ class Engine:
             units, known=known or (), history=history
         )
 
-    def summarize(self, units: Project | Iterable[Unit]) -> str:
+    def summarize(self, units: Project | Iterable[Unit], *, style: str = "") -> str:
         """Read the source text and return a synopsis for ``synopsis=``, in the target language.
 
-        Each group, such as a chapter, is summarized first. The result is empty if the model
-        gave no usable summary of some part: better none than half of one.
+        Each group, such as a chapter, is summarized first from what :func:`chapter_texts`
+        returns. ``style``, such as one from ``describe_style``, tells the model about the
+        genre and the tone. The result is empty if the model gave no usable summary of
+        some part: better none than half of one.
         """
-        groups: dict[str, list[str]] = {}
-        for unit in _whole(units):
-            if unit.role == "body":
-                groups.setdefault(unit.group, []).append(str(unit.text))
         analyst = self._step("summarize", Analyst)
-        parts = ["\n".join(texts) for texts in groups.values()]
+        parts = list(chapter_texts(_whole(units)).values())
         digests = [digest for _, digest in parallel(analyst.digest_chapter, parts)]
-        return analyst.book_synopsis(digests) if digests and all(digests) else ""
+        return analyst.book_synopsis(digests, style) if digests and all(digests) else ""
 
     def describe_style(self, units: Project | Iterable[Unit]) -> str:
-        """Read the beginning of the source text and return a style guide for ``style=``."""
-        sample: list[str] = []
-        used = 0
-        for unit in _whole(units):
-            text = str(unit.text)
-            used += count_tokens(text)
-            if sample and used > _STYLE_SAMPLE_TOKENS:
-                break
-            sample.append(text)
+        """Read passages from across the source text and return a style guide for ``style=``.
+
+        The passages are what :func:`sample_text` chooses: running text from evenly spread
+        points, so that front matter and the opening alone do not decide the style.
+        """
+        sample = sample_text(_whole(units), _STYLE_SAMPLE_TOKENS)
         analyst = self._step("describe_style", Analyst)
-        return analyst.style_brief(analyst.analyze("\n".join(sample))) if sample else ""
+        return analyst.style_brief(analyst.analyze(sample)) if sample else ""
 
     def ask(self, prompt: str, *, system: str = "", label: str = "custom.step") -> str:
         """Send a prompt of your own and return the reply. ``label`` names it in ``usage``."""
@@ -433,6 +442,15 @@ def _items(units: Iterable[Any]) -> tuple[list[Any], Batch | None]:
     if isinstance(units, Batch):
         return list(units.current()), units
     return unit_list(units), None
+
+
+def _standalone_title(item: Any) -> bool:
+    """A contents or book title that ``read`` keeps apart from the running text."""
+    return (
+        isinstance(item, Unit)
+        and item.group == "titles"
+        and not (item.text.placeholders or item.text.spans)
+    )
 
 
 def _whole(units: Project | Iterable[Unit]) -> list[Unit]:
