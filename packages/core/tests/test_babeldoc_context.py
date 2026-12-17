@@ -439,11 +439,10 @@ def test_cross_chapter_pdf_context_still_stops_at_explicit_headings(store, headi
         store.save_chapter(chapter)
     store.save_manifest({"chapters": [{"index": chapter.index} for chapter in chapters]})
     service = Orchestrator(_config(), client=FakeClient())._translation
+    policy = BabeldocContext.for_chapter(chapters[0])
+    assert policy is not None
 
-    assert (
-        service.babeldoc_following(store, chapters[0], 1, BabeldocContext.for_chapter(chapters[0]))
-        == ""
-    )
+    assert service.babeldoc_following(store, chapters[0], 1, policy) == ""
     assert (
         service.recent_context(
             store,

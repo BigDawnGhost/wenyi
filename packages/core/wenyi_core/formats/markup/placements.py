@@ -36,7 +36,7 @@ class PlacementRecord:
         self,
         source: str,
         target: str,
-        found: Iterable[Mapping[str, Any]] = (),
+        found: Iterable[dict[str, Any]] = (),
         *,
         only: Collection[str] | None = None,
         kept: Mapping[str, dict[str, Any]] | None = None,

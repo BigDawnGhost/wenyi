@@ -153,7 +153,7 @@ class AssemblyService:
         around rendering.
         """
         with store.assemble_lock():
-            snapshot = store.create_export_snapshot(actual_sha256=source_sha256(input_path))
+            snapshot: Any = store.create_export_snapshot(actual_sha256=source_sha256(input_path))
             if (select := self._runtime.customization.select) is not None:
                 snapshot = _selected(snapshot, store.load_annotation_contexts(), select)
             self._runtime.apply_manifest_languages(snapshot.load_manifest())
