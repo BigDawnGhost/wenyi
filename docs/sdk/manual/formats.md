@@ -81,6 +81,22 @@ have no reliable position:
 - `output.render(...)` leaves both out, and logs a warning about objects.
 - `output.unresolved` lists them, for a rule of your own.
 
+If your writer builds a paragraph one piece at a time instead of producing a string,
+use `iter_runs()`. For the example above, only `the map` carries the link, and the line
+break is a separate object:
+
+```python
+for run in text.iter_runs():
+    styles = [span.data for span in run.spans]
+    if run.placeholder is not None:
+        print("object", run.placeholder.data, styles)
+    else:
+        print("text", run.text, styles)
+```
+
+Each [`TextRun`](../reference/text.md#textrun) includes all spans that apply to it.
+If the whole sentence is bold, `the map` carries both bold and the link.
+
 ## Check it
 
 First leave out the translation: read the units, write them at once, and compare the new file

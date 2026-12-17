@@ -25,6 +25,7 @@ To store units in a project, `meta` must consist of plain JSON values.
 ```python
 wy.RichText(text, placeholders=(), spans=(), unresolved=(), readings=False)
 text.render(placeholder=None, span=None, text=None)  # -> str
+text.iter_runs()  # -> Iterator[TextRun]
 text.with_fallback()  # -> RichText
 text.items  # -> tuple[Placeholder | Span, ...]
 ```
@@ -37,10 +38,27 @@ make one.
 |---|---|
 | `str(...)` | Readable text: no styles, and only placeholders whose data is a string are shown. |
 | `render(placeholder=, span=, text=)` | Writes the text in your format's syntax. The functions render an object, wrap a span and escape literal text. |
+| `iter_runs()` | Yields consecutive [`TextRun`](#textrun) objects in reading order. Skips `unresolved` items; use `text.with_fallback().iter_runs()` to append missing objects. |
 | `unresolved` | On a translation, the spans and placeholders of the source without a reliable position. `render` leaves them out, and logs a warning if one is an object other than a note. |
 | `with_fallback()` | Appends unresolved placeholders to the end and drops unresolved spans. |
 | `items` | All placeholders and spans. |
 | `readings` | Whether `〘…〙` in this text is pronunciation printed above a word. `read` sets it. |
+
+## TextRun
+
+```python
+wy.TextRun(text, start, end, spans=(), placeholder=None)
+```
+
+An immutable part of a `RichText`. A new run starts whenever a span begins or ends.
+Each placeholder gets a run of its own. Plain text gives one run; empty text gives none.
+
+| Field | Meaning |
+|---|---|
+| `start`, `end` | Character offsets in `RichText.text`, with `end` excluded, as in a Python slice. |
+| `text` | The literal slice, or `""` for a placeholder. |
+| `spans` | A tuple of the original `Span` objects covering the run, outermost first. Their ranges, keys and data are unchanged. |
+| `placeholder` | `None` for literal text. Otherwise the original `Placeholder`, which occupies one `OBJECT_CHAR` even when its data is a string. |
 
 ## RichTextBuilder
 
