@@ -109,6 +109,17 @@ Joins the translations of the parts of one text. A model leaves out the white sp
 edges of what it translates. It is put back between two translations where the parts had it,
 and after a sentence when text without spaces became text with them. Nothing else changes.
 
+## chapter_texts
+
+```python
+wy.chapter_texts(units)  # -> dict[str, str]
+```
+
+The text each `group` is summarized from, by group. It holds the units with the role `title`
+or `body`, in order and one per line. Notes, image descriptions, captions and page headers are
+left out, and so is a group without a `body` unit, such as a page with only a heading.
+`Engine.summarize` and the built-in workflow summarize chapters from this text.
+
 ## OBJECT_CHAR
 
 The character U+FFFC, which occupies the position of each placeholder in `RichText.text`.

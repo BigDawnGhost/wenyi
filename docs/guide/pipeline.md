@@ -56,8 +56,10 @@ require MinerU or BabelDOC. Parsing alone does not initialize translation state.
 
 1. Detects the source language when `language.source` is `auto`. An explicit source
    language skips that request.
-2. With `pipeline.book_understanding: true`, summarizes the **complete source of
-   every chapter**, splitting long chapters into bounded chunks.
+2. With `pipeline.book_understanding: true`, summarizes the **headings and prose of
+   every chapter**, splitting long chapters into bounded chunks. Notes, image
+   descriptions, captions and page headers are not summarized, nor is a chapter with
+   only a heading.
 3. Builds style and character-voice guidance from original opening, middle and
    ending samples, with chapter digests as factual context.
 4. Builds the whole-book synopsis from that guidance and the chapter digests.
@@ -66,7 +68,7 @@ Preparation **does not translate body text or extract glossary entries**. It kee
 existing project terms, including imported mappings. Turning off book understanding
 skips chapter digests and the synopsis, not style analysis.
 
-With book understanding enabled, a chapter containing text must have a usable digest
+With book understanding enabled, a chapter containing prose must have a usable digest
 before body translation starts. Digest failure stops preparation; a failed whole-book
 synopsis produces a warning and allows translation to use the chapter digests instead.
 Complete successful digests and style analysis are reusable on a matching retry.

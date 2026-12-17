@@ -7,13 +7,14 @@ import json
 import logging
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-from wenyi_core import Analyst
+from wenyi_core import Analyst, chapter_texts
 from wenyi_core.config import Config
 from wenyi_core.events import ProgressFn
+from wenyi_core.formats.documents import paragraph_units
 from wenyi_core.i18n.policy.models import content_hash
 from wenyi_core.llm.routing import inference_snapshot
-from wenyi_core.models import Chapter, GlossaryTerm
-from wenyi_core.models.glossary import normalize_gender
+from wenyi_core.models import Chapter
+from wenyi_core.models.document import SKIP_META_KEY
 from wenyi_core.storage import Storage
 
 from ..run.runtime_usage import UsageCoordinator
@@ -25,18 +26,17 @@ _SYNOPSIS_VERSION = 3
 _SYNOPSIS_OPERATION = "synopsis.book"
 
 
-def _synopsis_mappings(matched: list[GlossaryTerm]) -> dict[str, list[str]]:
-    """Keep the rendered ``[target, type, gender]`` fields for terms matched in chapter digests."""
-    return {
-        term.source: [term.target, term.type, normalize_gender(term.gender)] for term in matched
-    }
+def _chapter_sources(chapters: list[Chapter], registry: dict | None) -> dict[int, str]:
+    """Read each chapter as ``Engine.summarize`` reads it: headings and prose, whole paragraphs.
 
-
-def _mappings_unchanged(saved: object, current: dict[str, list[str]]) -> bool:
-    """Accept added terms and non-rendered edits, not changed target/type/gender or removed terms."""
-    return isinstance(saved, dict) and all(
-        current.get(source) == fields for source, fields in saved.items()
-    )
+    Paragraphs a customized workflow leaves out are not read.
+    """
+    units, chapter_of = [], {}
+    for unit, slices in paragraph_units(chapters, registry):
+        if not any(SKIP_META_KEY in piece.meta for piece in slices):
+            units.append(unit)
+            chapter_of[unit.group] = unit.meta["chapter"]
+    return {chapter_of[group]: text for group, text in chapter_texts(units).items()}
 
 
 def _digest_complete(chapter: Chapter) -> bool:
@@ -70,7 +70,7 @@ class BookUnderstandingService:
         progress: ProgressFn | None = None,
     ) -> str:
         """Prescan source chapters into chapter.meta digests and an analysis synopsis.
-        Require digests for nonempty chapters and reuse verified synopsis caches on resume.
+        Require digests for chapters with prose and reuse verified synopsis caches on resume.
         Return empty when book understanding is disabled or optional synopsis synthesis fails.
         """
         if not self._config.pipeline.book_understanding:
@@ -80,26 +80,21 @@ class BookUnderstandingService:
         chapters = manifest.get("chapters", [])
 
         loaded = [store.load_chapter(row.get("index", i)) for i, row in enumerate(chapters)]
-        digests = self.ensure_chapter_digests(store, loaded, progress)
-        if not digests:
+        indexed = self._chapter_digests(store, loaded, progress)
+        if not indexed:
             return ""
+        digests = list(indexed.values())
 
         analysis = store.load_analysis() or {}
-        terms = sorted(store.all_terms(), key=lambda term: term.source)
-        matched = store.terms_in(terms, "\n".join(digests))
-        mappings = _synopsis_mappings(matched)
+        # Characters and their voices come from the style analysis. Names stay in their
+        # original spelling, so the synopsis does not depend on the glossary.
+        style = self._analyst.style_brief(analysis)
         inputs = {
             "language_policy": self._config.language_policy("analysis").task_fingerprint(
                 "book_synopsis"
             ),
-            "chapters": [
-                [chapter.index, chapter.meta["source_digest"]]
-                for chapter in loaded
-                if chapter.text_segments
-            ],
-            # Glossary-derived character lines are excluded here; digest-matched mappings
-            # (including normalized gender) are bound separately through the snapshot artifact.
-            "style": self._analyst.style_brief(analysis, terms=[]),
+            "chapters": [[index, digest] for index, digest in indexed.items()],
+            "style": style,
             "source_lang": self._config.source_lang,
             "target_lang": self._config.target_lang,
             "routing": inference_snapshot(self._config.llm, (_SYNOPSIS_OPERATION,)),
@@ -115,23 +110,13 @@ class BookUnderstandingService:
             and isinstance(saved, dict)
             and saved.get("version") == _SYNOPSIS_VERSION
             and saved.get("inputs_sha256") == fingerprint
-            and isinstance(saved.get("glossary"), str)
-            and _mappings_unchanged(store.read_artifact(saved["glossary"]), mappings)
         ):
             return synopsis
-        snapshot = "preparation/synopsis-glossary/" + content_hash(mappings) + ".json"
-        metadata = {
-            "version": _SYNOPSIS_VERSION,
-            "inputs_sha256": fingerprint,
-            "glossary": snapshot,
-        }
+        metadata = {"version": _SYNOPSIS_VERSION, "inputs_sha256": fingerprint}
         if progress:
             progress(0, 0, "progress.stage.synopsis")
-        style = self._analyst.style_brief(analysis, terms=matched)
-        synopsis = self._analyst.book_synopsis(digests, style, glossary=matched)
+        synopsis = self._analyst.book_synopsis(digests, style)
         if synopsis:
-            # The snapshot is derived state; write it before the analysis that references it.
-            store.write_artifact(snapshot, mappings)
             analysis["book_synopsis"] = synopsis
             analysis["book_synopsis_meta"] = metadata
             store.save_analysis(analysis)
@@ -151,6 +136,14 @@ class BookUnderstandingService:
         progress: ProgressFn | None,
     ) -> list[str]:
         """Checkpoint all incurred requests even when prescan cannot finish."""
+        return list(self._chapter_digests(store, chapters, progress).values())
+
+    def _chapter_digests(
+        self,
+        store: Storage,
+        chapters: list[Chapter],
+        progress: ProgressFn | None,
+    ) -> dict[int, str]:
         try:
             return self._build_chapter_digests(store, chapters, progress)
         finally:
@@ -161,15 +154,11 @@ class BookUnderstandingService:
         store: Storage,
         chapters: list[Chapter],
         progress: ProgressFn | None,
-    ) -> list[str]:
-        """Prescan staged or initialized chapters and return digests in source order."""
+    ) -> dict[int, str]:
+        """Prescan staged or initialized chapters and return their digests in source order."""
         # Persist results on the calling thread, preserving chapter-level resume and source order.
         loaded = {chapter.index: chapter for chapter in chapters}
-        sources = {
-            ci: "\n".join(s.source for s in ch.text_segments)
-            for ci, ch in loaded.items()
-            if ch.text_segments
-        }
+        sources = _chapter_sources(chapters, store.load_annotation_contexts())
         policy = self._config.language_policy("analysis").task_fingerprint("chapter_digest")
         fingerprint = content_hash(
             [policy, inference_snapshot(self._config.llm, (_DIGEST_OPERATION,))]
@@ -254,4 +243,4 @@ class BookUnderstandingService:
             )
 
         # Assemble in manifest chapter order, independent of worker completion order.
-        return [loaded[ci].meta["source_digest"] for ci in sources]
+        return {ci: loaded[ci].meta["source_digest"] for ci in sources}

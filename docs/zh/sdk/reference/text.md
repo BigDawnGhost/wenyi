@@ -104,6 +104,16 @@ wy.join_text(parts, translations)  # -> str
 把同一段文本各部分的译文拼起来。模型翻译时会丢掉首尾的空白，这里会补回两段译文之间：
 原文那里有空白就补，没有空格的文字译成用空格的文字时，在句末补一个空格。其余一概不变。
 
+## chapter_texts
+
+```python
+wy.chapter_texts(units)  # -> dict[str, str]
+```
+
+按 `group` 给出每组用来写摘要的文字：角色为 `title` 或 `body` 的单元按原顺序排列，每个一行。
+脚注、图片说明、图注和页眉不算在内；没有 `body` 单元的组也不算，比如只有一个标题的页面。
+`Engine.summarize` 和内置流程都按这段文字概括各章。
+
 ## OBJECT_CHAR
 
 字符 U+FFFC，在 `RichText.text` 里占据每个占位符的位置。

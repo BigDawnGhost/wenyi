@@ -375,7 +375,7 @@ def test_analyst_turns_source_text_into_reusable_context():
     digest = analyst.digest_chapter("Alice left.")
     brief = analyst.style_brief(analyst.analyze("Alice left.", [digest]))
     assert (digest, brief) == ("She leaves.", "Genre: novel\nTone: calm")
-    assert analyst.book_synopsis([digest], brief, {"Alice": "爱丽丝"}) == "A journey."
+    assert analyst.book_synopsis([digest], brief) == "A journey."
     assert all("Focus on dialogue." in request["system"] for request in model.requests)
     with pytest.raises(TypeError, match="instructions"):
         wy.Analyst(model, "en", "zh", system="x")

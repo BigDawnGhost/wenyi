@@ -192,7 +192,7 @@ def test_synopsis_interrupt_resumes_without_repeating_prescan_or_style(tmp_path)
     metadata = resumed_analysis.pop("book_synopsis_meta")
     assert metadata["version"] == 3
     assert len(metadata["inputs_sha256"]) == 64
-    assert store.read_artifact(metadata["glossary"]) == {}
+    assert "glossary" not in metadata
     assert resumed_analysis == {
         **(analysis or {}),
         "book_synopsis": "全书概览：主线与人物关系，整体基调。",

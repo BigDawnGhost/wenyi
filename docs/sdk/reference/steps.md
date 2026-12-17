@@ -254,11 +254,13 @@ The passages the model may read, as pairs of source and translation.
 analyst.analyze(sample, chapter_digests=None)  # -> dict[str, Any]
 analyst.style_brief(analysis, terms=None)  # -> str
 analyst.digest_chapter(text)  # -> str
-analyst.book_synopsis(digests, analysis_brief="", glossary=None)  # -> str
+analyst.book_synopsis(digests, analysis_brief="")  # -> str
 ```
 
 `analyze` describes genre, tone and voices from a sample, and `style_brief` condenses that into text
 for `style=`. `digest_chapter` summarizes one chapter, and `book_synopsis` merges such summaries.
+Both keep names in their original spelling: the glossary of each translation request decides
+their translation.
 
 ## detect_language
 

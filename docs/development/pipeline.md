@@ -76,23 +76,25 @@ manifest, the unfinished `.initializing.json` marker, or, for parse-only state, 
 parsed cache. Check the saved target in the manifest or parsed cache; the marker
 is scoped by its parent target directory. Injected storage bypasses this lookup.
 
-With book understanding enabled, every nonempty chapter needs a complete digest
-before body work. A failed chunk or merge cannot publish a partial chapter digest.
-A failed synopsis group invalidates the whole synopsis; stale retained analysis must
-not be injected as a current synopsis. The synopsis passes only digest-matched terms
-to style and synopsis synthesis, and keeps a snapshot of their `[target, type, gender]`
-mappings. Terms added later, unmatched terms, and note or non-sole alias edits reuse
-it; changing a matched term's target, type, or normalized gender, or removing a
-matched term, regenerates it. Preparation never extracts or seeds glossary entries.
+A chapter digest reads the chapter's [`chapter_texts`](../sdk/reference/text.md#chapter_texts),
+the same text `Engine.summarize` reads: headings and prose as whole paragraphs, without
+notes, attribute text, layout furniture or paragraphs a customized workflow leaves out.
+With book understanding enabled, every chapter with prose needs a complete digest
+before body work; a heading-only chapter has none. A failed chunk or merge cannot
+publish a partial chapter digest. A failed synopsis group invalidates the whole
+synopsis; stale retained analysis must not be injected as a current synopsis. Digests
+and the synopsis keep original-spelling identities, so the synopsis is built from the
+style analysis alone and no glossary edit invalidates it. Preparation never extracts
+or seeds glossary entries.
 
 Prescan content budgets use the shared `cl100k_base` token estimator, not character
 counts or a provider-specific tokenizer. The source and reduction limits come from
 the [synopsis settings](../reference/configuration.md#translation).
 Oversized source and individual digests are split into the fewest chunks that fit,
 as evenly as complete Unicode characters permit. Merge groups retain intact digest
-order and count newline separators. Style and glossary context have separate
-4,000- and 6,000-token budgets; prompt instructions and formatting are additional,
-so these are not whole-request context limits. Budget-only changes preserve
+order and count newline separators. Style context has a separate 4,000-token
+budget; prompt instructions and formatting are additional, so this is not a
+whole-request context limit. Budget-only changes preserve
 verified complete digests and cached synopses; unfinished chapters use the current
 budgets on retry without discarding other completed work.
 
@@ -336,7 +338,7 @@ fails; never reinterpret a diagnostic as successful work.
 | Parsed source | Source content and parsing configuration |
 | Chapter digest | Chapter source, digest policy and version, and the `synopsis.chapter` inference identity |
 | Style analysis | Consumed source and summaries, task policy, and model configuration |
-| Book synopsis | Chapter digests, synopsis policy, style guidance, languages, the `synopsis.book` inference identity, and its digest-matched glossary mapping snapshot |
+| Book synopsis | Chapter digests, synopsis policy, style guidance, languages and the `synopsis.book` inference identity |
 | Translation precision | Source and stable segment plan, context, glossary, translation policy and effective inference identity |
 | Annotation/style placement | Complete logical target digest and source item identities |
 | Review | Reviewed content, ordered full glossary including all metadata, guidance, policy, Review options and reachable inference identities |

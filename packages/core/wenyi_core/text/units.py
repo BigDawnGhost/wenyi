@@ -67,6 +67,23 @@ def unit_list(units: Iterable[UnitT]) -> list[UnitT]:
     return list(units)
 
 
+def chapter_texts(units: Iterable[Unit]) -> dict[str, str]:
+    """Return the text each ``group`` is summarized from: its headings and prose.
+
+    Units with the role ``title`` or ``body`` follow each other in order, one per line.
+    Notes, image descriptions, captions and page headers are left out, and so is a group
+    without prose, such as a page that holds only a heading.
+    """
+    texts: dict[str, list[str]] = {}
+    prose: set[str] = set()
+    for unit in unit_list(units):
+        if unit.role in ("title", "body"):
+            texts.setdefault(unit.group, []).append(str(unit.text))
+            if unit.role == "body":
+                prose.add(unit.group)
+    return {group: "\n".join(lines) for group, lines in texts.items() if group in prose}
+
+
 def as_translation(value: RichText | str, source: RichText) -> RichText:
     """Tie a translation to its source: every source item is either placed or unresolved.
 

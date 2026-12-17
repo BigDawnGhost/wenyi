@@ -9,10 +9,8 @@ supports cache reuse. Use grouped map-reduce merging for long books to bound pro
 
 from __future__ import annotations
 
-import json
 from collections.abc import Callable
 
-from ...glossary.store import GlossaryStore, GlossaryTerm
 from ...text.tokens import count_tokens, split_balanced_tokens
 from .base import Agent
 
@@ -46,12 +44,7 @@ class Synopsizer(Agent):
             + "\n".join(digests)
         )
 
-    def book_synopsis(
-        self,
-        digests: list[str],
-        analysis_brief: str,
-        glossary: list[GlossaryTerm] | None = None,
-    ) -> str:
+    def book_synopsis(self, digests: list[str], analysis_brief: str) -> str:
         """Combine chapter digests and analysis into a book synopsis; use map-reduce for long
         inputs.
         """
@@ -62,7 +55,7 @@ class Synopsizer(Agent):
         budget = self.config.pipeline.synopsis_reduce_tokens
         items = [chunk for item in items for chunk in split_balanced_tokens(item, budget)]
         return self._reduce(
-            items, lambda group: self._synth(group, analysis_brief, glossary), synthesize_one=True
+            items, lambda group: self._synth(group, analysis_brief), synthesize_one=True
         )
 
     def _reduce(
@@ -112,12 +105,7 @@ class Synopsizer(Agent):
             groups.append(cur)
         return groups
 
-    def _synth(
-        self,
-        digests: list[str],
-        analysis_brief: str,
-        glossary: list[GlossaryTerm] | None = None,
-    ) -> str:
+    def _synth(self, digests: list[str], analysis_brief: str) -> str:
         """Merge one group of chapter digests and style analysis into a higher-level synopsis."""
         numbered = "\n".join(f"[{i}] {d}" for i, d in enumerate(digests))
         style_lines = []
@@ -134,14 +122,5 @@ class Synopsizer(Agent):
             analysis="\n".join(style_lines) or "(none)",
             digests=numbered,
         )
-        user += "\n\n[Relevant authoritative mappings: source, target, type]\n"
-        mappings = ""
-        for term in GlossaryStore.terms_in(glossary or [], "\n".join(digests)):
-            line = json.dumps([term.source, term.target, term.type], ensure_ascii=False) + "\n"
-            if count_tokens(mappings + line) > 6000:
-                mappings += "[Additional mappings omitted; retain source-spelling identities.]\n"
-                break
-            mappings += line
-        user += mappings
         # Shared transport retries truncation; optional synopsis failures keep an empty fallback.
         return self._ask_text(system, user, operation="synopsis.book")

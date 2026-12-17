@@ -178,6 +178,19 @@ def test_notes_can_be_left_untranslated_and_unread(book, tmp_path):
     assert 'href="2.xhtml#n1"' in member(out, "1.xhtml") and "<math" in member(out, "1.xhtml")
 
 
+def test_chapters_are_summarized_from_what_the_engine_summarizes(book, tmp_path):
+    model = BookModel()
+    workflow(model, tmp_path).run(book, tmp_path / "out.epub")
+    sources = [
+        call["messages"][-1]["content"].split("\n\n")[0].split("\n", 1)[1]
+        for call in model.calls
+        if call["operation"] == "synopsis.chapter"
+    ]
+    assert sorted(sources) == sorted(wy.chapter_texts(wy.read(book)).values())
+    assert "A note." not in model.sent("synopsis.chapter")
+    assert "mappings" not in model.sent("synopsis.book")
+
+
 def test_the_choice_can_change_while_work_is_kept(book, tmp_path):
     out = tmp_path / "out.epub"
     workflow(BookModel(), tmp_path, select=lambda unit: unit.role != "note").run(book, out)

@@ -7,10 +7,12 @@ from unittest.mock import Mock, call
 
 import pytest
 from wenyi_core.config import Config
+from wenyi_core.formats.markup.contracts import HTML_ATTRIBUTE_META_KEY
 from wenyi_core.i18n.policy.models import content_hash
 from wenyi_core.llm.limits import RequestCancelled, RequestStopped
 from wenyi_core.llm.providers.fake import FakeClient
-from wenyi_core.models.document import Chapter, Document, Segment
+from wenyi_core.llm.routing import inference_snapshot
+from wenyi_core.models.document import KIND_HEADING, SKIP_META_KEY, Chapter, Document, Segment
 from wenyi_core.models.glossary import GlossaryTerm
 from wenyi_core.pipeline.prepare.book_understanding import BookUnderstandingService
 from wenyi_core.pipeline.prepare.preparation import PreparationService
@@ -126,7 +128,7 @@ def test_failed_chapter_digest_requires_retry_and_preserves_successes(tmp_path, 
     assert service.ensure_understanding(store) == "Whole-book synopsis."
     runtime.analyst.digest_chapter.assert_called_once_with("Ending.")
     runtime.analyst.book_synopsis.assert_called_once_with(
-        ["Opening digest.", "Ending digest."], "Restrained.", glossary=[]
+        ["Opening digest.", "Ending digest."], "Restrained."
     )
 
 
@@ -137,9 +139,7 @@ def test_empty_chapter_does_not_require_a_digest(tmp_path):
     )
     assert service.ensure_understanding(store) == "Whole-book synopsis."
     runtime.analyst.digest_chapter.assert_called_once_with("Body.")
-    runtime.analyst.book_synopsis.assert_called_once_with(
-        ["Chapter digest."], "Restrained.", glossary=[]
-    )
+    runtime.analyst.book_synopsis.assert_called_once_with(["Chapter digest."], "Restrained.")
 
 
 @pytest.mark.parametrize("enabled", [False, True])
@@ -181,7 +181,7 @@ def test_changed_digest_invalidates_book_cache(tmp_path):
     runtime.analyst.book_synopsis.return_value = "Revised synopsis."
     assert service.ensure_understanding(store) == "Revised synopsis."
     runtime.analyst.book_synopsis.assert_called_once_with(
-        ["Chapter digest.", "Revised ending."], "Restrained.", glossary=[]
+        ["Chapter digest.", "Revised ending."], "Restrained."
     )
 
 
@@ -213,7 +213,7 @@ def test_legacy_truncated_digest_and_unverified_synopsis_are_regenerated(tmp_pat
         [call("Opening."), call("Ending.")], any_order=True
     )
     runtime.analyst.book_synopsis.assert_called_once_with(
-        ["Chapter digest.", "Chapter digest."], "Restrained.", glossary=[]
+        ["Chapter digest.", "Chapter digest."], "Restrained."
     )
 
 
@@ -413,16 +413,15 @@ def test_live_terms_replace_static_characters_even_when_empty():
     assert analysis["narration"] in brief
 
 
-def test_synopsis_receives_authoritative_terms_without_replacing_digest_substrings():
+def test_synopsis_keeps_source_names_without_a_glossary():
+    """Each translation request carries the glossary; the synopsis keeps original names."""
     agent = Synopsizer(FakeClient(), _selected_config())
     agent._ask_text = Mock(return_value="Synopsis.")
-    term = GlossaryTerm(source="Ann", target="安", type="person", note="Confirmed")
-    assert agent.book_synopsis(["Ann meets Anna."], "Style.", glossary=[term]) == "Synopsis."
+    assert agent.book_synopsis(["Ann meets Anna."], "Style.") == "Synopsis."
     system, prompt = agent._ask_text.call_args.args
-    assert "Ann meets Anna." in prompt
-    assert '["Ann", "安", "person"]' in prompt
-    assert "Confirmed" not in prompt
-    assert "only the authoritative glossary" in system
+    assert "Ann meets Anna." in prompt and "Style." in prompt
+    assert "mappings" not in prompt and "glossary" not in system
+    assert "original source spellings" in system
 
 
 def test_synopsis_cache_tracks_the_model_configuration(tmp_path):
@@ -479,7 +478,7 @@ def test_resume_rebuilds_old_digest_checkpoints_and_artifacts_once(tmp_path):
         [call("Opening."), call("Ending.")], any_order=True
     )
     runtime.analyst.book_synopsis.assert_called_once_with(
-        ["Chapter digest.", "Chapter digest."], "Restrained.", glossary=[]
+        ["Chapter digest.", "Chapter digest."], "Restrained."
     )
 
     runtime.analyst.reset_mock()
@@ -532,7 +531,7 @@ def test_legacy_sampled_cache_is_rebuilt_without_touching_targets_or_terms(tmp_p
     assert service.ensure_understanding(store) == "Whole-book synopsis."
     assert runtime.analyst.digest_chapter.call_count == 2
     runtime.analyst.book_synopsis.assert_called_once_with(
-        ["Chapter digest.", "Chapter digest."], "Restrained.", glossary=[]
+        ["Chapter digest.", "Chapter digest."], "Restrained."
     )
     analysis = store.load_analysis()
     assert analysis is not None
@@ -554,33 +553,25 @@ def test_default_analysis_uses_digests_and_explicit_style_terms():
 
 
 @pytest.mark.parametrize("enabled", [False, True])
-def test_synopsis_bounds_style_and_uses_authoritative_glossary(enabled):
+def test_synopsis_bounds_style(enabled):
     agent = Synopsizer(FakeClient(), _selected_config() if enabled else Config())
     agent._ask_text = Mock(return_value="Synopsis.")
     style = "Keep a restrained voice.\n" + " x" * 5000 + "STYLE-ENDING"
-    agent.book_synopsis(
-        ["Alice arrives."], style, glossary=[GlossaryTerm(source="Alice", target="Current")]
-    )
+    agent.book_synopsis(["Alice arrives."], style)
     prompt = agent._ask_text.call_args.args[1]
     assert "Keep a restrained voice." in prompt
     assert "STYLE-ENDING" not in prompt
     assert "Additional style context omitted" in prompt
-    assert "authoritative mappings" in prompt
-    assert '["Alice", "Current", "term"]' in prompt
 
 
-def test_synopsis_style_and_glossary_budgets_count_tokens_not_characters():
+def test_synopsis_style_budget_counts_tokens_not_characters():
     agent = Synopsizer(FakeClient(), Config())
     agent._ask_text = Mock(return_value="Synopsis.")
     style = " word" * 3000
-    target = " name" * 2000
-    assert len(style) > 4000 and len(target) > 6000
-    agent.book_synopsis(
-        ["Alice arrives."], style, glossary=[GlossaryTerm(source="Alice", target=target)]
-    )
+    assert len(style) > 4000
+    agent.book_synopsis(["Alice arrives."], style)
     prompt = agent._ask_text.call_args.args[1]
     assert style in prompt
-    assert target in prompt
     assert "omitted" not in prompt
 
 
@@ -606,75 +597,87 @@ def test_analysis_uses_digest_context_and_resumes_paid_result(tmp_path, enabled)
     assert "Full digest." in agent._ask_json.call_args.args[1]
 
 
-def test_glossary_growth_aliases_and_unrelated_terms_reuse_synopsis_on_resume(tmp_path):
+def test_synopsis_reads_the_style_analysis_and_ignores_glossary_edits(tmp_path):
     service, store, runtime = _service(tmp_path)
-    runtime.analyst.digest_chapter.return_value = "Alice meets an envoy."
+    runtime.analyst.digest_chapter.return_value = "Alice arrives."
     store.upsert_term(GlossaryTerm("Alice", "爱丽丝", type="person", gender="female"))
-    store.upsert_term(GlossaryTerm("Unrelated", "无关", type="place"))
     assert service.ensure_understanding(store) == "Whole-book synopsis."
-    # Unmatched terms are excluded from both style_brief and book_synopsis generation inputs.
-    alice_only = [t for t in store.all_terms() if t.source == "Alice"]
-    runtime.analyst.style_brief.assert_called_with(store.load_analysis(), terms=alice_only)
     runtime.analyst.book_synopsis.assert_called_once_with(
-        ["Alice meets an envoy.", "Alice meets an envoy."],
-        "Restrained.",
-        glossary=alice_only,
+        ["Alice arrives.", "Alice arrives."], "Restrained."
     )
-    # Adding terms, notes, aliases, or editing unmatched terms all reuse the synopsis.
+    # The characters of the style analysis, not names chosen in the glossary.
+    assert all(c.kwargs == {} for c in runtime.analyst.style_brief.call_args_list)
+    # The synopsis keeps original names, so no glossary edit makes it stale.
+    store.resolve_term("Alice", "艾丽斯")
     store.upsert_term(GlossaryTerm("Bob", "鲍勃", type="person", gender="male"))
-    store.upsert_term(GlossaryTerm("Alice", "爱丽丝", type="person", gender="female", note="Lead."))
-    store.upsert_term(
-        GlossaryTerm("Alice", "爱丽丝", type="person", gender="female", aliases=["Ally"])
-    )
-    store.resolve_term("Unrelated", "其他地方")
-    store.delete_term("Unrelated")
+    store.delete_term("Alice")
     runtime.analyst.reset_mock()
     assert service.ensure_understanding(store) == "Whole-book synopsis."
     runtime.analyst.book_synopsis.assert_not_called()
 
 
-@pytest.mark.parametrize(
-    "revise",
-    [
-        lambda store: store.resolve_term("Alice", "艾丽斯"),
-        lambda store: (
-            store.delete_term("Alice"),
-            store.upsert_term(GlossaryTerm("Alice", "爱丽丝", type="place")),
+def test_digests_read_whole_paragraphs_of_headings_and_prose(tmp_path):
+    attribute = {HTML_ATTRIBUTE_META_KEY: {"node_id": "n0", "name": "alt"}}
+    chapters = [
+        Chapter(
+            index=0,
+            segments=[
+                Segment(index=0, source="Chapter One", kind=KIND_HEADING),
+                Segment(index=1, source="A long "),
+                Segment(index=2, source="paragraph.", cont=True),
+                Segment(index=3, source="Left out.", meta={SKIP_META_KEY: True}),
+                Segment(index=4, source="A lighthouse at dusk", meta=attribute),
+            ],
         ),
-        lambda store: store.upsert_term(
-            GlossaryTerm("Alice", "爱丽丝", type="person", gender="male")
-        ),
-        lambda store: store.delete_term("Alice"),
-    ],
-    ids=["target", "type", "gender", "removed"],
-)
-def test_changed_or_removed_digest_matched_mapping_invalidates_cache(tmp_path, revise):
-    service, store, runtime = _service(tmp_path)
-    runtime.analyst.digest_chapter.return_value = "Alice arrives."
-    store.upsert_term(GlossaryTerm("Alice", "爱丽丝", type="person", gender="female"))
-    store.upsert_term(GlossaryTerm("Unmatched", "未命中", type="person", gender="male"))
-    service.ensure_understanding(store)
-    revise(store)
-    runtime.analyst.reset_mock()
-    runtime.analyst.book_synopsis.return_value = "Revised synopsis."
-    assert service.ensure_understanding(store) == "Revised synopsis."
-    runtime.analyst.digest_chapter.assert_not_called()
-    matched = [t for t in store.all_terms() if t.source == "Alice"]
-    runtime.analyst.book_synopsis.assert_called_once_with(
-        ["Alice arrives.", "Alice arrives."], "Restrained.", glossary=matched
-    )
-    runtime.analyst.style_brief.assert_called_with(store.load_analysis(), terms=matched)
-
-
-def test_removing_only_matching_alias_invalidates_synopsis_cache(tmp_path):
-    service, store, runtime = _service(tmp_path)
-    runtime.analyst.digest_chapter.return_value = "Ally arrives."
-    store.upsert_term(GlossaryTerm("Alice", "爱丽丝", type="person", aliases=["Ally"]))
+        Chapter(index=1, segments=[Segment(index=0, source="Part Two", kind=KIND_HEADING)]),
+        Chapter(index=2, segments=[Segment(index=0, source="Ending.")]),
+    ]
+    service, store, runtime = _service(tmp_path, chapters)
     assert service.ensure_understanding(store) == "Whole-book synopsis."
-    # Replacing the term without the alias drops it from digest-matched mappings.
-    store.delete_term("Alice")
-    store.upsert_term(GlossaryTerm("Alice", "爱丽丝", type="person"))
-    runtime.analyst.reset_mock()
-    runtime.analyst.book_synopsis.return_value = "Revised synopsis."
-    assert service.ensure_understanding(store) == "Revised synopsis."
-    runtime.analyst.book_synopsis.assert_called_once()
+    assert runtime.analyst.digest_chapter.call_count == 2
+    runtime.analyst.digest_chapter.assert_has_calls(
+        [call("Chapter One\nA long paragraph."), call("Ending.")], any_order=True
+    )
+    # A heading alone has nothing to summarize, and the synopsis does not wait for it.
+    assert "source_digest" not in store.load_chapter(1).meta
+    runtime.analyst.book_synopsis.assert_called_once_with(
+        ["Chapter digest.", "Chapter digest."], "Restrained."
+    )
+
+
+def test_digests_saved_from_headings_and_prose_stay_valid(tmp_path):
+    """Before notes were left out, a chapter of headings and prose was read the same way."""
+    chapters = [
+        Chapter(
+            index=0,
+            segments=[
+                Segment(index=0, source="One", kind=KIND_HEADING),
+                Segment(index=1, source="Opening."),
+            ],
+        ),
+        Chapter(
+            index=1,
+            segments=[
+                Segment(index=0, source="Two", kind=KIND_HEADING),
+                Segment(index=1, source="A long "),
+                Segment(index=2, source="paragraph.", cont=True),
+            ],
+        ),
+    ]
+    service, store, runtime = _service(tmp_path, chapters)
+    policy = runtime.config.language_policy("analysis").task_fingerprint("chapter_digest")
+    snapshot = inference_snapshot(runtime.config.llm, ("synopsis.chapter",))
+    for chapter in chapters:
+        saved = store.load_chapter(chapter.index)
+        earlier = "\n".join(segment.source for segment in saved.text_segments)
+        saved.meta.update(
+            source_digest="Saved digest.",
+            source_digest_complete=True,
+            source_digest_policy=content_hash([policy, snapshot]),
+            source_digest_version=2,
+            source_digest_sha256=hashlib.sha256(earlier.encode("utf-8")).hexdigest(),
+        )
+        store.save_chapter(saved)
+    assert service.ensure_understanding(store) == "Whole-book synopsis."
+    # Only the chapter whose long paragraph was read in slices is summarized again.
+    runtime.analyst.digest_chapter.assert_called_once_with("Two\nA long paragraph.")

@@ -248,11 +248,12 @@ wy.NoteWindow(chapter, start, pairs, history=[])
 analyst.analyze(sample, chapter_digests=None)  # -> dict[str, Any]
 analyst.style_brief(analysis, terms=None)  # -> str
 analyst.digest_chapter(text)  # -> str
-analyst.book_synopsis(digests, analysis_brief="", glossary=None)  # -> str
+analyst.book_synopsis(digests, analysis_brief="")  # -> str
 ```
 
 `analyze` 从一段样本里归纳体裁、语气和人物口吻，`style_brief` 把它浓缩成可用于 `style=` 的文字。
-`digest_chapter` 概括一章，`book_synopsis` 把各章摘要合成概要。
+`digest_chapter` 概括一章，`book_synopsis` 把各章摘要合成概要。两者都保留人名的原文拼写，
+译名由每次翻译请求里的术语表决定。
 
 ## detect_language
 

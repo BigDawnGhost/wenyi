@@ -36,13 +36,13 @@ class Analyst(ModelStep):
         """Summarize one chapter; long chapters are read in parts. Empty if any part fails."""
         return self._agents[1].digest_chapter(text)
 
-    def book_synopsis(
-        self, digests: Sequence[str], analysis_brief: str = "", glossary: TermsLike | None = None
-    ) -> str:
-        """Merge chapter digests into one synopsis. Empty if any group of digests fails."""
-        return self._agents[1].book_synopsis(
-            list(digests), analysis_brief, None if glossary is None else term_list(glossary)
-        )
+    def book_synopsis(self, digests: Sequence[str], analysis_brief: str = "") -> str:
+        """Merge chapter digests into one synopsis. Empty if any group of digests fails.
+
+        Names stay in their original spelling, so the synopsis needs no glossary and no
+        glossary change makes it stale.
+        """
+        return self._agents[1].book_synopsis(list(digests), analysis_brief)
 
 
 def detect_language(model: ModelLike, sample: str) -> str:

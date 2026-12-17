@@ -177,6 +177,50 @@ def test_a_summary_covers_every_chapter_or_is_empty(tmp_path):
     assert one.summarize(project) == "" and one.summarize([]) == ""
 
 
+def test_a_summary_reads_the_headings_and_prose_of_each_chapter():
+    sources: list[str] = []
+
+    def digest(messages):
+        sources.append(messages[-1]["content"])
+        return "Digest."
+
+    units = [
+        wy.Unit("Chapter One", group="1", role="title"),
+        wy.Unit("Alice left.", group="1"),
+        wy.Unit("The lighthouse closed in 1921.", group="1", role="note"),
+        wy.Unit("A lighthouse at dusk", group="1", role="attribute"),
+        wy.Unit("She ran.", group="1"),
+        wy.Unit("Part Two", group="2", role="title"),
+        wy.Unit("Page 7", group="3", role="page_header"),
+        wy.Unit("Bob stayed.", group="3"),
+        wy.Unit("The Lighthouse", group="titles", role="title"),
+    ]
+    texts = {"1": "Chapter One\nAlice left.\nShe ran.", "3": "Bob stayed."}
+    assert wy.chapter_texts(units) == texts
+    model = ScriptedModel(answers={"synopsis.chapter": digest, "synopsis.book": lambda m: "All."})
+    assert engine(model).summarize(units) == "All."
+    assert sorted(source.split("\n\n")[0].split("\n", 1)[1] for source in sources) == sorted(
+        texts.values()
+    )
+
+
+def test_a_summary_follows_the_style_it_is_given():
+    seen: list[str] = []
+
+    def synopsis(messages):
+        seen.append(messages[-1]["content"])
+        return "All of it."
+
+    model = ScriptedModel(
+        answers={"synopsis.chapter": lambda m: "Digest.", "synopsis.book": synopsis}
+    )
+    one = engine(model)
+    assert one.summarize(lines("Alice left."), style="Tone: calm") == "All of it."
+    assert one.summarize(lines("Alice left.")) == "All of it."
+    assert "Tone: calm" in seen[0] and "Tone: calm" not in seen[1]
+    assert not any("mappings" in prompt for prompt in seen)
+
+
 def test_a_style_guide_comes_from_the_beginning():
     seen = []
 

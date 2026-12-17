@@ -57,7 +57,7 @@ if TYPE_CHECKING:
     from .steps.translator import Draft, TitleOutputError, TranslationError, Translator
     from .text.richtext import OBJECT_CHAR, Placeholder, RichText, RichTextBuilder, Span, protect
     from .text.tokens import join_text, split_text
-    from .text.units import Unit
+    from .text.units import Unit, chapter_texts
 
 __all__ = [
     "Aligner",
@@ -102,6 +102,7 @@ __all__ = [
     "Translator",
     "Unit",
     "book_title",
+    "chapter_texts",
     "detect_language",
     "join_text",
     "parallel",
@@ -156,6 +157,7 @@ _EXPORTS = {
     "Translator": "steps.translator",
     "Unit": "text.units",
     "book_title": "formats.documents",
+    "chapter_texts": "text.units",
     "detect_language": "steps.analyst",
     "join_text": "text.tokens",
     "parallel": "concurrency",

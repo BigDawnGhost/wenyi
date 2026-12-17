@@ -28,7 +28,7 @@ from .steps.terms import Term, TermExtractor
 from .steps.translator import Translator
 from .text.richtext import RichText
 from .text.tokens import count_tokens
-from .text.units import Unit, unit_list
+from .text.units import Unit, chapter_texts, unit_list
 
 if TYPE_CHECKING:
     from .formats.pdf_bridge.settings import PdfBridge
@@ -326,20 +326,18 @@ class Engine:
             units, known=known or (), history=history
         )
 
-    def summarize(self, units: Project | Iterable[Unit]) -> str:
+    def summarize(self, units: Project | Iterable[Unit], *, style: str = "") -> str:
         """Read the source text and return a synopsis for ``synopsis=``, in the target language.
 
-        Each group, such as a chapter, is summarized first. The result is empty if the model
-        gave no usable summary of some part: better none than half of one.
+        Each group, such as a chapter, is summarized first from what :func:`chapter_texts`
+        returns. ``style``, such as one from ``describe_style``, tells the model about the
+        genre and the characters. The result is empty if the model gave no usable summary of
+        some part: better none than half of one.
         """
-        groups: dict[str, list[str]] = {}
-        for unit in _whole(units):
-            if unit.role == "body":
-                groups.setdefault(unit.group, []).append(str(unit.text))
         analyst = self._step("summarize", Analyst)
-        parts = ["\n".join(texts) for texts in groups.values()]
+        parts = list(chapter_texts(_whole(units)).values())
         digests = [digest for _, digest in parallel(analyst.digest_chapter, parts)]
-        return analyst.book_synopsis(digests) if digests and all(digests) else ""
+        return analyst.book_synopsis(digests, style) if digests and all(digests) else ""
 
     def describe_style(self, units: Project | Iterable[Unit]) -> str:
         """Read the beginning of the source text and return a style guide for ``style=``."""
