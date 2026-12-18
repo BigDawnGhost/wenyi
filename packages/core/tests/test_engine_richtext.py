@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import html
+from dataclasses import FrozenInstanceError
 
 import pytest
-from wenyi_core import OBJECT_CHAR, Placeholder, RichText, RichTextBuilder, Span, protect
+from wenyi_core import OBJECT_CHAR, Placeholder, RichText, RichTextBuilder, Span, TextRun, protect
 from wenyi_core.text.richtext import from_json, to_json
 
 from tests.engine_fixtures import parse, render
@@ -36,6 +37,56 @@ def test_parsing_and_rendering_round_trips_every_nesting(raw):
     value = parse(raw)
     assert render(value) == raw
     assert from_json(to_json(value)) == value
+
+
+def test_plain_text_is_one_immutable_run_unless_empty():
+    assert list(RichText("").iter_runs()) == []
+    [run] = RichText(" 你好🌊\n").iter_runs()
+    assert run == TextRun(" 你好🌊\n", 0, 5)
+    with pytest.raises(FrozenInstanceError):
+        setattr(run, "start", 1)
+
+
+def test_runs_follow_nested_boundaries_and_restore_the_enclosing_span():
+    value = parse("a<b>b<i><u>cd</u></i><i>e</i>f</b>g")
+    bold, italic, underline, sibling = value.spans
+    assert list(value.iter_runs()) == [
+        TextRun("a", 0, 1),
+        TextRun("b", 1, 2, (bold,)),
+        TextRun("cd", 2, 4, (bold, italic, underline)),
+        TextRun("e", 4, 5, (bold, sibling)),
+        TextRun("f", 5, 6, (bold,)),
+        TextRun("g", 6, 7),
+    ]
+
+
+def test_object_runs_keep_the_original_items_and_count_one_character_each():
+    builder = RichTextBuilder().text("A").open({"bold": True}).text("B")
+    builder.placeholder("{price}").open("link").placeholder({"id": 9}, note=True).close()
+    value = builder.close().placeholder("!").text("C").build()
+    bold, link = value.spans
+    price, note, last = value.placeholders
+    runs = list(value.iter_runs())
+    assert runs == [
+        TextRun("A", 0, 1),
+        TextRun("B", 1, 2, (bold,)),
+        TextRun("", 2, 3, (bold,), price),
+        TextRun("", 3, 4, (bold, link), note),
+        TextRun("", 4, 5, (), last),
+        TextRun("C", 5, 6),
+    ]
+    assert runs[3].placeholder is note and runs[3].spans[0] is bold
+
+
+def test_runs_do_not_decide_what_to_do_with_unresolved_items():
+    source = parse("<b>Fare</b>{price}")
+    value = RichText("票价", unresolved=source.items)
+    assert list(value.iter_runs()) == [TextRun("票价", 0, 2)]
+    assert value.unresolved == source.items
+    assert list(value.with_fallback().iter_runs()) == [
+        TextRun("票价", 0, 2),
+        TextRun("", 2, 3, placeholder=source.placeholders[0]),
+    ]
 
 
 def test_escaping_applies_to_literal_text_only():

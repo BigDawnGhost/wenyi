@@ -72,6 +72,21 @@ line = text.render(span=add_link)
 - `output.render(...)` 两者都不写出，缺少对象时记录一条警告。
 - `output.unresolved` 列出这些项目，供你按自己的规则处理。
 
+如果你的格式需要逐段添加文字和对象，而不是拼出一个字符串，用 `iter_runs()`。
+在上面的例子中，只有 `the map` 带链接，换行符是单独的对象：
+
+```python
+for run in text.iter_runs():
+    styles = [span.data for span in run.spans]
+    if run.placeholder is not None:
+        print("object", run.placeholder.data, styles)
+    else:
+        print("text", run.text, styles)
+```
+
+每个 [`TextRun`](../reference/text.md#textrun) 都带有覆盖它的全部区间。
+如果整句还有一层粗体，`the map` 这个片段就会同时带有粗体和链接。
+
 ## 检查
 
 先去掉翻译：读出单元，马上写出来，再把新文件和原文件比较。这时 `unit.output` 就是原文，

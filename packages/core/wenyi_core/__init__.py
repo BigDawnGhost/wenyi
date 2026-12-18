@@ -55,7 +55,15 @@ if TYPE_CHECKING:
         TranslatedSegmentEvidence,
     )
     from .steps.translator import Draft, TitleOutputError, TranslationError, Translator
-    from .text.richtext import OBJECT_CHAR, Placeholder, RichText, RichTextBuilder, Span, protect
+    from .text.richtext import (
+        OBJECT_CHAR,
+        Placeholder,
+        RichText,
+        RichTextBuilder,
+        Span,
+        TextRun,
+        protect,
+    )
     from .text.sampling import sample_text
     from .text.tokens import join_text, split_text
     from .text.units import Unit, chapter_texts
@@ -97,6 +105,7 @@ __all__ = [
     "Term",
     "TermExtractor",
     "TermNotes",
+    "TextRun",
     "TitleOutputError",
     "TranslatedSegmentEvidence",
     "TranslationError",
@@ -153,6 +162,7 @@ _EXPORTS = {
     "Term": "steps.terms",
     "TermExtractor": "steps.terms",
     "TermNotes": "steps.terms",
+    "TextRun": "text.richtext",
     "TitleOutputError": "steps.translator",
     "TranslatedSegmentEvidence": "steps.terms",
     "TranslationError": "steps.translator",
