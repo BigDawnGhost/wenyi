@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sqlite3
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
+from contextlib import closing, contextmanager
+from dataclasses import replace
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from typing import cast
@@ -16,6 +18,8 @@ import pytest
 from desktop_test_support import initialize
 from starlette.websockets import WebSocketDisconnect
 from wenyi_backend.context import current_context, use_context
+from wenyi_backend.execution import bindings, exporting
+from wenyi_backend.execution.contracts import ExportRequest
 from wenyi_desktop import local_runtime
 from wenyi_desktop.local_backend import LocalBackend
 from wenyi_desktop.local_runtime import LocalRuntime, ProgressHub
@@ -49,6 +53,143 @@ def enqueue(runtime, pid, run, kind="translation"):
     identity = current_context().repository.create_job(pid, kind, run, run_id=run)
     runtime.enqueue("run_" + kind, _job_id=run, project_id=pid, run_id=run)
     return identity
+
+
+def test_export_failure_rolls_back_and_restart_unblocks_deletion(catalog):
+    pid = project()
+    admitted = catalog.admit_export(pid, "txt", {}, "run", {}, source={})
+    with catalog.transaction() as conn:
+        conn.execute("""CREATE TRIGGER reject_error BEFORE UPDATE ON exports
+            WHEN json_extract(NEW.document, '$.status') = 'error'
+            BEGIN SELECT RAISE(ABORT, 'failure write interrupted'); END""")
+
+    def render(_):
+        raise ValueError("render failed")
+
+    deps = replace(bindings.export_dependencies(current_context()), render=render)
+    with pytest.raises(sqlite3.IntegrityError, match="failure write interrupted"):
+        asyncio.run(exporting.run(ExportRequest(pid, admitted.export_id, "run"), deps))
+    assert catalog.get_job(admitted.job_id)["status"] == "running"
+    assert catalog.list_exports(pid)[0]["status"] == "running"
+    with catalog.transaction() as conn:
+        conn.execute("DROP TRIGGER reject_error")
+
+    async def restart():
+        context = create_context(catalog.workspace)
+        backend = context.repository
+        assert isinstance(backend, LocalBackend)
+        try:
+            LocalRuntime(backend, context).recover(startup=True)
+            job = backend.get_job(admitted.job_id)
+            assert job is not None and job["status"] == "error"
+            export = backend.list_exports(pid)[0]
+            assert (export["status"], export["error"]) == ("error", job["error"])
+            backend.remove_project(pid)
+        finally:
+            backend.close()
+
+    asyncio.run(restart())
+
+
+@pytest.mark.parametrize("status", ["pending", "running"])
+def test_recovery_finishes_legacy_export_failure_only_after_writer_unlocks(catalog, status):
+    pid = project()
+    admitted = catalog.admit_export(pid, "txt", {}, "partial", {}, source={})
+    catalog.set_job_status(admitted.job_id, "error", "original render failure")
+    catalog.set_export_status(admitted.export_id, status)
+    job = catalog.get_job(admitted.job_id)
+
+    async def recover():
+        runtime = LocalRuntime(catalog, current_context())
+        with closing(catalog.storage_for(pid)) as storage, storage.export_lock(admitted.export_id):
+            await asyncio.to_thread(runtime.recover, startup=True)
+            assert catalog.list_exports(pid)[0]["status"] == status
+        runtime.recover(startup=True)
+        assert catalog.get_job(admitted.job_id) == job
+        export = catalog.list_exports(pid)[0]
+        assert (export["status"], export["error"]) == ("error", "original render failure")
+        assert not catalog.recoverable_jobs()
+        catalog.remove_project(pid)
+
+    asyncio.run(recover())
+
+
+def test_legacy_repair_refuses_other_projects_malformed_ids_and_ambiguous_owners(catalog):
+    pid, other = project(), project()
+    eid = catalog.create_export(pid, "txt", {})
+    for name, owner, ref in [("wrong-project", other, eid), ("string-id", pid, str(eid))]:
+        catalog.create_job(owner, "export", name, params={"export_id": ref}, status="error")
+    assert not catalog.recoverable_jobs()
+    assert catalog.list_exports(pid)[0]["status"] == "pending"
+
+    for run in ["first-claim", "second-claim"]:
+        catalog.create_job(pid, "export", run, params={"export_id": eid}, status="error")
+
+    async def recover():
+        LocalRuntime(catalog, current_context()).recover(startup=True)
+
+    asyncio.run(recover())
+    assert catalog.list_exports(pid)[0]["status"] == "pending"
+
+
+def test_failed_duplicate_startup_cannot_interrupt_an_export_or_overwrite_its_success(catalog):
+    pid = project()
+    admitted = catalog.admit_export(pid, "txt", {}, "live", {}, source={})
+    request = ExportRequest(pid, admitted.export_id, "live")
+    started, release = threading.Event(), threading.Event()
+    renders = []
+
+    def render(_):
+        started.set()
+        assert release.wait(10)
+        renders.append(True)
+        output = catalog.project_dir(pid) / "exports" / "complete.txt"
+        output.parent.mkdir(exist_ok=True)
+        output.write_text("complete", encoding="utf-8")
+        return str(output)
+
+    def fail_startup(_):
+        raise OSError("cannot open export lock")
+
+    deps = replace(bindings.export_dependencies(current_context()), render=render)
+
+    async def run():
+        writer = asyncio.create_task(exporting.run(request, deps))
+        try:
+            assert await asyncio.to_thread(started.wait, 5)
+            with pytest.raises(OSError, match="cannot open export lock"):
+                await exporting.run(request, replace(deps, storage_for=fail_startup))
+            assert catalog.get_job(admitted.job_id)["status"] == "running"
+            assert catalog.list_exports(pid)[0]["status"] == "running"
+        finally:
+            release.set()
+            await writer
+        # Simulate a delayed failure report and deliveries with and without a run identity.
+        with closing(catalog.storage_for(pid)) as store, store.export_lock(admitted.export_id):
+            assert not catalog.fail_export(pid, admitted.export_id, "late", job_id=admitted.job_id)
+        await exporting.run(request, deps)
+        await exporting.run(replace(request, run_id=None), deps)
+        assert renders == [True]
+        assert catalog.get_job(admitted.job_id)["status"] == "done"
+        assert catalog.list_exports(pid)[0]["status"] == "done"
+
+    asyncio.run(run())
+
+
+def test_jobless_export_render_failure_stays_scoped_to_its_project(catalog):
+    pid, other = project(), project()
+    eid = catalog.create_export(pid, "txt", {})
+
+    def render(_):
+        raise ValueError("jobless render failed")
+
+    deps = replace(bindings.export_dependencies(current_context()), render=render)
+    asyncio.run(exporting.run(ExportRequest(other, eid), deps))
+    assert catalog.list_exports(pid)[0]["status"] == "pending"
+    with pytest.raises(ValueError, match="jobless render failed"):
+        asyncio.run(exporting.run(ExportRequest(pid, eid), deps))
+    row = catalog.list_exports(pid)[0]
+    assert (row["status"], row["error"]) == ("error", "jobless render failed")
 
 
 def test_workspace_second_owner_is_rejected_and_release_allows_restart(catalog):
@@ -413,6 +554,43 @@ def test_real_workflow_status_notices_follow_the_stop_cause(catalog, monkeypatch
         assert payloads[0]["run_id"] == "observed-stop"
     else:
         assert payloads == []
+
+
+def test_scheduling_queries_ignore_history_and_recovery_only_reads_identities(catalog, monkeypatch):
+    pid, other = project(), project()
+    with catalog.transaction() as conn:
+        catalog.create_job(pid, "parse", "older", run_id="older", connection=conn)
+        catalog.create_job(
+            pid, "parse", "delivery", run_id="current", status="running", connection=conn
+        )
+        for i in range(1000):
+            catalog.create_job(pid, "parse", f"done-{i}", status="done", connection=conn)
+        catalog.create_job(pid, "review", "review", run_id="review", connection=conn)
+        catalog.create_job(other, "parse", "other", run_id="other", connection=conn)
+        catalog.create_job(pid, "export", "export", run_id="export", connection=conn)
+
+    transaction = catalog.transaction
+
+    @contextmanager
+    def bounded_query(*args, **kwargs):
+        with transaction(*args, **kwargs) as conn:
+            # Refuse even SQL-only scans through the completed jobs.
+            conn.set_progress_handler(lambda: 1, 2000)
+            yield conn
+
+    monkeypatch.setattr(catalog, "transaction", bounded_query)
+    assert catalog.latest_workflow_job(pid)["run_id"] == "review"
+    candidates = catalog.recoverable_jobs()
+    assert [job["arq_job_id"] for job in candidates] == [
+        "export",
+        "other",
+        "review",
+        "delivery",
+        "older",
+    ]
+    assert all(set(job) == {"run_id", "arq_job_id", "updated_at"} for job in candidates)
+    assert catalog.active_run_id(pid, "parse") == "current"
+    assert catalog.active_run_id(pid, "translation") is None
 
 
 @pytest.mark.parametrize("status", ["queued", "running"])

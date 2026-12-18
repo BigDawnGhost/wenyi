@@ -122,6 +122,22 @@ def test_glossary_order_conflict_and_batch_checkpoint(storage, tmp_path):
     assert storage.completed_batch_glossary_keys(0) == {"2:4"}
 
 
+def test_checkpoint_query_scopes_by_project_and_numeric_chapter(pg_storage, pg_pool, monkeypatch):
+    event = "batch_glossary_extracted"
+    for chapter, start in [(1, 1), (1.0, 2), (True, 3), ("1", 4), (2, 5), (1, "6")]:
+        pg_storage.log_event(event, chapter=chapter, start_index=start, count=1)
+    pg_storage.log_event(event, chapter=1, start_index=1, count=1)
+    pg_storage.log_event(event, chapter=1, count=1)
+    pg_storage.log_event("unrelated", chapter=1, start_index=8, count=1)
+    other = uuid.uuid4().hex
+    with pg_pool.connection() as conn:
+        conn.execute("INSERT INTO projects(id,name) VALUES(%s,'other')", (other,))
+    PostgresStorage(other, pg_pool).log_event(event, chapter=1, start_index=9, count=1)
+    monkeypatch.setattr(pg_storage, "list_events", lambda **kw: pytest.fail("read full ledger"))
+    assert pg_storage.completed_batch_glossary_keys(1) == {"1:1", "2:1", "3:1"}
+    assert pg_storage.completed_batch_glossary_keys(3) == set()
+
+
 def test_glossary_display_pages_do_not_reorder_prompt_terms(storage):
     sources = ["𐀀", "中", "a", "Z", "\ue000", "Å"]
     for source in sources:
@@ -606,6 +622,66 @@ def test_locks_do_not_starve_shared_pool_connections(pg_pool, tmp_path):
         extra = PostgresStorage(uuid.uuid4().hex, pg_pool, run_dir=str(tmp_path / "extra"))
         with extra.lock(blocking=False):
             pass
+
+
+def test_segment_writes_touch_only_real_changes_and_handle_removed_keys(pg_storage, monkeypatch):
+    monkeypatch.setattr(pg_storage, "_SEGMENT_BATCH_SIZE", 2)
+    chapter = Chapter(
+        index=4,
+        segments=[Segment(index=i, source=f"Text {i}") for i in (1, 4, 7, 9, 11)],
+    )
+    other = Chapter(index=3, segments=[Segment(index=4, source="Other", target="")])
+    pg_storage.save_chapters([chapter, other])
+
+    with pg_storage.state_lock(), pg_storage._conn as conn:
+
+        def writes():
+            return conn.execute(
+                """SELECT n_tup_ins,n_tup_upd,n_tup_del FROM pg_stat_xact_user_tables
+                   WHERE relid='segments'::regclass"""
+            ).fetchone()
+
+        # Compare deltas: a pooled backend may still have unflushed counters.
+        inserted, updated, deleted = writes()
+        chapter.meta["review_invalidated_at"] = "now"
+        pg_storage.save_chapter(chapter)
+        assert writes() == (inserted, updated, deleted)
+        chapter.segments[2].target = ""
+        pg_storage.save_chapter(chapter, revision_kind="manual")
+        assert writes() == (inserted, updated + 1, deleted)
+        pg_storage.save_chapter(chapter)
+        assert writes() == (inserted, updated + 1, deleted)
+    assert pg_storage.load_segment_history(4, 7)[0]["kind"] == "manual"
+    chapter.segments[0].meta = {"style": {"bold": True}}
+    chapter.segments[1].target_before_polish = "first"
+    chapter.segments[2].target = None
+    chapter.segments[3].anchor = "p"
+    chapter.segments[3].cont = True
+    chapter.segments[3].resource_href = "body.xhtml"
+    chapter.segments.pop()
+    chapter.segments.append(Segment(index=20, source="New", kind="heading"))
+    pg_storage.save_chapter(chapter)
+    assert pg_storage.load_chapter(4) == chapter
+    assert pg_storage.load_segment_history(4, 1) == []
+    assert pg_storage.load_segment_history(4, 7)[0]["before"] == ""
+    pg_storage.save_chapter(Chapter(index=4))
+    assert pg_storage.load_chapter(4).segments == []
+    assert pg_storage.load_chapter(3) == other
+
+
+def test_invalid_later_chunk_rolls_back_segments_and_revisions(pg_storage, monkeypatch):
+    monkeypatch.setattr(pg_storage, "_CHAPTER_BATCH_SIZE", 1)
+    first = Chapter(index=1, segments=[Segment(index=0, source="Original")])
+    pg_storage.save_chapter(first)
+    changed = first.model_copy(deep=True)
+    changed.segments[0].target = "Changed"
+    duplicate = Chapter(index=2, segments=[Segment(index=1, source="Same key")] * 2)
+    with pytest.raises(ValueError, match="Duplicate segment"):
+        pg_storage.save_chapters([changed, duplicate])
+    assert pg_storage.load_chapter(1) == first
+    assert pg_storage.load_segment_history(1, 0) == []
+    with pytest.raises(KeyError):
+        pg_storage.load_chapter(2)
 
 
 def test_save_chapters_batches_chapter_writes(pg_storage, tmp_path, monkeypatch):

@@ -3,9 +3,7 @@
 import os
 import uuid
 from dataclasses import replace
-from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, cast
 
 import psycopg
 import pytest
@@ -17,6 +15,7 @@ from tests.fake_llm import MeteredFakeClient, routing_handler
 from wenyi_api import dal
 from wenyi_api.adapters import create_context, postgres_repository
 from wenyi_api.config import Settings
+from wenyi_api.db.migrations import run_migrations
 from wenyi_api.main import create_app
 from wenyi_api.storage_pg import PostgresStorage
 from wenyi_backend.context import ContextMiddleware, current_context, use_context
@@ -55,9 +54,8 @@ def pg_pool():
     )
     pool.wait()
     try:
-        schema_sql = Path(__file__).parents[1] / "wenyi_api" / "db" / "schema.sql"
         with pool.connection() as conn:
-            conn.execute(cast(Any, schema_sql.read_text(encoding="utf-8")))
+            run_migrations(conn)
         yield pool
     finally:
         pool.close()

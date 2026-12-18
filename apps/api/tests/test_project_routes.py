@@ -645,7 +645,7 @@ def test_export_cleanup_pool_timeout_preserves_success_and_can_be_retried(api, m
     assert must(dal.get_job_by_arq_id(run["job_id"]))["status"] == "done"
 
 
-def test_start_job_reuses_in_flight_task_of_same_kind(api):
+def test_start_job_reuses_in_flight_task_of_same_kind(api, monkeypatch):
     client, queue = api
     pid = new_project(api)
     upload(api, pid)
@@ -653,6 +653,11 @@ def test_start_job_reuses_in_flight_task_of_same_kind(api):
     dal.set_job_status(parse_job["id"], "paused")
     dal.set_project_status(pid, "paused")
     in_flight = dal.create_job(pid, "parse", "resumed-parse", run_id="resumed-run")
+    dal.create_job(pid, "parse", "finished", run_id="finished", status="done")
+    dal.create_job(pid, "export", "export-delivery", run_id="unrelated")
+    monkeypatch.setattr(
+        current_context().repository, "list_jobs", lambda _: pytest.fail("read full job history")
+    )
     result = asyncio.run(job_service.start_job(pid, "parse"))
     assert result == {"job_id": "resumed-run", "project_id": pid, "kind": "parse"}
     assert [name for name, _ in queue if name == "run_parse"] == []

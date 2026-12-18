@@ -9,15 +9,14 @@ from wenyi_core.models.document import Chapter
 
 
 def record_chapter_changes(
-    conn: Connection, pid: str, chapter: Chapter, *, kind: Literal["manual"] | None = None
+    conn: Connection,
+    pid: str,
+    chapter: Chapter,
+    previous: dict[int, tuple[str | None, str | None]],
+    *,
+    kind: Literal["manual"] | None = None,
 ) -> None:
-    previous = {
-        row[0]: (row[1], row[2])
-        for row in conn.execute(
-            "SELECT seg_seq,target,target_before_polish FROM segments WHERE project_id=%s AND chapter_seq=%s",
-            (pid, chapter.index),
-        ).fetchall()
-    }
+    """Classify revisions against the same before-image used to identify removed segments."""
     changes = []
     for segment in chapter.segments:
         before, old_polish = previous.get(segment.index, (None, None))

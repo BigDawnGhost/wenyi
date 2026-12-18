@@ -180,10 +180,8 @@ class TestOrchestratorRunResume(unittest.TestCase):
             # Resume should translate only chapter one.
             client2 = FakeClient(handler=routing_handler)
             orch2 = Orchestrator(cfg, client=client2)
-            chapter_indices = [chapter["index"] for chapter in m["chapters"]]
-            expected_total, expected_done = orch2._translation.progress_counts(
-                store, chapter_indices
-            )
+            counts = [len(store.load_chapter(row["index"]).text_segments) for row in m["chapters"]]
+            expected_total, expected_done = sum(counts), counts[0]
             progress_events: list[tuple[int, int, str]] = []
             store2 = orch2.run(
                 txt,

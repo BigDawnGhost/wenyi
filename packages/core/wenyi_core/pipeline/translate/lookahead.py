@@ -17,6 +17,7 @@ from wenyi_core import Unit
 from wenyi_core.formats.documents import paragraph_units
 from wenyi_core.models import Segment
 from wenyi_core.storage import Storage
+from wenyi_core.storage.chapter_reading import read_chapters
 from wenyi_core.text.richtext import OBJECT_CHAR, RichText
 from wenyi_core.text.units import following_text
 
@@ -45,12 +46,8 @@ class Lookahead:
 
     def _load(self) -> dict[int, list[Unit]]:
         if self._chapters is None:
-            indices = sorted(
-                row["index"]
-                for row in self._store.load_manifest().get("chapters", [])
-                if isinstance(row.get("index"), int)
-            )
-            loaded = [self._store.load_chapter(index) for index in indices]
+            with read_chapters(self._store) as chapters:
+                loaded = sorted((chapter for _, chapter in chapters), key=lambda ch: ch.index)
             pieces: dict[int, Unit] = {}
             for unit, slices in paragraph_units(loaded, self._registry):
                 for segment, piece in zip(slices, cut(unit, slices), strict=True):

@@ -1,8 +1,35 @@
 """Chapter read projections, separate from mutable domain models."""
 
-from typing import Protocol
+from collections.abc import Iterator
+from contextlib import AbstractContextManager, contextmanager
+from typing import Protocol, runtime_checkable
+
+from ..models.document import Chapter
+from .protocol import Storage
 
 ChapterDigestRow = tuple[int, str, object]  # Index, title, raw source_digest metadata.
+
+
+@runtime_checkable
+class ChapterSnapshotReader(Protocol):
+    """Optional ordered inventory and chapter bodies from one read snapshot."""
+
+    def read_chapters_snapshot(self) -> AbstractContextManager[Iterator[tuple[dict, Chapter]]]: ...
+
+
+@contextmanager
+def read_chapters(store: Storage) -> Iterator[Iterator[tuple[dict, Chapter]]]:
+    """Stream the inventory under the caller's book lock, reusing a snapshot if available."""
+    if isinstance(store, ChapterSnapshotReader):
+        with store.read_chapters_snapshot() as chapters:
+            yield chapters
+    else:
+        entries = store.load_manifest().get("chapters", [])
+        yield (
+            (entry, store.load_chapter(entry["index"]))
+            for entry in entries
+            if isinstance(entry.get("index"), int)
+        )
 
 
 class ChapterNotFound(FileNotFoundError):

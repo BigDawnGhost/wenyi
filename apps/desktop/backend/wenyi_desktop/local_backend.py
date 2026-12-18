@@ -21,6 +21,7 @@ from fastapi import HTTPException
 from wenyi_backend.config_rebuild import load_bootstrap_defaults
 from wenyi_backend.context import ExportAdmission
 from wenyi_backend.errors import PROJECT_BUSY, PROJECT_NOT_FOUND, ApiError
+from wenyi_backend.ports.exports import export_transition
 from wenyi_core.config import Config
 from wenyi_core.errors import SchemaTooNew
 from wenyi_core.files.io_path import plain_path, to_io_path
@@ -120,10 +121,20 @@ class LocalBackend:
                     document TEXT NOT NULL);
                 CREATE INDEX IF NOT EXISTS workflow_jobs_by_project ON jobs(project_id, id)
                     WHERE json_extract(document, '$.kind') <> 'export';
+                CREATE INDEX IF NOT EXISTS active_jobs_by_kind
+                    ON jobs(json_extract(document, '$.status'), project_id,
+                            json_extract(document, '$.kind'), id)
+                    WHERE json_extract(document, '$.status') IN ('queued','running');
+                CREATE INDEX IF NOT EXISTS export_jobs_by_export
+                    ON jobs(project_id, json_extract(document, '$.params.export_id'))
+                    WHERE json_extract(document, '$.kind')='export'
+                      AND json_type(document, '$.params.export_id')='integer';
                 CREATE TABLE IF NOT EXISTS exports (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
                     document TEXT NOT NULL);
+                CREATE INDEX IF NOT EXISTS unfinished_exports ON exports(project_id, id)
+                    WHERE json_extract(document, '$.status') IN ('pending','running');
                 CREATE TABLE IF NOT EXISTS application_settings (
                     id INTEGER PRIMARY KEY CHECK(id=1), document TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS configuration_backups (
@@ -954,14 +965,7 @@ class LocalBackend:
             job = self._get("jobs", job_id, connection)
             if job is None or job["status"] != "queued" or job["kind"] == "export":
                 return False
-            latest = next(
-                (
-                    row
-                    for row in self._list("jobs", pid=job["project_id"], connection=connection)
-                    if row["kind"] != "export"
-                ),
-                None,
-            )
+            latest = self.latest_workflow_job(job["project_id"], connection=connection)
             if latest is None or latest["id"] != job_id:
                 return False
             job.update(status="error", error=error, updated_at=_now())
@@ -1016,9 +1020,42 @@ class LocalBackend:
     def list_jobs(self, pid: str) -> list[dict]:
         return self._list("jobs", pid=pid)
 
+    def active_run_id(self, pid: str, kind: str) -> str | None:
+        with self.transaction(write=False) as conn:
+            row = conn.execute(
+                """SELECT run_id FROM jobs WHERE project_id=? AND json_extract(document,'$.kind')=?
+                   AND json_extract(document,'$.status') IN ('queued','running')
+                   ORDER BY id DESC LIMIT 1""",
+                (pid, kind),
+            ).fetchone()
+        return row[0] if row else None
+
     def all_jobs(self) -> list[dict]:
-        """Return durable jobs for startup recovery."""
         return self._list("jobs")
+
+    def recoverable_jobs(self) -> list[dict]:
+        """Read identities only; inspect full jobs later, after ownership and age checks."""
+        with self.transaction(write=False) as conn:
+            # Drive repair from unfinished exports. Unary + removes the column's
+            # integer affinity so SQLite can seek both keys of the JSON expression index.
+            rows = conn.execute(
+                """SELECT id,run_id,arq_job_id,json_extract(document,'$.updated_at')
+                   FROM jobs WHERE json_extract(document,'$.status') IN ('queued','running')
+                   UNION ALL
+                   SELECT j.id,j.run_id,j.arq_job_id,json_extract(j.document,'$.updated_at')
+                   FROM exports e CROSS JOIN jobs j
+                   WHERE json_extract(e.document,'$.status') IN ('pending','running')
+                     AND j.project_id=e.project_id
+                     AND json_extract(j.document,'$.kind')='export'
+                     AND json_type(j.document,'$.params.export_id')='integer'
+                     AND json_extract(j.document,'$.params.export_id')=+e.id
+                     AND json_extract(j.document,'$.status')='error'
+                   ORDER BY 1 DESC"""
+            ).fetchall()
+        return [
+            {"run_id": run_id, "arq_job_id": delivery, "updated_at": stamp}
+            for _, run_id, delivery, stamp in rows
+        ]
 
     def queued_job_count(self) -> int:
         with self.transaction(write=False) as connection:
@@ -1205,6 +1242,36 @@ class LocalBackend:
             key=lambda row: (row.get("completed_at") or row["created_at"], row["id"]),
             reverse=True,
         )[:5]
+
+    def claim_export(self, pid: str, export_id: int, *, job_id: int | None) -> bool:
+        return self._transition_export(pid, export_id, job_id, failure=None)
+
+    def fail_export(self, pid: str, export_id: int, error: str, *, job_id: int | None) -> bool:
+        return self._transition_export(pid, export_id, job_id, failure=error)
+
+    def _transition_export(
+        self, pid: str, export_id: int, job_id: int | None, *, failure: str | None
+    ) -> bool:
+        with self.transaction() as conn:
+            export = self._get("exports", export_id, conn)
+            if export is None or export["project_id"] != pid:
+                return False
+            owners = conn.execute(
+                """SELECT id,json_extract(document,'$.status'),json_extract(document,'$.error')
+                   FROM jobs WHERE project_id=? AND json_extract(document,'$.kind')='export'
+                     AND json_type(document,'$.params.export_id')='integer'
+                     AND json_extract(document,'$.params.export_id')=?""",
+                (pid, export_id),
+            ).fetchall()
+            change = export_transition(export["status"], owners, job_id, failure=failure)
+            if change is None:
+                return False
+            if change.update_job:
+                assert job_id is not None
+                self.set_job_status(job_id, change.status, change.error, connection=conn)
+            export.update(status=change.status, error=change.error)
+            self._put("exports", export_id, export, conn)
+            return True
 
     def _export_location(self, pid: str) -> tuple[str, str]:
         """The root and the directory name one project's exports live under.

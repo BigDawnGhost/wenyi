@@ -159,6 +159,13 @@ The creator of a per-operation Storage instance closes it on success and failure
 Read routes use explicit close scopes; runners register cleanup immediately after each
 resource acquisition, including failures while starting telemetry.
 
+Translation startup reads progress, evidence and source text in a single chapter pass.
+The optional `ChapterSnapshotReader` supplies manifest entries and bodies in inventory
+order from one snapshot. Other stores use `pending_chapters()` and the ordinary chapter
+reader. Execution follows the pending order; evidence and the corpus follow numeric
+chapter order even when only one chapter is selected. Release the snapshot before
+writing events or calling a model, and reload current state for each publication.
+
 <a id="locks-backend"></a>
 
 ### Cross-process file locks
@@ -226,7 +233,10 @@ checkpoints survive a forced stop.
 Export coordination holds one export lock through claim, render and publication; rendering
 never publishes. The catalog commits the published artifact and its job's successful
 status together. Retired history is hidden at that commit; reclaiming its files afterward
-cannot change publication status.
+cannot change publication status. Render failures and orphan recovery also commit both
+statuses together, after checking project and job ownership. A delivery that cannot take
+the lock does not publish a failure. Recovery can copy a failed job's original error to its
+still-unfinished export under the lock, without rendering again.
 
 Pause admission checks the latest non-export run and active status in one catalog
 transaction. Source replacement commits preview-cache invalidation before publishing

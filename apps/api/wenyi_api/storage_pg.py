@@ -380,6 +380,7 @@ class PostgresStorage:
         return [row[0] for row in rows]
 
     _CHAPTER_BATCH_SIZE = 500
+    _SEGMENT_BATCH_SIZE = 1000
 
     def save_chapter(
         self, chapter: Chapter, *, revision_kind: Literal["manual"] | None = None
@@ -392,18 +393,12 @@ class PostgresStorage:
         *,
         revision_kind: Literal["manual"] | None = None,
     ) -> None:
-        """Upsert many chapters with chunked multi-row statements.
-
-        Staging or republishing hundreds of chapters one by one costs several
-        round trips per chapter; batching keeps one transaction and about one
-        round trip per _CHAPTER_BATCH_SIZE chunk. Chapter upserts and
-        segment rewrites are idempotent, and revision records only log actual
-        segment changes, so retrying or resuming a batch never double-counts
-        history.
-        """
+        """Publish complete chapter images and their revisions in one transaction."""
         chapter_list = list(chapters)
         if not chapter_list:
             return
+        if len({chapter.index for chapter in chapter_list}) != len(chapter_list):
+            raise ValueError("Duplicate chapter index in chapter publication")
         with self.state_lock(), self._conn as conn:
             for start in range(0, len(chapter_list), self._CHAPTER_BATCH_SIZE):
                 chunk = chapter_list[start : start + self._CHAPTER_BATCH_SIZE]
@@ -414,24 +409,77 @@ class PostgresStorage:
                     meta=EXCLUDED.meta,title_translated=COALESCE(EXCLUDED.title_translated,chapters.title_translated)""",
                     [self._chapter_row(chapter) for chapter in chunk],
                 )
-                for chapter in chunk:
-                    record_chapter_changes(conn, self.project_id, chapter, kind=revision_kind)
-                conn.cursor().executemany(
-                    "DELETE FROM segments WHERE project_id=%s AND chapter_seq=%s",
-                    [(self.project_id, chapter.index) for chapter in chunk],
+                self._save_segments(conn, chunk, revision_kind)
+
+    def _save_segments(
+        self,
+        conn: psycopg.Connection[Any],
+        chapters: list[Chapter],
+        revision_kind: Literal["manual"] | None,
+    ) -> None:
+        # The project state lock serializes writers. Read only the old keys and
+        # translations; PostgreSQL compares the remaining fields locally.
+        previous: dict[int, dict[int, tuple[str | None, str | None]]] = {
+            chapter.index: {} for chapter in chapters
+        }
+        for ci, si, target, draft in conn.execute(
+            """SELECT chapter_seq,seg_seq,target,target_before_polish FROM segments
+               WHERE project_id=%s AND chapter_seq=ANY(%s)""",
+            (self.project_id, list(previous)),
+        ):
+            previous[ci][si] = (target, draft)
+
+        rows = []
+        for chapter in chapters:
+            ci = chapter.index
+            indices = {segment.index for segment in chapter.segments}
+            if len(indices) != len(chapter.segments):
+                raise ValueError(f"Duplicate segment index in chapter {ci}")
+            record_chapter_changes(conn, self.project_id, chapter, previous[ci], kind=revision_kind)
+            # Omission means deletion only relative to a complete chapter, never
+            # relative to a transport chunk. This also handles an empty chapter.
+            removed = previous[ci].keys() - indices
+            if removed:
+                conn.execute(
+                    "DELETE FROM segments WHERE project_id=%s AND chapter_seq=%s AND seg_seq=ANY(%s)",
+                    (self.project_id, ci, list(removed)),
                 )
-                segment_rows = [
-                    self._segment_row(chapter, segment)
-                    for chapter in chunk
-                    for segment in chapter.segments
-                ]
-                if segment_rows:
-                    conn.cursor().executemany(
-                        """INSERT INTO segments(project_id,chapter_seq,seg_seq,source,target,
-                        target_before_polish,kind,anchor,cont,meta,resource_href)
-                        VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
-                        segment_rows,
-                    )
+            for segment in chapter.segments:
+                rows.append({"chapter_seq": ci, **segment.model_dump()})
+                if len(rows) == self._SEGMENT_BATCH_SIZE:
+                    self._merge_segments(conn, rows)
+                    rows = []
+        if rows:
+            self._merge_segments(conn, rows)
+
+    def _merge_segments(self, conn: psycopg.Connection[Any], rows: list[dict]) -> None:
+        """Leave unchanged rows untouched, including during a metadata-only chapter save."""
+        conn.execute(
+            """MERGE INTO segments s
+               USING jsonb_to_recordset(%s) AS incoming(
+                   chapter_seq integer, "index" integer, source text, target text,
+                   target_before_polish text, kind text, anchor text, cont boolean,
+                   meta jsonb, resource_href text)
+               ON s.project_id=%s AND s.chapter_seq=incoming.chapter_seq
+                  AND s.seg_seq=incoming."index"
+               WHEN MATCHED AND
+                   (s.source,s.target,s.target_before_polish,s.kind,s.anchor,s.cont,s.meta,s.resource_href)
+                   IS DISTINCT FROM
+                   (incoming.source,incoming.target,incoming.target_before_polish,incoming.kind,
+                    incoming.anchor,incoming.cont,incoming.meta,incoming.resource_href)
+               THEN UPDATE SET
+                   source=incoming.source, target=incoming.target,
+                   target_before_polish=incoming.target_before_polish, kind=incoming.kind,
+                   anchor=incoming.anchor, cont=incoming.cont, meta=incoming.meta,
+                   resource_href=incoming.resource_href
+               WHEN NOT MATCHED THEN INSERT
+                   (project_id,chapter_seq,seg_seq,source,target,target_before_polish,
+                    kind,anchor,cont,meta,resource_href)
+               VALUES (%s,incoming.chapter_seq,incoming."index",incoming.source,incoming.target,
+                       incoming.target_before_polish,incoming.kind,incoming.anchor,
+                       incoming.cont,incoming.meta,incoming.resource_href)""",
+            (Jsonb(rows), self.project_id, self.project_id),
+        )
 
     def _chapter_row(self, chapter: Chapter) -> tuple:
         translated = getattr(chapter, "title_translated", None) or chapter.meta.get(
@@ -445,21 +493,6 @@ class PostgresStorage:
             chapter.template,
             Jsonb(chapter.meta),
             translated,
-        )
-
-    def _segment_row(self, chapter: Chapter, segment: Segment) -> tuple:
-        return (
-            self.project_id,
-            chapter.index,
-            segment.index,
-            segment.source,
-            segment.target,
-            segment.target_before_polish,
-            segment.kind,
-            segment.anchor,
-            segment.cont,
-            Jsonb(segment.meta),
-            segment.resource_href,
         )
 
     def save_chapter_with_status(self, chapter: Chapter, status: str) -> None:
@@ -716,13 +749,21 @@ class PostgresStorage:
         return f"{start_index}:{count}"
 
     def completed_batch_glossary_keys(self, chapter: int) -> set[str]:
-        rows = self.list_events(event_type="batch_glossary_extracted", limit=0)
+        # Match Python's historical chapter equality without accepting numeric strings.
+        chapters = [Jsonb(chapter)]
+        if chapter in (0, 1):
+            chapters.append(Jsonb(bool(chapter)))
+        with self._conn as conn:
+            rows = conn.execute(
+                """SELECT payload->'start_index',payload->'count' FROM events
+                   WHERE project_id=%s AND type='batch_glossary_extracted'
+                     AND payload->'chapter'=ANY(%s::jsonb[])""",
+                (self.project_id, chapters),
+            ).fetchall()
         return {
-            self.batch_glossary_key(row["start_index"], row["count"])
-            for row in rows
-            if row.get("chapter") == chapter
-            and isinstance(row.get("start_index"), int)
-            and isinstance(row.get("count"), int)
+            self.batch_glossary_key(start, count)
+            for start, count in rows
+            if isinstance(start, int) and isinstance(count, int)
         }
 
     def log_event(self, event: str, **data: Any) -> None:

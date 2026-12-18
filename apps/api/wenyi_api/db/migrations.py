@@ -40,6 +40,19 @@ MIGRATIONS: tuple[Migration, ...] = (
     # The per-chapter manual review flag has no reader or writer left; review
     # findings are dated by the chapter meta instead.
     Migration(version=2, sql="ALTER TABLE chapters DROP COLUMN IF EXISTS review_status"),
+    Migration(
+        version=3,
+        sql="""
+        CREATE INDEX IF NOT EXISTS idx_events_glossary_chapter
+            ON events (project_id, (payload->'chapter')) WHERE type='batch_glossary_extracted';
+        CREATE INDEX IF NOT EXISTS idx_jobs_active_kind
+            ON jobs (project_id, kind, id DESC) WHERE status IN ('queued','running');
+        CREATE INDEX IF NOT EXISTS idx_jobs_workflow
+            ON jobs (project_id, id DESC) WHERE kind <> 'export';
+        CREATE INDEX IF NOT EXISTS idx_jobs_export_owner
+            ON jobs (project_id, (params->'export_id')) WHERE kind='export';
+        """,
+    ),
 )
 
 LATEST_VERSION = MIGRATIONS[-1].version

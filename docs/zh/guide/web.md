@@ -139,6 +139,10 @@ docker compose up -d --force-recreate api worker export-worker
 
 升级前先备份，阅读目标版本的兼容性说明，并完成或暂停活动任务。兼容部署可切换到选定发布版本后运行 `docker compose up -d --build`，再检查服务健康、项目读取和两个队列。
 
+首次升级到 PostgreSQL 数据库结构版本 3 时，需要为事件和任务历史建立索引，期间可能阻塞写入。
+请预留时间，一起升级 API 和两个 Worker。只支持版本 2 的程序会拒绝连接版本 3 的数据库；
+如需回滚，请恢复升级前的配套备份。
+
 **当前 PostgreSQL schema 不迁移旧 Web 架构的项目、策略或状态数据库。** 不要让新安装直接使用旧数据，并假定启动时会自动转换。保留旧服务及其数据卷，为新版使用独立的 Compose project、数据库和卷，例如：
 
 ```bash

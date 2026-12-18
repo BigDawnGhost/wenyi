@@ -139,6 +139,11 @@ Restore the database and file archive as a matching pair. Use a compatible Wenyi
 
 Back up first, read the target release's compatibility notes, and finish or pause active work before recreating services. For a compatible deployment, rebuild and start the selected release with `docker compose up -d --build`, then check service health, project access, and both queues.
 
+Allow time for the first startup of PostgreSQL schema version 3 to index the event
+and job histories. Index creation can block writes. Upgrade the API and both workers
+together. Versions that only support schema 2 refuse to start on schema 3; to roll
+back, restore the matching pre-upgrade backup.
+
 **The current PostgreSQL schema does not migrate the legacy Web architecture's projects, strategies, or state databases.** Do not point a new installation at old data and assume startup will convert it. Preserve the old stack and its volumes; use a separate Compose project, database, and volumes for the new installation, for example:
 
 ```bash

@@ -48,18 +48,11 @@ async def start_job(
     with project_write(pid, projects, storage_for) as (project, _storage):
         if not project.get("source_path"):
             raise HTTPException(409, "upload a source file first")
-        active = next(
-            (
-                row
-                for row in jobs.list_jobs(pid)
-                if row.get("kind") == kind and row.get("status") in {"queued", "running"}
-            ),
-            None,
-        )
-        if active is not None and active.get("run_id"):
+        active = jobs.active_run_id(pid, kind)
+        if active:
             # Idempotent admission: a queued or running task of the same kind already
             # owns this project; reuse it instead of dispatching a duplicate.
-            return {"job_id": active["run_id"], "project_id": pid, "kind": kind}
+            return {"job_id": active, "project_id": pid, "kind": kind}
         run_id = uuid4().hex
         try:
             snapshot = runtime_document(config_for(project))

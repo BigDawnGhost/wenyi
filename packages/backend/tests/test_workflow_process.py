@@ -42,7 +42,7 @@ def test_writer_is_killed_before_publishing_terminal_outcome(tmp_path, shutdown)
         return True
 
     jobs.get_job_by_arq_id.return_value = job
-    jobs.list_jobs.return_value = [job]
+    jobs.latest_workflow_job.return_value = job
     jobs.set_job_status.side_effect = set_status
     dependencies = ExecutionDependencies(
         projects, jobs, lambda _: SqliteStorage(root), telemetry, Mock(), asyncio.to_thread
@@ -138,7 +138,7 @@ def _paused_scenario(tmp_path, *, bound, finish, linger=0.0):
         return True
 
     jobs.get_job_by_arq_id.return_value = job
-    jobs.list_jobs.return_value = [job]
+    jobs.latest_workflow_job.return_value = job
     jobs.set_job_status.side_effect = set_status
     dependencies = ExecutionDependencies(
         projects, jobs, lambda _: SqliteStorage(root), telemetry, Mock(), asyncio.to_thread

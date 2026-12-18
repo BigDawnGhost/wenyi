@@ -261,6 +261,42 @@ def test_export_recovery_marks_orphan_error_without_changing_project(recovery_st
     assert must(dal.get_project(storage.project_id))["status"] == "translating"
 
 
+def test_export_recovery_rolls_back_a_rejected_pair_and_retries(recovery_state, pg_pool):
+    from psycopg.errors import CheckViolation
+
+    storage, recovery = recovery_state
+    export_id, job_id = _aged_export(storage, pg_pool, "rollback-render")
+    with pg_pool.connection() as conn:
+        conn.execute("""ALTER TABLE exports ADD CONSTRAINT reject_error
+                        CHECK (status <> 'error') NOT VALID""")
+    try:
+        with pytest.raises(CheckViolation):
+            asyncio.run(recovery.recover_jobs({"redis": None}))
+        assert must(dal.get_job(job_id))["status"] == "running"
+        assert _export_row(pg_pool, export_id) == ("pending", None)
+    finally:
+        with pg_pool.connection() as conn:
+            conn.execute("ALTER TABLE exports DROP CONSTRAINT reject_error")
+    asyncio.run(recovery.recover_jobs({"redis": None}))
+    job = must(dal.get_job(job_id))
+    assert job["status"] == "error"
+    assert _export_row(pg_pool, export_id) == ("error", job["error"])
+
+
+def test_export_recovery_repairs_only_unlocked_legacy_failure(recovery_state, pg_pool):
+    storage, recovery = recovery_state
+    export_id, job_id = _aged_export(storage, pg_pool, "partial-render", status="error")
+    with pg_pool.connection() as conn:
+        conn.execute("UPDATE jobs SET error='original error' WHERE id=%s", (job_id,))
+    job = dal.get_job(job_id)
+    with storage.export_lock(export_id):
+        asyncio.run(recovery.recover_jobs({"redis": None}))
+        assert _export_row(pg_pool, export_id) == ("pending", None)
+    asyncio.run(recovery.recover_jobs({"redis": None}))
+    assert _export_row(pg_pool, export_id) == ("error", "original error")
+    assert dal.get_job(job_id) == job
+
+
 def test_recovery_preserves_writer_outcome_before_supervisor_publication(recovery_state, pg_pool):
     storage, recovery = recovery_state
     pid = storage.project_id

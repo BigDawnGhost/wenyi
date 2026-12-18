@@ -25,6 +25,7 @@ from typing import Any, Iterator, TypeVar
 from wenyi_backend.context import BackendContext
 from wenyi_backend.execution.runner import WorkflowOutcome, drain, finish_catalog_job
 from wenyi_backend.live_statistics import read_live_statistics
+from wenyi_backend.ports.exports import persisted_export_id
 from wenyi_core.storage.locks import FileLockHandle, StorageBusyError
 
 from . import notices, paths
@@ -462,25 +463,37 @@ class LocalRuntime:
                 await self._task_notice("task_timeout", name, values, run_id, "timeout")
 
     def _interrupt(self, run_id: str, reason: str) -> bool:
-        """Stop one durable job; True only when this call changed its status."""
+        """Stop one durable job or finish its partial failure; True only for a change."""
         job = self.backend.get_job_by_arq_id(run_id)
-        if job is None or job["status"] not in {"queued", "running"}:
+        if job is None:
+            return False
+        is_export = job["kind"] == "export"
+        if job["status"] not in {"queued", "running"} and not (
+            is_export and job["status"] == "error"
+        ):
             return False
         pid = job["project_id"]
+        export_id = persisted_export_id(job["params"]) if is_export else None
+        if is_export and export_id is None:
+            return self.backend.set_job_status(
+                job["id"],
+                "error",
+                error="Export task is missing its persisted export identifier",
+                expected_status={"queued", "running"},
+            )
         try:
             storage = self.backend.storage_for(pid)
         except ProjectLocationUnavailable:
             # Orphan recovery cannot inspect this lock until the library returns.
             return False
-        is_export = job["kind"] == "export"
         try:
             lock = (
-                storage.export_lock(job["params"]["export_id"], blocking=False)
-                if is_export
+                storage.export_lock(export_id, blocking=False)
+                if export_id is not None
                 else storage.lock(blocking=False)
             )
             with lock:
-                if not is_export:
+                if export_id is None:
                     # Re-read under the lock; the writer may have left a receipt.
                     current = self.backend.get_job(job["id"])
                     return (
@@ -492,12 +505,7 @@ class LocalRuntime:
                         )
                         is not None
                     )
-                if not self.backend.set_job_status(
-                    job["id"], "error", error=reason, expected_status={"queued", "running"}
-                ):
-                    return False
-                self.backend.set_export_status(job["params"]["export_id"], "error", error=reason)
-                return True
+                return self.context.exports.fail_export(pid, export_id, reason, job_id=job["id"])
         except BlockingIOError:
             # A live writer must never be declared dead just because its work is slow.
             return False
@@ -506,14 +514,16 @@ class LocalRuntime:
 
     def recover(self, *, startup: bool = False) -> None:
         now = datetime.now(timezone.utc)
-        for job in self.backend.all_jobs():
-            if job["status"] not in {"queued", "running"} or job["run_id"] in self._submitted:
+        for job in self.backend.recoverable_jobs():
+            if job["run_id"] in self._submitted:
                 continue
             if not startup:
                 stamp = datetime.fromisoformat(job["updated_at"])
                 if (now - stamp).total_seconds() < 120:
                     continue
-            self._interrupt(job["run_id"], "The previous local worker stopped; resume saved work.")
+            self._interrupt(
+                job["arq_job_id"], "The previous local worker stopped; resume saved work."
+            )
 
     async def _recover_periodically(self) -> None:
         while not self._stopping.is_set():
