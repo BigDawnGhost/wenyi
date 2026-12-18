@@ -190,7 +190,7 @@ def test_injected_credentials_are_used_per_connection(sdk, monkeypatch):
     assert missing.category == "missing_credential"
 
 
-def test_thinking_profiles_keep_their_minimum_output(sdk):
+def test_thinking_profiles_do_not_force_a_generic_minimum_output(sdk):
     config = _config(
         models={
             "main/big": {"options": {"thinking": True}},
@@ -199,7 +199,7 @@ def test_thinking_profiles_keep_their_minimum_output(sdk):
         }
     )
     probe_connections(config, ("translation.body",))
-    assert sdk.calls[0]["max_completion_tokens"] == 4096
+    assert sdk.calls[0]["max_completion_tokens"] == PROBE_OUTPUT_TOKENS
 
 
 @pytest.mark.parametrize("sdk", [False, True], indirect=True, ids=["normal", "reversed"])

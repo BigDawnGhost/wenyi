@@ -27,6 +27,7 @@ def _check_options(value: Any) -> None:
         "cookies",
         "model",
         "messages",
+        "system",
         "contents",
         "system_instruction",
         "stream",
@@ -36,6 +37,7 @@ def _check_options(value: Any) -> None:
         "response_format",
         "response_mime_type",
         "base_url",
+        "anthropic_version",
         "http_options",
         "client_args",
         "retry_options",
@@ -126,14 +128,19 @@ PROVIDERS = register_providers(
             "orcarouter",
             "orcarouter",
             "OrcaRouterClient",
-            "OpenAICompatibleOptions",
-            "openai_compatible",
+            "OrcaRouterOptions",
         ),
-        ProviderSpec(
-            "ollama", "ollama", "OllamaClient", "OpenAICompatibleOptions", "openai_compatible"
-        ),
-        ProviderSpec("vllm", "vllm", "VLLMClient", "OpenAICompatibleOptions", "openai_compatible"),
+        ProviderSpec("ollama", "ollama", "OllamaClient", "OllamaOptions"),
+        ProviderSpec("vllm", "vllm", "VLLMClient", "VLLMOptions"),
         ProviderSpec("gemini", "gemini", "GeminiClient", "GeminiOptions"),
+        ProviderSpec("anthropic", "anthropic", "AnthropicClient", "AnthropicOptions"),
+        ProviderSpec(
+            "anthropic-compatible",
+            "anthropic_compatible",
+            "AnthropicCompatibleClient",
+            "AnthropicOptions",
+            "anthropic",
+        ),
         ProviderSpec("fake", "fake", "FakeProvider", "FakeOptions"),
     )
 )

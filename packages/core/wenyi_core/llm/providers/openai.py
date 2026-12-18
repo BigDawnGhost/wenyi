@@ -50,7 +50,7 @@ def build_request_kwargs(
 
 
 class OpenAIClient(OpenAICompatibleBaseClient[OpenAIOptions]):
-    thinking_control = effort_control("off", "minimal", "low", "medium", "high", "xhigh")
+    thinking_control = effort_control("off", "minimal", "low", "medium", "high", "xhigh", "max")
     default_base_url = DEFAULT_BASE_URL
     default_api_key_env = DEFAULT_API_KEY_ENV
     requires_api_key = True

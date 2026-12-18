@@ -19,19 +19,69 @@ FALLBACK_API_KEY_ENV = "GOOGLE_API_KEY"
 
 
 def _thinking_value(options: dict[str, Any]) -> str | None:
-    if level := options["thinking_level"]:
+    if level := options.get("thinking_level"):
         return level.lower()
-    budget = options["thinking_budget"]
+    budget = options.get("thinking_budget")
     return f"{budget} tokens" if budget is not None and budget >= 0 else None
 
 
-_THINKING_LEVEL = ThinkingControl(
-    ("low", "high"),
-    lambda level: {"thinking_level": level, "thinking_budget": None},
-    _thinking_value,
-    "extra_body",
-    ("thinking_config", "thinkingConfig"),
+def _thinking_update(level: str) -> dict[str, Any]:
+    return {"thinking_level": level, "thinking_budget": None}
+
+
+# Gemini model generations expose different controls. 2.5 uses thinking_budget; Gemini 3
+# deprecates it; Gemini 4 rejects it. Thinking levels also vary by model, so the route
+# override must not be gated by one global enum.
+_GEMINI_LEVELS = (
+    ("gemini-4-neon", ("low", "medium", "high", "xhigh")),
+    ("gemini-4-hydrogen", ("low", "medium", "high", "xhigh")),
+    ("gemini-4", ("low", "medium", "high")),
+    ("gemini-3.8-flash", ("low", "medium", "high")),
+    ("gemini-3.6-flash", ("minimal", "low", "medium", "high")),
+    ("gemini-3.5-flash-lite", ("minimal", "low", "medium", "high")),
+    ("gemini-3.1-flash-lite-image", ("minimal", "high")),
+    ("gemini-3.1-flash-lite", ("minimal", "low", "medium", "high")),
+    ("gemini-3.1-pro", ("low", "medium", "high")),
+    ("gemini-3-pro", ("low", "high")),
+    ("gemini-3-flash", ("minimal", "low", "medium", "high")),
+    ("gemini-3", ("minimal", "low", "medium", "high")),
 )
+_ALL_LEVELS = ("minimal", "low", "medium", "high", "xhigh")
+
+
+def _model_name(model: str) -> str:
+    return model.removeprefix("models/").lower()
+
+
+def _thinking_generation(model: str) -> str:
+    """Return ``budget``, ``level`` or ``any`` for an unknown Gemini model."""
+    name = _model_name(model)
+    if name.startswith("gemini-2"):
+        return "budget"
+    if name.startswith(("gemini-3", "gemini-4", "gemini-5")):
+        return "level"
+    return "any"
+
+
+def _thinking_levels(model: str) -> tuple[str, ...]:
+    name = _model_name(model)
+    for prefix, levels in _GEMINI_LEVELS:
+        if name.startswith(prefix):
+            return levels
+    return _ALL_LEVELS
+
+
+def _thinking_control(model: str) -> ThinkingControl | None:
+    if _thinking_generation(model) == "budget":
+        # Gemini 2.5 exposes an explicit token budget instead of a level override.
+        return None
+    return ThinkingControl(
+        _thinking_levels(model),
+        _thinking_update,
+        _thinking_value,
+        "extra_body",
+        ("thinking_config", "thinkingConfig", "thinking_level", "thinking_budget"),
+    )
 
 
 class GeminiOptions(BaseModel):
@@ -166,8 +216,8 @@ class GeminiClient(ProviderAdapter):
 
     @classmethod
     def route_thinking(cls, connection: ProviderConfig, model: str) -> ThinkingControl | None:
-        # Gemini 2.x uses a token budget rather than the Gemini 3 thinking levels.
-        return _THINKING_LEVEL if model.removeprefix("models/").startswith("gemini-3") else None
+        # Model generation decides whether a level override or a token budget applies.
+        return _thinking_control(model)
 
     def validate_credentials(self) -> None:
         """Validate Gemini API-key configuration."""
@@ -258,11 +308,21 @@ class GeminiClient(ProviderAdapter):
         if model_config.options.temperature is not None:
             config_kwargs["temperature"] = model_config.options.temperature
 
-        # Apply thinking options.
+        # Apply thinking options for the model generation: 2.5 uses a budget, Gemini 3+
+        # uses a level, and newer generations reject a budget outright.
         if (
             model_config.options.thinking_level is not None
             or model_config.options.thinking_budget is not None
         ):
+            generation = _thinking_generation(model_config.model)
+            if model_config.options.thinking_level is not None and generation == "budget":
+                raise ValueError(
+                    f"{model_config.model} uses thinking_budget; thinking_level requires Gemini 3 or later"
+                )
+            if model_config.options.thinking_budget is not None and generation == "level":
+                raise ValueError(
+                    f"{model_config.model} does not accept thinking_budget; use thinking_level"
+                )
             try:
                 from google.genai import types
 

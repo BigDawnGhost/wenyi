@@ -36,11 +36,11 @@ Each Windows account keeps its own settings and projects in either case. Install
 
 ### Model connections
 
-Open **Settings → Models & connections**. For DeepSeek, OpenAI, Gemini, OpenRouter, OpenCode Go and OrcaRouter:
+Open **Settings → Models & connections**. For DeepSeek, OpenAI, Gemini, Anthropic, OpenRouter, OpenCode Go and OrcaRouter:
 
 1. Choose **Get a key** to open the provider's website, and copy a key.
 2. Paste it next to the provider and press Enter. Wenyi checks the key by reading the model list, which uses no model tokens. A rejected key is not saved; if the provider cannot be reached, the key is saved and marked as unverified.
-3. DeepSeek and Gemini come with a recommended model. For the others, choose at least one model from the list that opens.
+3. DeepSeek, Gemini and Anthropic come with a recommended model. For the others, choose at least one model from the list that opens.
 
 If stages still use a provider without a key, a notice above the list offers to switch them to a model you can use.
 

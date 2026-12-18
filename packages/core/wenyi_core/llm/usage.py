@@ -22,6 +22,7 @@ _REPORTED_FIELDS = {
     "uncached_tokens": "uncached_reported_calls",
     "cache_write_5m_tokens": "cache_write_5m_reported_calls",
     "cache_write_1h_tokens": "cache_write_1h_reported_calls",
+    "thinking_tokens": "thinking_reported_calls",
 }
 _USAGE_FIELDS = (
     *_LEGACY_FIELDS,
@@ -31,6 +32,7 @@ _USAGE_FIELDS = (
     "cache_write_5m_tokens",
     "cache_write_1h_tokens",
     "max_tokens",
+    "thinking_tokens",
     *_REPORTED_FIELDS.values(),
 )
 
@@ -53,6 +55,7 @@ class UsageSample:
     cache_write_5m_tokens: int | None = None
     cache_write_1h_tokens: int | None = None
     max_tokens: int | None = None
+    thinking_tokens: int | None = None
 
     @property
     def cache_unknown_tokens(self) -> int:
@@ -100,6 +103,7 @@ def make_usage_sample(
     cache_write_5m_tokens: int | None = None,
     cache_write_1h_tokens: int | None = None,
     max_tokens: int | None = None,
+    thinking_tokens: int | None = None,
 ) -> UsageSample | None:
     """Build usage from inclusive totals supplied by an adapter, not native wire fields."""
     if usage is None:
@@ -130,6 +134,7 @@ def make_usage_sample(
         cache_write_5m_tokens=cache_write_5m_tokens,
         cache_write_1h_tokens=cache_write_1h_tokens,
         max_tokens=max_tokens,
+        thinking_tokens=thinking_tokens,
     )
 
 
