@@ -336,6 +336,16 @@ def get_job_by_arq_id(arq_job_id: str) -> dict[str, Any] | None:
     return _job_row(row)
 
 
+def active_run_id(pid: str, kind: str) -> str | None:
+    with _conn() as c:
+        row = c.execute(
+            """SELECT run_id FROM jobs WHERE project_id=%s AND kind=%s
+               AND status IN ('queued','running') ORDER BY id DESC LIMIT 1""",
+            (pid, kind),
+        ).fetchone()
+    return row[0] if row else None
+
+
 def latest_workflow_job(pid: str) -> dict[str, Any] | None:
     with _conn() as c:
         row = c.execute(

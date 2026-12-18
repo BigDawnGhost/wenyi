@@ -277,7 +277,8 @@ def test_resume_discards_legacy_context_and_reuses_old_larger_glossary_checkpoin
         return extract(*args, **kwargs)
 
     monkeypatch.setattr(orchestrator._translation, "extract_batch_glossary", record_extraction)
-    assert orchestrator._translation.progress_counts(store, [0]) == (6, 3)
+    before = orchestrator._translation.load_translation_inputs(store, only_chapter=0)
+    assert (before.total, before.done) == (6, 3)
     orchestrator._translation.run(store, book_synopsis="")
     assert [plan.segment_indices for plan in plans] == [(40,), (50,), (60,)]
     assert plans[0].context == "SAVED BODY"
@@ -286,7 +287,8 @@ def test_resume_discards_legacy_context_and_reuses_old_larger_glossary_checkpoin
     assert plans[-1].context == "SAVED BODY\n" + store.load_chapter(0).segments[3].target
     assert extracted == [3, 4, 5]
     assert store.load_chapter(0).segments[:3] == segments[:3]
-    assert orchestrator._translation.progress_counts(store, [0]) == (6, 6)
+    after = orchestrator._translation.load_translation_inputs(store, only_chapter=0)
+    assert (after.total, after.done) == (6, 6)
 
 
 def test_interrupted_run_rebuilds_context_without_retranslating_saved_units(store, monkeypatch):

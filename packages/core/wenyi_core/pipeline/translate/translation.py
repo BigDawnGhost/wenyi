@@ -22,6 +22,7 @@ from wenyi_core.glossary import GlossaryStore
 from wenyi_core.models import Chapter, GlossaryTerm, Segment
 from wenyi_core.models.contexts import annotation_contexts_for_segments
 from wenyi_core.storage import STATUS_DONE, Storage
+from wenyi_core.storage.chapter_reading import ChapterSnapshotReader, read_chapters
 from wenyi_core.text.tokens import render_recent_translations
 
 from ..annotate.docx_styles import DocxStyleService
@@ -35,6 +36,16 @@ from .translation_batch import BatchPlan, BatchResult, TranslationBatchExecutor,
 if TYPE_CHECKING:
     from ..annotate.annotations import AnnotationService
     from ..run.runtime import PipelineRuntime
+
+
+@dataclass
+class _TranslationInputs:
+    targets: list[int]
+    total: int
+    done: int
+    history: dict[tuple[int, int], TranslatedSegmentEvidence]
+    source_corpus: str
+    skipped: set[int]
 
 
 @dataclass
@@ -104,37 +115,29 @@ class TranslationService:
         """
         self._runtime.require_glossary_note_access()
         PipelineConfig.model_validate(self._runtime.config.pipeline.model_dump())
-        manifest = store.load_manifest()
         glossary = store
         style = self._runtime.analyst.style_brief(store.load_analysis() or {})
 
-        if only_chapter is not None:
-            targets = [only_chapter]
-            progress_chapters = targets
-        else:
-            targets = store.pending_chapters()
-            progress_chapters = [chapter["index"] for chapter in manifest.get("chapters", [])]
-
-        total, done = self.progress_counts(store, progress_chapters)
-        translation_history, source_corpus, skipped = self.load_translation_inputs(store)
+        inputs = self.load_translation_inputs(store, only_chapter=only_chapter)
+        total, done = inputs.total, inputs.done
         annotation_context_registry = store.load_annotation_contexts()
         lookahead = Lookahead(store, annotation_context_registry)
         store.log_event(
             "translate_run_started",
             only_chapter=only_chapter,
-            chapters=targets,
+            chapters=inputs.targets,
             total_segments=total,
         )
         try:
-            for ci in targets:
+            for ci in inputs.targets:
                 done = self.translate_chapter(
                     ci,
                     store,
                     glossary,
                     style,
                     book_synopsis,
-                    translation_history=translation_history,
-                    source_corpus=source_corpus,
+                    translation_history=inputs.history,
+                    source_corpus=inputs.source_corpus,
                     annotation_context_registry=annotation_context_registry,
                     lookahead=lookahead,
                     progress=progress,
@@ -144,7 +147,7 @@ class TranslationService:
                 self._runtime.usage.flush(store, scope="chapter")
             # Translate chapter/TOC titles after the body; keep the original book title and use glossary names.
             if not store.pending_chapters():
-                self._titles.run(store, glossary, progress=progress, skipped=skipped)
+                self._titles.run(store, glossary, progress=progress, skipped=inputs.skipped)
                 self._annotations.repair_fallbacks(store, progress=progress)
         finally:
             self._runtime.usage.flush(store, scope="translate")
@@ -155,28 +158,39 @@ class TranslationService:
 
     @staticmethod
     def load_translation_inputs(
-        store: Storage,
-    ) -> tuple[dict[tuple[int, int], TranslatedSegmentEvidence], str, set[int]]:
-        """Read chapters once to rebuild translated-history indices, concatenate the source
-        corpus and find chapters a customization leaves out.
-        """
+        store: Storage, *, only_chapter: int | None = None
+    ) -> _TranslationInputs:
+        """Project progress and whole-book context together, before any callback or write."""
+        targets = [] if only_chapter is None else [only_chapter]
+        from_inventory = isinstance(store, ChapterSnapshotReader)
+        if only_chapter is None and not from_inventory:
+            targets = store.pending_chapters()
+        total = done = 0
         history: dict[tuple[int, int], TranslatedSegmentEvidence] = {}
-        source_parts: list[str] = []
+        sources: dict[int, list[str]] = {}
         skipped: set[int] = set()
-        manifest = store.load_manifest()
-        chapter_indices = sorted(
-            chapter["index"]
-            for chapter in manifest.get("chapters", [])
-            if isinstance(chapter.get("index"), int)
-        )
-        for chapter_index in chapter_indices:
-            chapter = store.load_chapter(chapter_index)
-            if chapter.skipped:
-                skipped.add(chapter_index)
-            segments = chapter.text_segments
-            source_parts.extend(segment.source for segment in segments)
-            TranslationService.update_translation_history(history, chapter_index, 0, segments)
-        return history, "\n".join(source_parts), skipped
+        with read_chapters(store) as chapters:
+            for entry, chapter in chapters:
+                ci = entry["index"]
+                if only_chapter is None and from_inventory and entry["status"] != STATUS_DONE:
+                    targets.append(ci)
+                segments = chapter.text_segments
+                if only_chapter is None or ci == only_chapter:
+                    total += len(segments)
+                    # resume_batches splits at every completed/pending boundary. A saved
+                    # blank contributes to progress even though it is not useful evidence.
+                    done += sum(segment.target is not None for segment in segments)
+                if chapter.skipped:
+                    skipped.add(ci)
+                sources[ci] = [segment.source for segment in segments]
+                TranslationService.update_translation_history(history, ci, 0, segments)
+
+        # Execution follows storage order, but prompt evidence follows numeric chapter order.
+        order = sorted(sources)
+        if order != list(sources):
+            history = dict(sorted(history.items()))
+        corpus = "\n".join(source for ci in order for source in sources[ci])
+        return _TranslationInputs(targets, total, done, history, corpus, skipped)
 
     @staticmethod
     def update_translation_history(
@@ -197,22 +211,6 @@ class TranslationService:
                 source=segment.source,
                 target=target,
             )
-
-    def progress_counts(self, store: Storage, chapter_indices: list[int]) -> tuple[int, int]:
-        """Compute progress from batch checkpoints, starting resume at completed translation
-        counts.
-        Count a batch as done only when every target is not None (blank ``""`` counts). Counting
-        partial batches early would duplicate completion counts if the batch reruns.
-        """
-        total = 0
-        done = 0
-        for ci in chapter_indices:
-            chapter = store.load_chapter(ci)
-            total += len(chapter.text_segments)
-            for batch in self._chapter_batches(chapter):
-                if all(segment.target is not None for segment in batch):
-                    done += len(batch)
-        return total, done
 
     def _chapter_batches(self, chapter: Chapter) -> list[list[Segment]]:
         """Apply source-specific boundaries without changing original text positions."""

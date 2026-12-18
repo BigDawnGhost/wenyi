@@ -139,8 +139,7 @@ CREATE TABLE IF NOT EXISTS events (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_events_project_time ON events (project_id, id DESC);
--- list_events(type=...) is executed once per translated chapter for the glossary
--- checkpoint scan; without a type index that scan is O(accumulated events) per chapter.
+-- Filtered event timeline, newest first.
 CREATE INDEX IF NOT EXISTS idx_events_project_type ON events (project_id, type, id DESC);
 CREATE INDEX IF NOT EXISTS idx_events_manual_paragraph
     ON events (project_id, (payload->>'chapter'), (payload->>'index'), id DESC)

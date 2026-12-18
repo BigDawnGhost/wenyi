@@ -32,7 +32,8 @@ def execution(monkeypatch):
         "status": "queued",
     }
     jobs.get_job_by_arq_id.return_value = job
-    jobs.list_jobs.return_value = [job]
+    jobs.latest_workflow_job.return_value = job
+    jobs.list_jobs.side_effect = AssertionError("Execution must not read the job history")
 
     def claim(identity, status, *, expected_status):
         if job["id"] != identity or job["status"] != expected_status:
@@ -42,7 +43,7 @@ def execution(monkeypatch):
 
     jobs.set_job_status.side_effect = claim
     jobs.finish_workflow.side_effect = lambda pid, jid, *a, **kw: (
-        jobs.list_jobs(pid)[0]["id"] == jid
+        jobs.latest_workflow_job(pid)["id"] == jid
     )
     telemetry = Mock()
     operation = Mock(return_value="done")
@@ -304,24 +305,28 @@ def export_execution():
         "project_id": "project",
         "params": {"export_id": 4},
     }
-    jobs.set_job_status.side_effect = lambda identity, status, **kwargs: (
-        record(f"job:{status}") or True
-    )
 
     def render(request):
         record("render")
         return "complete-output"
 
-    def publish(pid, export_id, output, *, job_id=None):
-        assert job_id == 1
-        record("publish")
+    def transition(action):
+        def write(pid, export_id, *args, job_id):
+            assert (pid, export_id, job_id) == ("project", 4, 1)
+            record(action)
+            return True
+
+        return write
 
     dependencies = exporting.ExportDependencies(
         jobs=jobs,
         storage_for=lambda _: storage,
         render=render,
-        publish=publish,
-        set_status=lambda export_id, status, error=None: record(f"export:{status}"),
+        exports=Mock(
+            claim_export=transition("claim"),
+            publish_export=transition("publish"),
+            fail_export=transition("fail"),
+        ),
     )
     return ExportRequest("project", 4, "run"), dependencies, storage, sequence
 
@@ -329,7 +334,7 @@ def export_execution():
 def test_export_retains_one_lock_through_publication_and_terminal_status(export_execution):
     request, dependencies, storage, sequence = export_execution
     assert exporting.execute(request, dependencies) == 4
-    assert sequence == ["job:running", "export:running", "render", "publish", "unlock"]
+    assert sequence == ["claim", "render", "publish", "unlock"]
     storage.close.assert_called_once()
 
 
@@ -348,10 +353,13 @@ def test_export_failure_keeps_error_writes_under_the_lock(export_execution, stag
     def fail(*args, **kwargs):
         raise OSError("Export failed")
 
-    dependencies = replace(dependencies, **{stage: fail})
+    if stage == "publish":
+        dependencies.exports.publish_export = fail
+    else:
+        dependencies = replace(dependencies, render=fail)
     with pytest.raises(OSError, match="Export failed"):
         exporting.execute(request, dependencies)
-    assert sequence[-3:] == ["job:error", "export:error", "unlock"]
+    assert sequence[-2:] == ["fail", "unlock"]
     storage.close.assert_called_once()
 
 
@@ -397,7 +405,7 @@ def test_export_native_panic_keeps_error_writes_under_the_lock(export_execution)
     dependencies = replace(dependencies, render=fail)
     with pytest.raises(NativePanic, match="native render panicked"):
         exporting.execute(request, dependencies)
-    assert sequence[-3:] == ["job:error", "export:error", "unlock"]
+    assert sequence[-2:] == ["fail", "unlock"]
     storage.close.assert_called_once()
 
 
@@ -520,7 +528,7 @@ def test_late_worker_outcome_cannot_overwrite_a_newer_run(execution, tmp_path, p
         outcome = await asyncio.to_thread(write)
         with closing(SqliteStorage(run_dir)) as probe, probe.lock(blocking=False):
             assert probe.read_artifact("checkpoint.json") == {"run": "run"}
-            dependencies.jobs.list_jobs.return_value = [new, old]
+            dependencies.jobs.latest_workflow_job.return_value = new
             probe.write_artifact("checkpoint.json", {"run": "new-run"})
         return outcome
 

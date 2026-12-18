@@ -2,6 +2,8 @@
 
 import json
 import re
+from collections import Counter
+from contextlib import closing
 
 import pytest
 import wenyi_core as wy
@@ -125,6 +127,54 @@ def test_context_is_rebuilt_from_chapters_without_reading_or_updating_legacy_cac
         store.close()
 
 
+@pytest.mark.parametrize("only_chapter", [None, 1])
+def test_translation_start_reads_one_inventory_and_one_body_per_chapter(
+    tmp_path, config, monkeypatch, only_chapter
+):
+    chapters = [
+        Chapter(index=4, segments=[Segment(index=7, source="Last", target="四")]),
+        Chapter(
+            index=1,
+            segments=[
+                Segment(index=0, source="First", target=""),
+                Segment(index=1, source="More", target="一"),
+            ],
+        ),
+        Chapter(index=3, segments=[Segment(index=0, source="Missing")]),
+        Chapter(
+            index=2, segments=[Segment(index=0, source="Skip", meta={"skip_translation": True})]
+        ),
+    ]
+    with closing(SqliteStorage(str(tmp_path / "run"))) as store:
+        document = Document(source_lang="en", target_lang="zh", fmt="txt", chapters=chapters)
+        manifest = store.stage_document(document, source_hash="a" * 64)
+        manifest["chapters"][1]["status"] = "done"
+        store.save_manifest(manifest)
+        service = Orchestrator(config, client=FakeClient())._translation
+        reads = Counter()
+        read = store.read_artifact
+
+        def count_read(key):
+            reads[key] += 1
+            return read(key)
+
+        def inspect_first_chapter(ci, *args, **kwargs):
+            assert store._readers == 0
+            assert not store._connection().in_transaction
+            assert (kwargs["done"], kwargs["total"]) == ((3, 4) if only_chapter is None else (2, 2))
+            assert list(kwargs["translation_history"]) == [(1, 1), (4, 0)]
+            assert kwargs["source_corpus"] == "First\nMore\nMissing\nLast"
+            assert ci == (4 if only_chapter is None else 1)
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(store, "read_artifact", count_read)
+        monkeypatch.setattr(service, "translate_chapter", inspect_first_chapter)
+        with pytest.raises(KeyboardInterrupt):
+            service.run(store, book_synopsis="", only_chapter=only_chapter)
+        assert reads["manifest.json"] == 1
+        assert all(reads[f"chapters/ch{ch.index}.json"] == 1 for ch in chapters)
+
+
 @pytest.mark.parametrize("target", [None, "", " \n ", " translated "])
 def test_translation_history_rebuild_matches_incremental_updates(tmp_path, target):
     store = FileStorage(str(tmp_path / "state"))
@@ -137,8 +187,8 @@ def test_translation_history_rebuild_matches_incremental_updates(tmp_path, targe
         ],
     )
     store.save_chapter(chapter)
-    store.save_manifest({"chapters": [{"index": 4}]})
-    history, corpus, _ = TranslationService.load_translation_inputs(store)
+    store.save_manifest({"chapters": [{"index": 4, "status": "pending"}]})
+    inputs = TranslationService.load_translation_inputs(store)
     incremental = {}
     TranslationService.update_translation_history(incremental, 4, 0, chapter.text_segments)
 
@@ -151,8 +201,9 @@ def test_translation_history_rebuild_matches_incremental_updates(tmp_path, targe
         if target and target.strip()
         else {}
     )
-    assert history == incremental == expected
-    assert corpus == "source"
+    assert inputs.history == incremental == expected
+    assert inputs.source_corpus == "source"
+    assert (inputs.total, inputs.done) == (1, int(target is not None))
     assert store.load_chapter(4).text_segments[0].target == target
 
 
@@ -169,12 +220,14 @@ def test_translation_inputs_follow_chapter_order_and_text_positions(tmp_path):
                 ],
             )
         )
-    store.save_manifest({"chapters": [{"index": 3}, {"index": "invalid"}, {"index": 1}]})
+    store.save_manifest(
+        {"chapters": [{"index": index, "status": "done"} for index in (3, "invalid", 1)]}
+    )
 
-    history, corpus, _ = TranslationService.load_translation_inputs(store)
+    inputs = TranslationService.load_translation_inputs(store)
 
-    assert list(history) == [(1, 0), (3, 0)]
-    assert corpus == "source 1\npending 1\nsource 3\npending 3"
+    assert list(inputs.history) == [(1, 0), (3, 0)]
+    assert inputs.source_corpus == "source 1\npending 1\nsource 3\npending 3"
 
 
 def test_long_chapter_alignment_reuses_the_translation_view(tmp_path, config, monkeypatch):

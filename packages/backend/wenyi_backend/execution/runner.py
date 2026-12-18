@@ -105,10 +105,7 @@ def current_job(request: ExecutionRequest, dependencies: ExecutionDependencies, 
         or job["status"] != status
     ):
         return None
-    latest = next(
-        (row for row in dependencies.jobs.list_jobs(request.project_id) if row["kind"] != "export"),
-        None,
-    )
+    latest = dependencies.jobs.latest_workflow_job(request.project_id)
     return job if latest and latest["id"] == job["id"] else None
 
 

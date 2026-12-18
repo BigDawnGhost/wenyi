@@ -81,6 +81,41 @@ def test_review_lookup_skips_unrelated_event_history(store):
         conn.set_progress_handler(None, 0)
 
 
+def test_glossary_checkpoint_lookup_is_indexed_by_chapter(store):
+    event = "batch_glossary_extracted"
+    for chapter in (1, 1.0, True):
+        store.log_event(event, chapter=chapter, start_index=0, count=2)
+    store.log_event(event, chapter="1", start_index=4, count=3)
+    store.log_event(event, chapter=1, start_index="5", count=1)
+    store.log_event(event, chapter=1, start_index=6)
+    store.log_event("unrelated", chapter=1, start_index=8, count=2)
+    conn = store._connection()
+    with store.state_lock():
+        conn.executemany(
+            "INSERT INTO artifact_records(key,value) VALUES('events.jsonl',?)",
+            [('{"event":"batch_glossary_extracted","chapter":2,"start_index":0,"count":1}',)]
+            * 4000,
+        )
+    conn.set_progress_handler(lambda: 1, 2000)
+    try:
+        assert store.completed_batch_glossary_keys(1) == {"0:2"}
+        assert store.completed_batch_glossary_keys(3) == set()
+    finally:
+        conn.set_progress_handler(None, 0)
+
+    conn.execute("DROP INDEX glossary_events_by_chapter")
+    with closing(SqliteStorage(store.run_dir, create=False)) as recovery:
+        assert recovery.completed_batch_glossary_keys(1) == {"0:2"}
+        assert not conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE name='glossary_events_by_chapter'"
+        ).fetchone()
+    with closing(SqliteStorage(store.run_dir, create=False, upgrade=True)) as upgraded:
+        assert upgraded.completed_batch_glossary_keys(1) == {"0:2"}
+        assert conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE name='glossary_events_by_chapter'"
+        ).fetchone()
+
+
 def test_run_exit_invalidates_connections_in_reused_threads(store):
     store.write_artifact("probe.json", {"value": 1})
     with ThreadPoolExecutor(max_workers=1) as pool:

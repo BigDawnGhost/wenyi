@@ -152,6 +152,18 @@ Tests that synthesize events must use the displayed project's actual current run
 
 PostgreSQL is the only mutable Web project-state store. `DATA_DIR` holds uploads, parser resources/caches, and export artifacts, not JSON/SQLite copies of chapters, glossary, Review checkpoints, or usage. Storage adapters preserve the shared [pipeline invariants](pipeline.md).
 
+`save_chapters` takes complete chapter images, not patches. Under the project state
+lock it reads old targets for revision history, removes only keys omitted from those
+chapters, and uses PostgreSQL `MERGE` to insert or update changed segments. Transport
+chunks are not deletion boundaries. History, chapter state and segment changes commit
+together; an empty target is distinct from `NULL`.
+
+Schema version 3 adds partial indexes for glossary checkpoints, active jobs, the
+latest workflow and export ownership. For large installations, the indexes in
+`apps/api/wenyi_api/db/migrations.py` can be built ahead of the upgrade with
+`CREATE INDEX CONCURRENTLY` outside a transaction. Verify `pg_index.indisvalid` and
+the definitions before starting the new version; startup skips existing index names.
+
 The API admits durable jobs before enqueueing them. Workflow admission captures the effective configuration for that run, and workers execute that saved snapshot. Preserve project/run identity through admission, execution, callbacks, pause/resume, and terminal status; a late completion or duplicate delivery must not overwrite a newer workflow.
 
 `BackendContext` injects application-owned repositories, storage, telemetry, model construction, and queue ports. ASGI requests, WebSocket handlers, worker entry points, and recovery loops bind their own context. `asyncio.to_thread` and AnyIO propagate it; raw threads need an explicit copied context. Do not introduce a process-global “current platform” selector or let a callback use another application's adapters.
@@ -177,7 +189,7 @@ Keep conflicting starts and edits blocked while a writer can still change checkp
 
 ### Recovery is not a total-runtime timeout
 
-Each worker starts an independent asynchronous recovery loop, so maintenance can run even when all workflow slots are occupied. Every 30 seconds it examines queued/running job rows not updated for more than two minutes:
+Each worker starts an independent asynchronous recovery loop, so maintenance can run even when all workflow slots are occupied. Every 30 seconds it examines queued/running jobs and failed export jobs with an unfinished export. Both must be older than two minutes since their last job update:
 
 1. Try the appropriate project or export session lock without blocking. If another worker holds it, leave the job alone.
 2. Re-read the job under that lock. For queued jobs, check the matching Redis queue before declaring delivery lost.

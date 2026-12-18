@@ -59,6 +59,9 @@ _EVENT_DAY = "substr(json_extract(value, '$.ts'), 1, 10)"
 _MANUAL_EDIT_EVENTS = (
     "key='events.jsonl' AND json_extract(value, '$.event')='manual_translation_edited'"
 )
+_GLOSSARY_EVENTS = (
+    "key='events.jsonl' AND json_extract(value, '$.event')='batch_glossary_extracted'"
+)
 _EVENT_CHAPTER = "json_extract(value, '$.chapter')"
 _EVENT_SEGMENT = "json_extract(value, '$.index')"
 
@@ -260,6 +263,10 @@ class SqliteStorage:
                     "CREATE INDEX IF NOT EXISTS manual_translation_events_segment "
                     f"ON artifact_records({_EVENT_CHAPTER}, {_EVENT_SEGMENT}) "
                     f"WHERE {_MANUAL_EDIT_EVENTS}"
+                )
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS glossary_events_by_chapter "
+                    f"ON artifact_records({_EVENT_CHAPTER}) WHERE {_GLOSSARY_EVENTS}"
                 )
         except BaseException:
             conn.close()
@@ -1213,9 +1220,17 @@ class SqliteStorage:
         return f"{start_index}:{count}"
 
     def completed_batch_glossary_keys(self, chapter: int) -> set[str]:
+        if not self._database_present():
+            return set()
+        with self._read_lock():
+            conn = self._connection()
+            rows = conn.execute(
+                f"SELECT value FROM artifact_records WHERE {_GLOSSARY_EVENTS} AND {_EVENT_CHAPTER}=?",
+                (chapter,),
+            ).fetchall()
         return {
             self.batch_glossary_key(row["start_index"], row["count"])
-            for row in self.list_events(event_type="batch_glossary_extracted", limit=0)
+            for row in (json.loads(value) for (value,) in rows)
             if row.get("chapter") == chapter
             and isinstance(row.get("start_index"), int)
             and isinstance(row.get("count"), int)

@@ -127,6 +127,5 @@ def export_dependencies(context: BackendContext) -> ExportDependencies:
         jobs=context.repository,
         storage_for=context.storage_for,
         render=render,
-        publish=context.exports.publish_export,
-        set_status=context.repository.set_export_status,
+        exports=context.exports,
     )

@@ -34,6 +34,7 @@ from wenyi_core.storage.protocol import Storage
 
 from .live_statistics import StatisticsCache
 from .metrics import Metrics
+from .ports.exports import ExportExecutionStore
 from .ports.jobs import JobCatalog
 from .ports.projects import ProjectCatalog
 
@@ -96,18 +97,13 @@ class ExportAdmission:
     created: bool
 
 
-class ExportStore(Protocol):
+class ExportStore(ExportExecutionStore, Protocol):
     def list_exports(self, pid: str) -> list[dict]: ...
     def admit_export(
         self, pid: str, fmt: str, options: dict, run_id: str, snapshot: dict, *, source: dict
     ) -> ExportAdmission: ...
     def fail_export_admission(self, job_id: int, error: str) -> Any: ...
     def open_export(self, pid: str, export_id: int) -> tuple[BinaryIO, Path]: ...
-    def publish_export(
-        self, pid: str, export_id: int, output: str, *, job_id: int | None = None
-    ) -> None:
-        """Publish the export and complete its job in one catalog transaction."""
-        ...
 
 
 class SourcePaths(Protocol):

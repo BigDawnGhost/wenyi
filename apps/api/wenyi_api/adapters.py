@@ -10,6 +10,7 @@ from wenyi_backend.context import BackendContext, ExportAdmission
 from wenyi_backend.errors import PROJECT_BUSY, PROJECT_NOT_FOUND, ApiError
 from wenyi_backend.export_paths import EXPORT_LIMIT
 from wenyi_backend.metrics import Metrics
+from wenyi_backend.ports.exports import export_transition
 from wenyi_core.llm.factory import build_client
 
 from . import dal
@@ -48,6 +49,7 @@ class PostgresRepository:
     set_job_status = staticmethod(dal.set_job_status)
     finish_workflow = staticmethod(dal.finish_workflow)
     list_jobs = staticmethod(dal.list_jobs)
+    active_run_id = staticmethod(dal.active_run_id)
     latest_workflow_job = staticmethod(dal.latest_workflow_job)
     latest_resumable_job = staticmethod(dal.latest_resumable_job)
     job_review_id = staticmethod(dal.job_review_id)
@@ -262,6 +264,42 @@ class PostgresExports:
         return open_export(
             self.repository.pool, pid, export_id, data_dir=self.repository.settings.data_dir
         )
+
+    def claim_export(self, pid: str, export_id: int, *, job_id: int | None) -> bool:
+        return self._transition_export(pid, export_id, job_id, failure=None)
+
+    def fail_export(self, pid: str, export_id: int, error: str, *, job_id: int | None) -> bool:
+        return self._transition_export(pid, export_id, job_id, failure=error)
+
+    def _transition_export(
+        self, pid: str, export_id: int, job_id: int | None, *, failure: str | None
+    ) -> bool:
+        with self.repository.pool.connection() as conn:
+            export_history_lock(conn, pid)
+            owners = conn.execute(
+                """SELECT id,status,error FROM jobs WHERE project_id=%s AND kind='export'
+                   AND params->'export_id'=to_jsonb(%s::bigint) ORDER BY id FOR UPDATE""",
+                (pid, export_id),
+            ).fetchall()
+            row = conn.execute(
+                "SELECT status FROM exports WHERE project_id=%s AND id=%s FOR UPDATE",
+                (pid, export_id),
+            ).fetchone()
+            if row is None:
+                return False
+            change = export_transition(row[0], owners, job_id, failure=failure)
+            if change is None:
+                return False
+            if change.update_job:
+                conn.execute(
+                    "UPDATE jobs SET status=%s,error=%s,updated_at=now() WHERE id=%s",
+                    (change.status, change.error, job_id),
+                )
+            conn.execute(
+                "UPDATE exports SET status=%s,error=%s WHERE id=%s",
+                (change.status, change.error, export_id),
+            )
+            return True
 
     def publish_export(self, pid, export_id, output, *, job_id=None):
         return publish_export(
