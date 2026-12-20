@@ -83,8 +83,8 @@ def register_inspection_commands(app: typer.Typer, context: ContextAccessor) -> 
         fmt: str | None = typer.Option(None, "--format", help="Actual export format"),
         backend: str = typer.Option("native", "--backend", help="native / babeldoc"),
     ) -> None:
-        """Preview built-in language operations and phase fingerprints without model calls."""
-        from wenyi_core.i18n.languages import require_source_language
+        """Preview the target profile, language operations and fingerprints without model calls."""
+        from wenyi_core.i18n.languages import require_source_language, target_profile_code
 
         try:
             config = context().load_config()
@@ -94,6 +94,7 @@ def register_inspection_commands(app: typer.Typer, context: ContextAccessor) -> 
                 format=fmt or "epub",
                 backend=backend,
             )
+            preview["target_profile"] = target_profile_code(config.target_lang) or "generic"
         except ValueError as error:
             context().console.print(f"[red]Error: {error}[/]")
             raise typer.Exit(1) from None
@@ -113,8 +114,8 @@ def register_inspection_commands(app: typer.Typer, context: ContextAccessor) -> 
             table.add_row(code, entry["english_name"])
         console.print(table)
         console.print(
-            "Set language.source and language.target. The source also accepts auto or any "
-            "other ISO 639 code, such as th, which uses generic source guidance."
+            "Both language.source and language.target also accept ISO 639 codes or English "
+            "names, such as th, Thai or es-MX. Only the source accepts auto."
         )
 
     @app.command(rich_help_panel="State and output")

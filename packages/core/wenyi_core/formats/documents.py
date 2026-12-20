@@ -14,7 +14,7 @@ from os import PathLike, fspath
 from typing import Any
 
 from ..files.source_hash import source_sha256
-from ..i18n.languages import require_language
+from ..i18n.languages import require_target_language
 from ..models.contexts import OBJECT_RELATION, reference_source
 from ..models.document import KIND_HEADING, Chapter, Document, Segment, uses_epub_template
 from ..storage.run_store import ExportSnapshotStore
@@ -123,7 +123,7 @@ def write(
         )
     if bilingual and source == "auto":
         raise ValueError("Bilingual output labels the original text; pass source, such as 'en'")
-    target = require_language(target)
+    target = require_target_language(target)
     units = list(units)
     run_dir = os.path.dirname(os.path.abspath(out)) if cache is None else fspath(cache)
 

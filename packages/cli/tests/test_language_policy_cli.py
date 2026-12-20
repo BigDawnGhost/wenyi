@@ -33,6 +33,24 @@ def test_builtin_policy_diagnostics_need_no_credentials(tmp_path):
     assert config.language_document() == {"source": "ja", "target": "zh-Hant"}
 
 
+@pytest.mark.parametrize(
+    "raw,tag,profile",
+    [("Thai", "th", "generic"), ("es_mx", "es-MX", "es"), ("en-GB", "en-GB", "en-GB")],
+)
+def test_cli_resolves_target_without_rewriting_configuration(tmp_path, raw, tag, profile):
+    path = tmp_path / "config.yaml"
+    original = f"language: {{source: ja, target: {raw}}}\n"
+    path.write_text(original, encoding="utf-8")
+    result = CliRunner().invoke(app, ["--config", str(path), "language-policy"])
+    assert result.exit_code == 0, result.output
+    preview = json.loads(result.output)
+    assert preview["target_profile"] == profile
+    for phase in ("analysis", "translation", "review", "export"):
+        assert preview[phase]["context"]["target"] == tag
+    assert preview["export"]["export"]["language_tag"] == tag
+    assert path.read_text(encoding="utf-8") == original
+
+
 @pytest.mark.parametrize("option", ["--prompt-genre", "--experimental-prompt-genre"])
 def test_prompt_genre_is_invocation_local_and_does_not_change_config(tmp_path, option):
     path = tmp_path / "config.yaml"

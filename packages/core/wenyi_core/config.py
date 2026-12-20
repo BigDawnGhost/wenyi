@@ -10,7 +10,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator, model_validator
 
 from .i18n.genres import DEFAULT_GENRE, Genre, require_genre
-from .i18n.languages import require_language, require_source_language
+from .i18n.languages import require_source_language, require_target_language
 from .i18n.policy.models import Phase, PolicyContext, PolicyPlan, content_hash
 from .i18n.policy.overrides import PromptOverride, apply_overrides
 from .i18n.policy.resolver import resolve_policy
@@ -51,8 +51,8 @@ _DEFAULT_CONFIG_YAML = """\
 # Configure model providers, workflow stages and output here; no code changes are needed.
 
 language:
-  source: auto # auto detects the source language; use an explicit code such as ja / en / ko / ru / de / vi to override
-  target: zh # Target: zh / zh-Hant / en / ja / ko / fr / de / es / it / pt / ru / vi; run languages for the full list
+  source: auto # Detect automatically, or specify an ISO 639 code or English language name
+  target: zh # ISO 639 code or English name, e.g. zh-Hant, th, Thai, sr-Latn or es-MX; no auto
 
 # ── LLM ──────────────────────────────────────────────────────────────────
 llm:
@@ -238,7 +238,7 @@ class LanguageConfig(BaseModel):
     @field_validator("target")
     @classmethod
     def validate_target(cls, value: str) -> str:
-        return require_language(value)
+        return require_target_language(value)
 
 
 class PathsConfig(BaseModel):
@@ -456,7 +456,7 @@ class Config(BaseModel):
     @field_validator("target_lang")
     @classmethod
     def validate_target_lang(cls, value: str) -> str:
-        return require_language(value)
+        return require_target_language(value)
 
     @staticmethod
     def create_default_file(path: str) -> bool:

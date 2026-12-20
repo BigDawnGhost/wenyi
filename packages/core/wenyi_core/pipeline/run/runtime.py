@@ -15,8 +15,8 @@ from wenyi_core import Aligner, Analyst, Polisher, Reviewer, TermExtractor, Tran
 from wenyi_core.config import Config
 from wenyi_core.files.source_hash import source_sha256
 from wenyi_core.i18n.languages import (
-    require_language,
     require_source_language,
+    require_target_language,
     validate_run_languages,
 )
 from wenyi_core.llm.base import LLMClient
@@ -128,7 +128,7 @@ class PipelineRuntime:
         """Apply detected source language to config and all steps after auto detection."""
         resolved = lang or self.config.source_lang
         source = require_source_language(resolved)
-        target = require_language(self.config.target_lang)
+        target = require_target_language(self.config.target_lang)
         if source and target and source == target:
             raise ValueError(
                 f"Source and target languages are identical ({source}); no translation is needed. "

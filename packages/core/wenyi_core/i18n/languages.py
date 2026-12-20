@@ -1,21 +1,17 @@
-"""Built-in language registry, explicit aliases and source/target/pair rules.
-
-Registered languages have their own profiles and may be sources or targets. Any other ISO 639
-language may be a source: it is named from the ISO 639 catalog and receives the generic source
-guidance that ``auto`` also uses.
-"""
+"""Resolve ISO 639 language identities separately from built-in profiles and pair rules."""
 
 from __future__ import annotations
 
 import re
 from functools import lru_cache
+from string import Template
 from typing import Any
 
 from .genres import DEFAULT_GENRE, compose
 from .resources import read_json
 
 # A language subtag, then an optional script and region: th, sr-Latn, es-419, zh-Hant-HK.
-_SOURCE_TAG = re.compile(r"([a-z]{2,3})(?:-([a-z]{4}))?(?:-([a-z]{2}|[0-9]{3}))?")
+_LANGUAGE_TAG = re.compile(r"([a-z]{2,3})(?:-([a-z]{4}))?(?:-([a-z]{2}|[0-9]{3}))?")
 
 
 def supported_languages() -> tuple[str, ...]:
@@ -57,7 +53,7 @@ def _catalog() -> tuple[dict[str, str], dict[str, str], dict[str, str]]:
     return names, codes, by_name
 
 
-def normalize_source_language(code: str) -> str:
+def normalize_iso_language(code: str) -> str:
     """Return a registered code, else a canonical ISO 639 tag, or empty for unknown/auto.
 
     The shortest ISO 639 code is used, scripts and regions are kept rather than truncated,
@@ -68,7 +64,7 @@ def normalize_source_language(code: str) -> str:
         return registered
     _names, codes, by_name = _catalog()
     raw = (code or "").strip().lower().replace("_", "-")
-    match = _SOURCE_TAG.fullmatch(raw)
+    match = _LANGUAGE_TAG.fullmatch(raw)
     if match is not None and match[1] in codes:
         language, script, region = match.groups()
         tag = "-".join(
@@ -82,6 +78,11 @@ def normalize_source_language(code: str) -> str:
     return normalize_language(tag) or tag
 
 
+def normalize_source_language(code: str) -> str:
+    """Normalize an explicit or detected source, returning empty for unknown/auto."""
+    return normalize_iso_language(code)
+
+
 def require_source_language(code: str, *, allow_auto: bool = False) -> str:
     """Validate a source language, accepting registered and other ISO 639 languages."""
     if allow_auto and (not code or code.strip().lower() == "auto"):
@@ -91,6 +92,17 @@ def require_source_language(code: str, *, allow_auto: bool = False) -> str:
         raise ValueError(
             f"Unsupported source language: {code!r}; use an ISO 639 language code or "
             "English name, such as ja, zh-Hant, th or Thai"
+        )
+    return language
+
+
+def require_target_language(code: str) -> str:
+    """Require a specific language; only sources can be detected automatically."""
+    language = normalize_iso_language(code)
+    if not language:
+        raise ValueError(
+            f"Unsupported target language: {code!r}; use an ISO 639 language code or "
+            "English name, such as zh, es-MX, th or Thai"
         )
     return language
 
@@ -134,6 +146,12 @@ def _profile(language: str, ancestors: tuple[str, ...], *, genre: str) -> dict[s
     return {**base, **data, "policy": inherited, "_policy_origins": origins}
 
 
+def _catalog_label(language: str) -> str:
+    base = language.partition("-")[0]
+    name = _catalog()[0][base]
+    return name if language == base else f"{name} ({language})"
+
+
 def source_profile(code: str, *, genre: str = DEFAULT_GENRE) -> dict[str, Any]:
     """Resolve a source profile; languages without one are named and use generic guidance.
 
@@ -153,9 +171,44 @@ def source_profile(code: str, *, genre: str = DEFAULT_GENRE) -> dict[str, Any]:
         "",
     )
     base = profile(registered, genre=genre) if registered else {"policy": {}, "_policy_origins": {}}
-    name = _catalog()[0][parts[0]]
-    name = name if language == parts[0] else f"{name} ({language})"
+    name = _catalog_label(language)
     return {**base, "label": name, "english_name": name}
+
+
+def target_profile_code(language: str) -> str:
+    """Return the matching profile for a canonical target, or empty for generic guidance."""
+    if has_profile(language):
+        return language
+    # Drop only a region, never an explicit script. The bare zh profile mandates
+    # Simplified Chinese, so it is not a safe default for regions such as zh-HK.
+    parent, _, suffix = language.rpartition("-")
+    if not parent or len(suffix) == 4:
+        return ""
+    registered = normalize_language(parent)
+    return "" if registered == "zh" and "-" not in parent else registered
+
+
+def target_profile(code: str, *, genre: str = DEFAULT_GENRE) -> dict[str, Any]:
+    """Borrow compatible writing rules, not the parent's export tag or font policy."""
+    language = require_target_language(code)
+    registered = target_profile_code(language)
+    if registered == language:
+        return profile(language, genre=genre)
+
+    name = _catalog_label(language)
+    generic = read_json("shared/generic_target.json")
+    variant = generic.pop("variant_guidance")
+    if registered:
+        parent = profile(registered, genre=genre)
+        rules = {key: parent[key] for key in generic}
+    else:
+        rules = {
+            key: Template(compose(text, genre=genre)).substitute(target_language=name)
+            for key, text in generic.items()
+        }
+    if "-" in language:
+        rules["target_guidance"] += " " + Template(variant).substitute(tag=language)
+    return {**rules, "label": name, "english_name": name, "policy": {}, "_policy_origins": {}}
 
 
 def label(code: str) -> str:
@@ -165,7 +218,7 @@ def label(code: str) -> str:
 def honorific_rule(src: str, tgt: str) -> str:
     """Select forms-of-address guidance from the language pair, not user configuration."""
     rule = read_json("shared/honorific.json")["rule"]
-    pair = f"{normalize_language(src)}__{require_language(tgt)}"
+    pair = f"{normalize_language(src)}__{require_target_language(tgt)}"
     pairs = read_json("pairs/registry.json")
     if pair in pairs:
         rule = read_json(f"pairs/{pair}.json").get("honorific", rule)
@@ -179,8 +232,8 @@ def validate_run_languages(manifest: dict, source: str, target: str) -> None:
         for key in ("source_lang", "target_lang")
     ):
         raise ValueError("State is missing source_lang or target_lang; create a new translation.")
-    saved_target = require_language(manifest["target_lang"])
-    if saved_target != require_language(target):
+    saved_target = require_target_language(manifest["target_lang"])
+    if saved_target != require_target_language(target):
         raise ValueError(
             f"Saved target language {saved_target} does not match requested {target}. "
             "Use the matching language.target or a separate paths.state_dir."

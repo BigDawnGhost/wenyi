@@ -204,8 +204,7 @@ def test_exact_pairs_and_cross_role_conflicts_need_explicit_resolution(monkeypat
         )
         return value
 
-    # Targets resolve through the resolver's binding, sources through source_profile.
-    monkeypatch.setattr(resolver, "profile", profile)
+    # Both roles read registered guidance through languages.profile.
     monkeypatch.setattr(languages, "profile", profile)
     with pytest.raises(ValueError, match="Conflicting source/target"):
         resolve_policy(PolicyContext("ja", "zh-Hant"))

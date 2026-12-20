@@ -1,0 +1,8 @@
+{
+  "target_guidance": "Write idiomatic ${target_language}. Use natural word order, grammar, register and forms of address. Preserve the source's meaning, tone and stylistic distinctions without copying its syntax.",
+  "variant_guidance": "Follow the writing system and regional conventions specified by the language tag ${tag} consistently, including spelling and vocabulary.",
+  "punctuation_rule": "Use punctuation, spacing, quotation marks and dialogue conventions natural to ${target_language}. Preserve the function, nesting, pairing and expressive repetition of punctuation and symbols.",
+  "title_rule": "Translate titles and section labels by meaning, following the capitalization and numbering conventions of ${target_language}.",
+  "digest_length": "8 concise sentences",
+  "synopsis_length": "18 concise sentences"
+}
