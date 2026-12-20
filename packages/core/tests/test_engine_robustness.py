@@ -322,8 +322,8 @@ def test_a_single_text_or_an_impossible_language_pair_is_refused():
             call()
     with pytest.raises(ValueError, match="both zh"):
         wy.Translator(model, "zh", "zh-CN")
-    with pytest.raises(ValueError, match="(?s)klingon") as caught:
-        wy.Translator(model, "en", "klingon")
+    with pytest.raises(ValueError, match="not-a-language") as caught:
+        wy.Translator(model, "en", "not-a-language")
     assert "\n" not in str(caught.value)
 
 

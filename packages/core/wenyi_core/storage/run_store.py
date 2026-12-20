@@ -33,7 +33,7 @@ from typing import Any
 from ..files.atomic_write import write_text_atomic
 from ..files.io_path import to_io_path
 from ..files.source_hash import source_sha256
-from ..i18n.languages import require_language, validate_run_languages
+from ..i18n.languages import require_target_language, validate_run_languages
 from ..models.document import Chapter, Document
 from ..timing import save_timing
 from .artifacts import FileArtifacts
@@ -89,8 +89,8 @@ def _cap_slug(slug: str) -> str:
 
 def translation_run_dir(state_dir: str, title: str, target_lang: str) -> str:
     """Use the same target-isolated layout for every translation language."""
-    target = require_language(target_lang)
-    return os.path.join(state_dir, slugify(title), "targets", target)
+    target = require_target_language(target_lang)
+    return os.path.join(state_dir, slugify(title), "targets", escape_reserved(target))
 
 
 def resolve_file_run_dir(
@@ -102,9 +102,9 @@ def resolve_file_run_dir(
     actual_sha256: str,
 ) -> str:
     """Select one CLI target directory, without opening a store or changing either path."""
-    target = require_language(target_lang)
+    target = require_target_language(target_lang)
     short = translation_run_dir(state_dir, title, target)
-    legacy = os.path.join(state_dir, _uncapped_slug(title), "targets", target)
+    legacy = os.path.join(state_dir, _uncapped_slug(title), "targets", escape_reserved(target))
     use_legacy = legacy != short and _run_dir_exists(legacy, legacy_probe=True)
     if use_legacy and _run_dir_exists(short):
         raise ValueError(

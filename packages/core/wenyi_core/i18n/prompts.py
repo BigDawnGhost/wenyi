@@ -29,7 +29,7 @@ def render(
     src = languages.require_source_language(src, allow_auto=True)
     if plan is None:
         plan = resolve_policy(PolicyContext(src, tgt))
-    if plan.context.source != src or plan.context.target != languages.require_language(tgt):
+    if plan.context.source != src or plan.context.target != languages.require_target_language(tgt):
         raise ValueError("Prompt language policy does not match the requested direction")
     values = dict(plan.prompt_values)
     if name in {

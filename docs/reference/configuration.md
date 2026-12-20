@@ -61,7 +61,7 @@ platform guides, especially [Desktop](../guide/desktop.md).
 | Setting | Default | Values / meaning |
 |---|---|---|
 | `language.source` | `auto` | Model-based detection, or an explicit language code. |
-| `language.target` | `zh` | A supported code; `auto` is not allowed. |
+| `language.target` | `zh` | Explicit language code or English name; `auto` is not allowed. |
 
 ```yaml
 language:
@@ -83,14 +83,18 @@ aliases include `zh-Hans` / `zh-CN` → `zh`, `zh-TW` → `zh-Hant`,
 `ja-JP` → `ja`, `ko-KR` → `ko`, and `vi-VN` → `vi`. Registered script/region
 variants are preserved rather than truncated.
 
-The source, whether configured or detected, may also be any other ISO 639
-language: a two- or three-letter code such as `th`, `ar` or `yue`, optionally with
-a script or region (`sr-Latn`, `es-MX`), or its English name. Wenyi uses the
-shortest ISO code, so `tha` and `Thai` become `th`. Such a source has no built-in
-profile; prompts name the language and use the generic source guidance, as
-`auto` does. A tag that extends a built-in language, such as `es-MX`, keeps that
-language's source guidance. Targets must be built-in languages. Unrecognized codes
-and identical source/target languages after normalization/detection are rejected.
+The CLI and Python SDK accept any language in the ISO 639 catalog as **source
+or target**. Use a two- or three-letter code (`th`, `ar`, `yue`), optionally with
+a script or region (`sr-Latn`, `es-MX`), or an English name. For example,
+`language: {source: auto, target: Thai}` translates into Thai. Quote codes such
+as `"no"` and `"yes"` in YAML so they are not read as booleans. Web and Desktop
+project creation still limits targets to the built-in profiles above.
+
+`tha` and `Thai` normalize to `th` and share the same translation state. Prompts
+name languages without a profile and use generic guidance. Variants can reuse
+compatible guidance: `es-MX` uses Spanish writing rules but keeps its Mexican
+language tag in prompts, state and exports. Unrecognized codes and identical
+source/target languages after normalization or detection are rejected.
 
 Translation is direct between the selected languages, with no Chinese pivot.
 Generated descriptive metadata is requested in the target language; original

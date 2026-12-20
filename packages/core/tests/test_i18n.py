@@ -23,8 +23,10 @@ from wenyi_core.i18n.languages import (
     normalize_language,
     normalize_source_language,
     profile,
+    require_target_language,
     source_profile,
     supported_languages,
+    target_profile,
     validate_run_languages,
 )
 from wenyi_core.i18n.policy.models import PolicyContext
@@ -121,23 +123,37 @@ def test_unknown_target_is_rejected_before_work():
         ("", ""),
     ],
 )
-def test_source_languages_cover_iso_639_without_truncating_tags(raw, expected):
+def test_languages_cover_iso_639_without_truncating_tags(raw, expected):
     assert normalize_source_language(raw) == expected
+    if expected:
+        assert require_target_language(raw) == expected
+    else:
+        with pytest.raises(ValueError, match="Unsupported target language"):
+            require_target_language(raw)
 
 
 def test_registered_codes_win_over_the_iso_catalog():
     for code in supported_languages():
         assert normalize_source_language(code) == code
         assert source_profile(code) == profile(code)
+        assert target_profile(code) == profile(code)
     # Codes are checked before names, so "ak" stays Akan rather than a language named Ak.
     assert normalize_source_language("ak") == "ak"
 
 
-def test_source_without_profile_is_accepted_only_as_source():
-    config = Config.from_dict({"language": {"source": "Thai", "target": "zh"}})
-    assert config.source_lang == "th"
-    with pytest.raises(ValueError, match="Unsupported language"):
-        Config.from_dict({"language": {"source": "en", "target": "th"}})
+def test_languages_without_profiles_are_accepted_in_both_directions():
+    config = Config.from_dict({"language": {"source": "Thai", "target": "Arabic"}})
+    assert config.language_document() == {"source": "th", "target": "ar"}
+    plan = config.language_policy()
+    assert "translating Thai fiction into Arabic" in render(
+        "translator_system", src="th", tgt="ara", plan=plan
+    )
+    assert "Arabic" in dict(plan.prompt_values)["metadata_guidance"]
+    alias = Config(source_lang="th", target_lang="ara")
+    assert plan.fingerprint == alias.language_policy().fingerprint
+    validate_run_languages({"source_lang": "th", "target_lang": "ar"}, "Thai", "ara")
+    with pytest.raises(ValueError, match="does not match"):
+        validate_run_languages({"source_lang": "th", "target_lang": "ar"}, "th", "ar-EG")
     with pytest.raises(ValueError, match="(?i)ISO 639"):
         Config.from_dict({"language": {"source": "xx", "target": "zh"}})
     validate_run_languages({"source_lang": "th", "target_lang": "zh"}, "Thai", "zh")
@@ -157,6 +173,30 @@ def test_source_without_profile_uses_generic_guidance_under_its_own_name():
     assert mexican["source_guidance"] == profile("es")["source_guidance"]
     assert source_profile("zh-Hant-HK")["source_guidance"] == profile("zh-Hant")["source_guidance"]
     assert "source_guidance" not in source_profile("sr-Latn")
+
+
+@pytest.mark.parametrize("genre", ["literary", "academic"])
+def test_target_variants_keep_their_identity_and_only_borrow_compatible_writing_rules(genre):
+    for tag, parent in (("es-MX", "es"), ("zh-Hant-HK", "zh-Hant")):
+        rules = target_profile(tag, genre=genre)
+        assert profile(parent, genre=genre)["target_guidance"] in rules["target_guidance"]
+        assert tag in rules["target_guidance"]
+        assert tag in rules["english_name"]
+        assert _epub_lang(tag) == tag
+    for tag in ("zh-HK", "zh-Latn", "sr-Latn"):
+        plan = resolve_policy(PolicyContext("en", tag, genre=genre))
+        values = dict(plan.prompt_values)
+        assert tag in values["target_guidance"]
+        assert tag in values["metadata_guidance"]
+        assert "Simplified Chinese" not in values["lang_guidance"]
+        assert plan.export.language_tag == tag
+        assert plan.export.target_font is None
+
+
+@pytest.mark.parametrize("code", ["con", "aux", "prn", "nul"])
+def test_reserved_language_codes_are_escaped_only_on_disk(tmp_path, code):
+    assert Path(translation_run_dir(str(tmp_path), "book", code)).name == f"_{code}"
+    assert _epub_lang(code) == code
 
 
 def test_detected_language_without_profile_translates_reviews_exports_and_resumes(tmp_path):
@@ -202,7 +242,7 @@ def test_detected_language_without_profile_translates_reviews_exports_and_resume
         Orchestrator(Config.from_dict(settings), client=client).run(str(path))
 
 
-@pytest.mark.parametrize("target_order", [("zh", "ja"), ("ja", "zh")])
+@pytest.mark.parametrize("target_order", [("zh", "ja"), ("ja", "zh"), ("es", "es-MX")])
 def test_book_targets_have_independent_state_and_output(target_order):
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
@@ -231,7 +271,10 @@ def test_book_targets_have_independent_state_and_output(target_order):
             assert translation_run_dir(str(root / "state"), "book", target) == run_dir
 
 
-@pytest.mark.parametrize("source,target", list(permutations(("zh", "en", "ja", "vi"), 2)))
+@pytest.mark.parametrize(
+    "source,target",
+    list(permutations(("zh", "en", "ja", "vi"), 2)) + [("vi", "th"), ("th", "ar"), ("en", "es-MX")],
+)
 def test_direct_translation_polishing_review_and_resume(source, target):
     """Exercise language directions through services, persistence, export and resume; Fake does not
     prove quality.
@@ -241,8 +284,11 @@ def test_direct_translation_polishing_review_and_resume(source, target):
         "en": 'The door opened. "Hello!"',
         "ja": "扉が開いた。「こんにちは！」",
         "vi": "Cánh cửa mở ra. “Xin chào!”",
+        "th": "ประตูเปิดออก",
+        "ar": "انفتح الباب.",
+        "es-MX": "Se abrió la puerta.",
     }[target]
-    target_label = profile(target)["label"]
+    target_label = target_profile(target)["label"]
 
     def handler(messages, tier, json_mode):
         system, user = messages[0]["content"], messages[-1]["content"]
@@ -256,7 +302,7 @@ def test_direct_translation_polishing_review_and_resume(source, target):
             return json.dumps({"style_guide": "Keep the narrator's voice.", "characters": []})
         if "literary translator" in system:
             assert f"into {target_label}" in system
-            assert profile(source)["label"] in system
+            assert source_profile(source)["label"] in system
             return json.dumps({"translations": [translated] * n})
         if "prose editor" in system:
             assert f"{target_label} prose editor" in system
@@ -280,6 +326,7 @@ def test_direct_translation_polishing_review_and_resume(source, target):
             "en": "The door opened.",
             "ja": "扉が開いた。",
             "vi": "Cánh cửa mở ra.",
+            "th": "ประตูเปิดออก",
         }[source]
         path.write_text(f"# One\n\n{original}\n", encoding="utf-8")
         config = Config.from_dict(
@@ -343,7 +390,7 @@ def test_direct_translation_polishing_review_and_resume(source, target):
         assert len(client.calls) == calls_before
 
 
-@pytest.mark.parametrize("target", supported_languages())
+@pytest.mark.parametrize("target", (*supported_languages(), "th", "sr-Latn", "es-MX"))
 def test_every_profile_renders_all_tasks_without_missing_fields(target):
     root = Path(__file__).resolve().parents[1] / "wenyi_core/i18n/data/tasks"
     paths = sorted(root.glob("*.txt"))
@@ -442,6 +489,7 @@ def test_language_list_needs_no_api_and_reads_packaged_templates():
         assert "en-GB" in result.output
         assert "vi" in result.output
         assert "Vietnamese" in result.output
+        assert "ISO 639" in result.output
         validate.assert_not_called()
 
 
@@ -464,14 +512,15 @@ def test_cli_invalid_yaml_is_a_concise_error(command):
         assert str(diagnostic) in result.stderr
 
 
-def test_partial_non_chinese_run_resumes_without_retranslating_saved_batch():
+@pytest.mark.parametrize("target", ["en", "Thai"])
+def test_partial_non_chinese_run_resumes_without_retranslating_saved_batch(target):
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         source = root / "novel.txt"
         source.write_text("第一段已经完成。\n\n第二段在中断后继续。\n", encoding="utf-8")
         config = Config.from_dict(
             {
-                "language": {"source": "zh", "target": "en"},
+                "language": {"source": "zh", "target": target},
                 "paths": {"state_dir": str(root / "state")},
                 "segment": {"max_tokens_per_batch": 10},
                 "pipeline": {"polish": False, "book_understanding": False},
@@ -507,6 +556,8 @@ def test_partial_non_chinese_run_resumes_without_retranslating_saved_batch():
                 return '{"terms":[]}'
             return routing_handler(messages, tier, json_mode)
 
+        if target == "Thai":
+            config = Config.model_validate({**config.model_dump(), "target_lang": "tha"})
         resumed = Orchestrator(config, client=FakeClient(handler=resume_handler)).run(str(source))
         assert [s.target for s in resumed.load_chapter(0).text_segments] == [
             "The first paragraph is complete.",

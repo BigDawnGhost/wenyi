@@ -6,7 +6,7 @@ import os
 import re
 
 from ...files.export_paths import bilingual_out_path as bilingual_out_path
-from ...i18n.languages import require_language
+from ...i18n.languages import require_target_language
 from ...i18n.policy.models import PolicyContext
 from ...i18n.policy.resolver import resolve_policy
 from ...models.document import Chapter, Segment, supports_pdf_export
@@ -75,7 +75,7 @@ def _default_out(
         # Available for explicit callers; default assembly does not pass a translated book title.
         return os.path.join(output_dir, _sanitize_filename(title) + ext)
     base, _ = os.path.splitext(source_path)
-    suffix = f".{require_language(target_lang)}{'-bi' if bilingual else ''}"
+    suffix = f".{require_target_language(target_lang)}{'-bi' if bilingual else ''}"
     return os.path.join(
         output_dir,
         f"{os.path.basename(base)}{suffix}{ext}",
@@ -226,4 +226,4 @@ def _manifest_target_lang(manifest: dict) -> str:
     raw = manifest.get("target_lang")
     if not isinstance(raw, str) or not raw:
         raise ValueError("State is missing target_lang; create a new translation.")
-    return require_language(raw)
+    return require_target_language(raw)

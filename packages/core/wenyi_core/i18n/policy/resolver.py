@@ -11,10 +11,10 @@ from ...models.agent_tools import BODY_TOOLS, NOTE_TOOLS, REVIEW_TOOLS, describe
 from ..genres import compose, require_genre
 from ..languages import (
     honorific_rule,
-    profile,
-    require_language,
     require_source_language,
+    require_target_language,
     source_profile,
+    target_profile,
 )
 from ..resources import read_json, read_text
 from .models import (
@@ -87,13 +87,11 @@ def sort_operations(
     return tuple(result)
 
 
-def _rules(context: PolicyContext) -> dict[str, str]:
+def _rules(context: PolicyContext, source: dict, target: dict) -> dict[str, str]:
     common = {
         key: compose(value, genre=context.genre)
         for key, value in read_json("shared/guidance.json").items()
     }
-    target = profile(context.target, genre=context.genre)
-    source = source_profile(context.source, genre=context.genre) if context.source != "auto" else {}
     source_guidance = source.get("source_guidance", common["source"])
     target_guidance = "\n".join(
         (target["target_guidance"], read_text("shared/target_language.txt").strip())
@@ -156,7 +154,7 @@ def resolve_policy(
     context = replace(
         context,
         source=require_source_language(context.source, allow_auto=True),
-        target=require_language(context.target),
+        target=require_target_language(context.target),
         genre=require_genre(context.genre),
     )
     if (
@@ -185,10 +183,12 @@ def resolve_policy(
     }
     metadata: dict[str, str] = {"language_tag": context.target, "about_locale": "en"}
     conflicts: set[str] = set()
-    for role, code in (("source", context.source), ("target", context.target)):
-        if code == "auto":
-            continue
-        language = (source_profile if role == "source" else profile)(code, genre=context.genre)
+    source = source_profile(context.source, genre=context.genre) if context.source != "auto" else {}
+    target = target_profile(context.target, genre=context.genre)
+    for role, code, language in (
+        ("source", context.source, source),
+        ("target", context.target, target),
+    ):
         policy = language.get("policy", {})
         role_bindings = {
             key: OperationBinding.model_validate(value)
@@ -301,7 +301,7 @@ def resolve_policy(
         font,
     )
     templates = _templates(context)
-    rules = {} if context.phase == "export" else _rules(context)
+    rules = {} if context.phase == "export" else _rules(context, source, target)
     used = used_rule_keys(templates)
     effective_rules = {key: value for key, value in rules.items() if key in used}
     if any(

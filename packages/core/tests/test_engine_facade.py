@@ -288,7 +288,8 @@ def test_precise_translation_uses_the_same_prompt_and_references():
         (lambda: engine(readings="loud"), ValueError, "Unknown readings"),
         (lambda: engine(genre="novel"), ValueError, "genre"),
         (lambda: wy.Engine(ScriptedModel(), "en", "en"), ValueError, "both en"),
-        (lambda: wy.Engine(ScriptedModel(), "en", "klingon"), ValueError, "klingon"),
+        (lambda: wy.Engine(ScriptedModel(), "Thai", "tha"), ValueError, "both th"),
+        (lambda: wy.Engine(ScriptedModel(), "en", "auto"), ValueError, "auto"),
     ],
 )
 def test_choices_that_cannot_work_are_reported_at_once(make: Callable, error, message):
@@ -299,9 +300,11 @@ def test_choices_that_cannot_work_are_reported_at_once(make: Callable, error, me
 # Projects opened by an engine.
 
 
-def test_a_document_is_read_translated_and_written(tmp_path):
+@pytest.mark.parametrize("target", ["zh", "Klingon"])
+def test_a_document_is_read_translated_and_written(tmp_path, target):
     write_book(tmp_path / "book.epub")
-    one = engine()
+    one = wy.Engine(ScriptedModel(locate=locate), "en", target)
+    assert one.target == ("tlh" if target == "Klingon" else "zh")
 
     def wanted(unit):
         return unit.meta["chapter_title"] != "Part Two: Return"
