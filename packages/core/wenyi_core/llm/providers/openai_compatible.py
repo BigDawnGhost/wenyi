@@ -45,6 +45,7 @@ class OpenAICompatibleOptions(BaseModel):
     thinking: bool = False
     reasoning_effort: str = "high"
     json_response_fallback: Literal["none", "reasoning_content"] = "none"
+    stream: bool = False
     request_overrides: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -77,7 +78,7 @@ def build_request_kwargs(
     reasoning_style: ReasoningStyle = "none",
 ) -> dict[str, Any]:
     """Build compatible request arguments according to the configured reasoning dialect."""
-    kwargs = base_request_kwargs(model_config.model, messages, json_mode=json_mode)
+    kwargs = base_request_kwargs(model_config.model, messages, json_mode=json_mode, stream=model_config.options.stream)
     reasoning_kwargs, extra_body = _reasoning_body(
         model_config.options,
         reasoning_style,
