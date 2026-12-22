@@ -63,7 +63,7 @@ def build_request_kwargs(
        messages,
        json_mode=json_mode,
        stream=model_config.options.stream,
-   )    
+   )
     extra_body: dict[str, Any] = {
         "thinking": {"type": "enabled" if model_config.options.thinking else "disabled"}
     }
