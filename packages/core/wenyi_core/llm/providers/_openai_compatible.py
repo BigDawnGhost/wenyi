@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from abc import abstractmethod
+from types import SimpleNamespace
 from typing import Any, Generic, TypeVar
 
 from pydantic import BaseModel
@@ -27,6 +28,7 @@ def base_request_kwargs(
     messages: Messages,
     *,
     json_mode: bool,
+    stream: bool = False,
 ) -> dict[str, Any]:
     """Build base Chat Completions arguments and add explicit JSON instructions when requested."""
     request_messages = messages
@@ -53,7 +55,7 @@ def base_request_kwargs(
     kwargs: dict[str, Any] = {
         "model": model,
         "messages": request_messages,
-        "stream": False,
+        "stream": stream,
     }
     if json_mode:
         kwargs["response_format"] = {"type": "json_object"}
@@ -189,14 +191,48 @@ class OpenAICompatibleBaseClient(ProviderAdapter, Generic[OptionsT]):
         if response_format is not None:
             kwargs["response_format"] = response_format
         response = self._ensure_client().chat.completions.create(**kwargs)
-        context.record_usage(
-            self._normalize_usage(getattr(response, "usage", None), max_tokens=context.max_tokens)
-        )
-        choice = response.choices[0]
-        message = choice.message
-        raw_content = getattr(message, "content", None)
-        content = raw_content if isinstance(raw_content, str) else ""
-        finish_reason = str(getattr(choice, "finish_reason", "")).lower()
+        if kwargs.get("stream") and not hasattr(response, "choices"):
+            usage: Any = None
+            content_parts: list[str] = []
+            reasoning_parts: list[str] = []
+            finish_reason = ""
+            for chunk in response:
+                chunk_usage = getattr(chunk, "usage", None)
+                if chunk_usage is not None:
+                    usage = chunk_usage
+                choices = getattr(chunk, "choices", None) or ()
+                if not choices:
+                    continue
+                choice = choices[0]
+                chunk_finish_reason = getattr(choice, "finish_reason", None)
+                if chunk_finish_reason:
+                    finish_reason = str(chunk_finish_reason).lower()
+                delta = getattr(choice, "delta", None)
+                if delta is None:
+                    continue
+                delta_content = getattr(delta, "content", None)
+                if isinstance(delta_content, str):
+                    content_parts.append(delta_content)
+                delta_reasoning = getattr(delta, "reasoning_content", None)
+                if isinstance(delta_reasoning, str):
+                    reasoning_parts.append(delta_reasoning)
+            context.record_usage(
+                self._normalize_usage(usage, max_tokens=context.max_tokens)
+            )
+            content = "".join(content_parts)
+            message = SimpleNamespace(
+                content=content,
+                reasoning_content="".join(reasoning_parts) or None,
+            )
+        else:
+            context.record_usage(
+                self._normalize_usage(getattr(response, "usage", None), max_tokens=context.max_tokens)
+            )
+            choice = response.choices[0]
+            message = choice.message
+            raw_content = getattr(message, "content", None)
+            content = raw_content if isinstance(raw_content, str) else ""
+            finish_reason = str(getattr(choice, "finish_reason", "")).lower()
         if finish_reason == "length":
             # Truncated output is not a complete answer; never treat a mid-sentence cut as success.
             raise TruncatedResponseError(
