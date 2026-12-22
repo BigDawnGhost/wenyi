@@ -27,6 +27,7 @@ class OpenAIOptions(BaseModel):
 
     thinking: bool = True
     reasoning_effort: str = "high"
+    stream: bool = False
     extra_body: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -38,7 +39,7 @@ def build_request_kwargs(
     max_tokens: int | None = None,
 ) -> dict[str, Any]:
     """Build OpenAI request arguments and limit output with max_completion_tokens."""
-    kwargs = base_request_kwargs(model_config.model, messages, json_mode=json_mode)
+    kwargs = base_request_kwargs(model_config.model, messages, json_mode=json_mode), stream=model_config.options.stream
     kwargs["reasoning_effort"] = (
         model_config.options.reasoning_effort if model_config.options.thinking else "none"
     )
