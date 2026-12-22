@@ -58,12 +58,12 @@ def build_request_kwargs(
     max_tokens: int | None = None,
 ) -> dict[str, Any]:
     """Convert generic arguments into DeepSeek thinking-mode request parameters."""
-   kwargs = base_request_kwargs(
-       model_config.model,
-       messages,
-       json_mode=json_mode,
-       stream=model_config.options.stream,
-   )
+    kwargs = base_request_kwargs(
+        model_config.model,
+        messages,
+        json_mode=json_mode,
+        stream=model_config.options.stream,
+    )
     extra_body: dict[str, Any] = {
         "thinking": {"type": "enabled" if model_config.options.thinking else "disabled"}
     }
