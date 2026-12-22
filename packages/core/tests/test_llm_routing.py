@@ -312,19 +312,20 @@ def test_dynamic_output_hint_respects_explicit_profile_cap(monkeypatch):
     assert requested == [256]
     config = Config.from_dict({"llm": {"preset": "deepseek"}})
     assert resolve_routes(config.llm)["synopsis.chapter"].max_output_tokens is None
-    with pytest.raises(ValueError, match="Thinking mode"):
-        Config.from_dict(
-            {
-                "llm": {
-                    "preset": "deepseek",
-                    "models": {
-                        "deepseek/x": {
-                            "max_output_tokens": 600,
-                        }
-                    },
-                }
+    # Output caps are provider-owned now; thinking mode no longer forces a 4096 floor.
+    limited = Config.from_dict(
+        {
+            "llm": {
+                "preset": "deepseek",
+                "models": {
+                    "deepseek/x": {
+                        "max_output_tokens": 600,
+                    }
+                },
             }
-        )
+        }
+    )
+    assert limited.llm.models["deepseek/x"].max_output_tokens == 600
 
 
 @pytest.mark.parametrize("thinking", [False, True])
@@ -365,7 +366,11 @@ def test_workflow_wire_limits_match_profile_or_provider_defaults(kind, explicit)
         }
     )
     client = RoutedLLMClient(config)
-    assert all(route.max_output_tokens == explicit for route in client.routes.values())
+    # Messages API requires max_tokens, so Anthropic supplies a provider default.
+    expected_limit = (
+        explicit if explicit is not None else (8192 if kind.startswith("anthropic") else None)
+    )
+    assert all(route.max_output_tokens == expected_limit for route in client.routes.values())
     requests = []
     events = []
     client.set_event_sink(lambda event, **data: events.append(data))
@@ -378,24 +383,51 @@ def test_workflow_wire_limits_match_profile_or_provider_defaults(kind, explicit)
             candidates=[SimpleNamespace(finish_reason="STOP")],
         )
 
+    class _Response:
+        def __init__(self, payload):
+            self._payload = payload
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return self._payload
+
+    def http_post(path, json):
+        requests.append(json)
+        if kind == "ollama":
+            return _Response({"message": {"content": "ok"}, "done_reason": "stop"})
+        return _Response(
+            {
+                "content": [{"type": "text", "text": "ok"}],
+                "stop_reason": "end_turn",
+                "usage": {"input_tokens": 1, "output_tokens": 1},
+            }
+        )
+
     client.adapter("remote")._client = SimpleNamespace(
         chat=SimpleNamespace(completions=SimpleNamespace(create=request)),
         models=SimpleNamespace(generate_content=request),
+        post=http_post,
     )
     for operation in ("synopsis.chapter", "synopsis.book", "annotation.align"):
         assert client.complete([{"role": "user", "content": "source"}], operation=operation) == "ok"
     assert len(requests) == 3
     for kwargs in requests:
-        payload = kwargs["config"] if kind == "gemini" else kwargs
-        key = {"gemini": "max_output_tokens", "openai": "max_completion_tokens"}.get(
-            kind, "max_tokens"
-        )
-        if explicit is None:
-            assert not {"max_tokens", "max_completion_tokens", "max_output_tokens"} & payload.keys()
+        if kind == "gemini":
+            payload, key = kwargs["config"], "max_output_tokens"
+        elif kind == "openai":
+            payload, key = kwargs, "max_completion_tokens"
+        elif kind == "ollama":
+            payload, key = kwargs.get("options", {}), "num_predict"
         else:
-            assert payload[key] == explicit
+            payload, key = kwargs, "max_tokens"
+        if expected_limit is None:
+            assert key not in payload
+        else:
+            assert payload[key] == expected_limit
     assert events
-    assert all(event["max_output_tokens"] == explicit for event in events)
+    assert all(event["max_output_tokens"] == expected_limit for event in events)
 
 
 def test_retry_releases_permit_and_records_every_returned_usage(monkeypatch):

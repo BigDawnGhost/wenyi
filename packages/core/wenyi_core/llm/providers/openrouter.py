@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ..retrying import error_status_code
 from ..thinking import effort_control
@@ -26,7 +26,18 @@ class OpenRouterOptions(BaseModel):
 
     thinking: bool = True
     reasoning_effort: str = "high"
+    reasoning_max_tokens: int | None = Field(default=None, gt=0)
+    reasoning_context: str | None = None
+    reasoning_mode: str | None = None
+    reasoning_exclude: bool | None = None
     extra_body: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def validate_reasoning_budget(self) -> OpenRouterOptions:
+        """OpenRouter rejects effort and max_tokens in the same reasoning object."""
+        if self.reasoning_max_tokens is not None and "reasoning_effort" in self.model_fields_set:
+            raise ValueError("reasoning_effort and reasoning_max_tokens are mutually exclusive")
+        return self
 
 
 def build_request_kwargs(
@@ -38,15 +49,24 @@ def build_request_kwargs(
 ) -> dict[str, Any]:
     """Convert model options into an OpenRouter reasoning request body."""
     kwargs = base_request_kwargs(model_config.model, messages, json_mode=json_mode)
-    extra_body = {
-        "reasoning": (
-            {"effort": model_config.options.reasoning_effort}
-            if model_config.options.thinking
-            else {"enabled": False}
+    options = model_config.options
+    if options.thinking:
+        reasoning: dict[str, Any] = (
+            {"max_tokens": options.reasoning_max_tokens}
+            if options.reasoning_max_tokens is not None
+            else {"effort": options.reasoning_effort}
         )
-    }
-    if model_config.options.extra_body:
-        extra_body = deep_merge(extra_body, model_config.options.extra_body)
+        if options.reasoning_context is not None:
+            reasoning["context"] = options.reasoning_context
+        if options.reasoning_mode is not None:
+            reasoning["mode"] = options.reasoning_mode
+        if options.reasoning_exclude is not None:
+            reasoning["exclude"] = options.reasoning_exclude
+    else:
+        reasoning = {"enabled": False}
+    extra_body = {"reasoning": reasoning}
+    if options.extra_body:
+        extra_body = deep_merge(extra_body, options.extra_body)
     kwargs["extra_body"] = extra_body
     if max_tokens is not None:
         kwargs["max_tokens"] = max_tokens
@@ -54,7 +74,7 @@ def build_request_kwargs(
 
 
 class OpenRouterClient(OpenAICompatibleBaseClient[OpenRouterOptions]):
-    thinking_control = effort_control("off", "minimal", "low", "medium", "high", "xhigh")
+    thinking_control = effort_control("off", "minimal", "low", "medium", "high", "xhigh", "max")
     default_base_url = DEFAULT_BASE_URL
     default_api_key_env = DEFAULT_API_KEY_ENV
     requires_api_key = True

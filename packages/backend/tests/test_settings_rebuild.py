@@ -42,7 +42,7 @@ def test_model_metadata_exposes_configured_thinking(preset, ref, options, expect
     assert registered_models(config)[ref]["thinking_value"] == expected
 
 
-def test_thinking_picker_excludes_levels_rejected_by_the_models_token_limit():
+def test_thinking_picker_exposes_levels_without_a_global_token_floor():
     ref = "deepseek/short"
     config = Config.from_dict(
         {
@@ -52,7 +52,15 @@ def test_thinking_picker_excludes_levels_rejected_by_the_models_token_limit():
             }
         }
     )
-    assert registered_models(config)[ref]["thinking_levels"] == ["off"]
+    assert registered_models(config)[ref]["thinking_levels"] == [
+        "off",
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+    ]
 
 
 def test_global_settings_drop_removed_and_project_only_fields():

@@ -28,7 +28,7 @@ wy.Model(
 | `timeout` | 等待回答的秒数，默认 600 |
 | `max_retries` | 临时故障的重试次数，默认 4 |
 | `max_concurrency` | 同时进行的请求数上限 |
-| `thinking` | `"off"`，或 `"low"`、`"high"` 等强度。有哪些取决于提供商。 |
+| `thinking` | `"off"`、`"minimal"`、`"low"`、`"medium"`、`"high"`、`"xhigh"` 或 `"max"`；提供商会映射到自己的推理字段。 |
 | `options` | 随每次请求一起发送，例如 `{"temperature": 0.3}` |
 | `fallback` | 另一个名称或 `Model`，本模型一直失败时由它接手 |
 

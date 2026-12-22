@@ -18,6 +18,23 @@ from ._openai_compatible import (
 DEFAULT_BASE_URL = "https://api.deepseek.com"
 DEFAULT_API_KEY_ENV = "DEEPSEEK_API_KEY"
 
+# DeepSeek documents only ``high`` and ``max`` on the wire. For compatibility it maps
+# ``low``/``medium`` to ``high`` and ``xhigh`` to ``max``; Wenyi normalizes before sending
+# so the request body shows the value the service will actually use.
+_DEEPSEEK_EFFORT = {
+    "minimal": "low",
+    "low": "low",
+    "medium": "high",
+    "high": "high",
+    "xhigh": "max",
+    "max": "max",
+}
+
+
+def normalize_deepseek_effort(effort: str) -> str:
+    """Map any Wenyi effort to DeepSeek's documented wire value."""
+    return _DEEPSEEK_EFFORT.get(effort.lower(), effort)
+
 
 def normalize_deepseek_usage(usage: Any, *, max_tokens: int | None = None) -> UsageSample | None:
     """Normalize DeepSeek's top-level cache counters into shared usage accounting."""
@@ -62,7 +79,9 @@ def build_request_kwargs(
         "thinking": {"type": "enabled" if model_config.options.thinking else "disabled"}
     }
     if model_config.options.thinking:
-        kwargs["reasoning_effort"] = model_config.options.reasoning_effort
+        kwargs["reasoning_effort"] = normalize_deepseek_effort(
+            model_config.options.reasoning_effort
+        )
     if model_config.options.extra_body:
         extra_body = deep_merge(extra_body, model_config.options.extra_body)
     kwargs["extra_body"] = extra_body
@@ -72,7 +91,7 @@ def build_request_kwargs(
 
 
 class DeepSeekClient(OpenAICompatibleBaseClient[DeepSeekOptions]):
-    thinking_control = effort_control("off", "low", "high", "max")
+    thinking_control = effort_control("off", "minimal", "low", "medium", "high", "xhigh", "max")
     default_base_url = DEFAULT_BASE_URL
     default_api_key_env = DEFAULT_API_KEY_ENV
     requires_api_key = True

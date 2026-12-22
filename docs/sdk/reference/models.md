@@ -28,7 +28,7 @@ wy.Model(
 | `timeout` | Seconds to wait for a reply; 600 by default |
 | `max_retries` | How often a temporary failure is repeated; 4 by default |
 | `max_concurrency` | The largest number of simultaneous requests |
-| `thinking` | `"off"`, or an effort such as `"low"` or `"high"`. What exists depends on the provider. |
+| `thinking` | `"off"`, `"minimal"`, `"low"`, `"medium"`, `"high"`, `"xhigh"`, or `"max"`; the provider maps it to its own reasoning field. |
 | `options` | Sent along with every request, such as `{"temperature": 0.3}` |
 | `fallback` | Another name or `Model`, for the case that this one keeps failing |
 
