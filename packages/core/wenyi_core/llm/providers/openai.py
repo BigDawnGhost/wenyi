@@ -44,7 +44,7 @@ def build_request_kwargs(
         messages,
         json_mode=json_mode,
         stream=model_config.options.stream,
-    )    
+    )
     kwargs["reasoning_effort"] = (
         model_config.options.reasoning_effort if model_config.options.thinking else "none"
     )
