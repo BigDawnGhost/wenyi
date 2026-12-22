@@ -25,6 +25,39 @@ pipeline orchestration or concrete state stores. `formats/` depends on neither s
 LLM clients nor the pipeline.
 BabelDOC remains an external HTTP service, not an AGPL dependency of Core.
 
+<a id="content-editing"></a>
+
+## Content editing and format boundaries
+
+The CLI runs and monitors the built-in translation workflow. The Python SDK is where
+developers and agents compose custom operations. A new SDK method does not imply a
+new CLI command. The editor skill explains when to use each surface and when to ask
+for approval; neither the skill nor a script is an authorization boundary.
+
+| Owner | Responsibility |
+|---|---|
+| `Unit` and `RichText` | Represent one logical item and its original and optional translated text. Spans and placeholders keep their identity. A model batch, a saved continuation slice and an XML node are not editing units. |
+| Content editor | Search, inspect neighboring units, compare paired text, select occurrences and preview immutable changes. Accept caller-created units without a file, project, model or storage dependency. Never interpret `Unit.meta` or format-owned span and placeholder data. |
+| Format adapter | Extract units and keep the mapping back to physical locations. Own structural changes, fidelity checks and file output. EPUB navigation, anchors and XML tails belong here, not in the editor. |
+| Saved project | Bind edits to a source and revision, protect the original, and own glossary changes, Review evidence, history, restoration and separately approved publication. In-memory editing alone must not create a project. |
+
+**Translation and editing can have different views of the same content.** A translator
+may reuse one answer for identical headings. An editor must be able to change one
+occurrence without also changing a page title, a navigation label or another heading.
+Adapters must keep those identities distinct, even if the text matches. Do not change
+translation extraction or cache identity to accommodate editing.
+
+Identify each change by its location in the pinned input, source or target side,
+original half-open character range, expected text and replacement. Resolve the whole
+batch against that input. Reject stale or overlapping changes, protected objects and
+ambiguous mappings before writing anything. A pending translation (`None`) is not an
+empty translation. Co-occurrence in a unit is evidence, not proof of word alignment.
+
+**Acceptance test:** the same content-editing function must work on units from EPUB,
+DOCX, plain text and a caller-defined format without branching on the format. Test
+each adapter's write-back separately. Editing extracted units does not promise
+lossless source-file rewriting for every format.
+
 <a id="engine"></a>
 
 ## Translation engine
