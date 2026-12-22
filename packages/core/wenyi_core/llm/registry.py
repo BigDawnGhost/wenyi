@@ -14,7 +14,7 @@ if TYPE_CHECKING:
     from .configuration import ModelConfig, ProviderConfig
 
 
-def _check_options(value: Any) -> None:
+def _check_options(value: Any, *, allow_stream: bool = False) -> None:
     """Keep routing, credentials and protocol ownership out of raw request overrides."""
     protected = {
         "api_key",
@@ -45,6 +45,8 @@ def _check_options(value: Any) -> None:
     if isinstance(value, dict):
         for key, child in value.items():
             normalized = str(key).lower().replace("_", "").replace("-", "")
+            if normalized == "stream" and allow_stream and not isinstance(child, (dict, list)):
+                continue
             if normalized in {name.replace("_", "") for name in protected}:
                 raise ValueError(f"Reserved model option: {key}")
             _check_options(child)
@@ -79,7 +81,7 @@ class ProviderSpec:
         self.adapter_type().validate_connection(connection)
 
     def validate_model(self, model: ModelConfig, *, options: dict[str, Any] | None = None):
-        _check_options(model.options)
+        _check_options(model.options, allow_stream="stream" in self.options_type().model_fields)
         return self.options_type().model_validate(model.options if options is None else options)
 
     def preset_model(self):
