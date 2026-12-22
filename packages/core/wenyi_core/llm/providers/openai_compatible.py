@@ -78,7 +78,12 @@ def build_request_kwargs(
     reasoning_style: ReasoningStyle = "none",
 ) -> dict[str, Any]:
     """Build compatible request arguments according to the configured reasoning dialect."""
-    kwargs = base_request_kwargs(model_config.model, messages, json_mode=json_mode, stream=model_config.options.stream)
+    kwargs = base_request_kwargs(
+        model_config.model,
+        messages,
+        json_mode=json_mode,
+        stream=model_config.options.stream,
+    )
     reasoning_kwargs, extra_body = _reasoning_body(
         model_config.options,
         reasoning_style,
