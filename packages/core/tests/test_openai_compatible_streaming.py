@@ -6,13 +6,17 @@ from contextlib import nullcontext
 from types import SimpleNamespace
 from typing import Any
 
-from wenyi_core.llm.configuration import ProviderConfig
+import pytest
+
+from wenyi_core.llm.configuration import ModelConfig, ProviderConfig
+from wenyi_core.llm.providers import deepseek, openai, opencode_go, openrouter
 from wenyi_core.llm.providers._openai_compatible import base_request_kwargs
 from wenyi_core.llm.providers.openai_compatible import (
     OpenAICompatibleClient,
     OpenAICompatibleOptions,
     build_request_kwargs,
 )
+from wenyi_core.llm.registry import provider_spec
 from wenyi_core.llm.transport import RequestContext, ResolvedModel
 
 
@@ -148,3 +152,61 @@ def test_streaming_json_reasoning_content_fallback() -> None:
 
     assert calls[0]["stream"] is True
     assert result == '{"ok": true}'
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "openai-compatible",
+        "orcarouter",
+        "ollama",
+        "vllm",
+        "deepseek",
+        "openai",
+        "openrouter",
+        "opencode-go",
+    ],
+)
+def test_validate_model_accepts_stream_for_all_openai_compatible_providers(kind: str) -> None:
+    spec = provider_spec(kind)
+    options = spec.validate_model(ModelConfig(options={"stream": True}))
+    assert options.stream is True
+
+
+def test_validate_model_rejects_stream_in_request_overrides() -> None:
+    spec = provider_spec("openai-compatible")
+    with pytest.raises(ValueError, match="Reserved model option: stream"):
+        spec.validate_model(ModelConfig(options={"request_overrides": {"stream": True}}))
+
+
+def test_validate_model_rejects_stream_in_extra_body() -> None:
+    spec = provider_spec("deepseek")
+    with pytest.raises(ValueError, match="Reserved model option: stream"):
+        spec.validate_model(ModelConfig(options={"extra_body": {"stream": True}}))
+
+
+def test_validate_model_rejects_top_level_stream_for_gemini() -> None:
+    spec = provider_spec("gemini")
+    with pytest.raises(ValueError, match="Reserved model option: stream"):
+        spec.validate_model(ModelConfig(options={"stream": True}))
+
+
+@pytest.mark.parametrize(
+    ("options_cls", "builder"),
+    [
+        (deepseek.DeepSeekOptions, deepseek.build_request_kwargs),
+        (openai.OpenAIOptions, openai.build_request_kwargs),
+        (openrouter.OpenRouterOptions, openrouter.build_request_kwargs),
+        (opencode_go.OpenCodeGoOptions, opencode_go.build_request_kwargs),
+    ],
+)
+def test_provider_build_request_kwargs_forwards_stream(
+    options_cls: type[Any],
+    builder: Any,
+) -> None:
+    messages = [{"role": "user", "content": "hi"}]
+    default_model = ResolvedModel(model="test-model", options=options_cls())
+    stream_model = ResolvedModel(model="test-model", options=options_cls(stream=True))
+
+    assert builder(default_model, messages)["stream"] is False
+    assert builder(stream_model, messages)["stream"] is True
