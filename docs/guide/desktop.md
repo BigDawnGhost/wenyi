@@ -44,7 +44,7 @@ Open **Settings → Models & connections**. For DeepSeek, OpenAI, Gemini, OpenRo
 
 If stages still use a provider without a key, a notice above the list offers to switch them to a model you can use.
 
-Expand a configured provider to choose models, replace its key, or open the full editor with its connection ID, base URL and connection test. For Ollama, vLLM, other compatible endpoints or a second account, choose **Add provider**, fill in the editor and choose **Save provider**. If the editor stays open because the key was not saved, correct it and save again; the connection itself may already be saved.
+Expand a configured provider to choose models, replace its key, or open the full editor with its connection ID, base URL and connection test. For Ollama, vLLM, other compatible endpoints or a second account, choose **Add API connection**, fill in the editor and choose **Save connection**. If the editor stays open because the key was not saved, correct it and save again; the connection itself may already be saved.
 
 - **Where keys are kept:** in the system credential store (macOS Keychain, Windows credentials, or a supported Linux Secret Service/KWallet). If it is unavailable, Wenyi warns you and keeps the key for the current session only. Keys are never written to project files, settings, or logs.
 - **View or remove a key:** open the full editor and use the eye control to reveal it. Clear the field and save to delete it.
@@ -54,7 +54,7 @@ A key change does not affect a task that is already running. To register models 
 
 ### MinerU PDF parsing key
 
-Converting a PDF with MinerU needs a separate key under **Settings → PDF → MinerU PDF parsing**. Other formats and already cached conversions do not need it.
+Converting a PDF with MinerU needs a separate key under **Settings → PDF → MinerU API key**. Other formats and already cached conversions do not need it.
 
 This field has no Save button: it saves when you pause typing or leave the field, and clearing it removes the key. It is stored in the same way as model keys. If `MINERU_API_KEY` is set, the environment value takes priority and the field is read-only; correct an invalid value there and restart Desktop.
 
@@ -103,7 +103,7 @@ If the new version cannot open your workspace, see [Restore a pre-upgrade snapsh
 
 | Action | Result |
 | --- | --- |
-| Close the window | Hides to the tray, or minimizes if there is no tray. **Translation continues and can incur charges.** |
+| Close the window (the close key at the top right) | Hides to the tray, or minimizes if there is no tray. **Translation continues and can incur charges.** |
 | **Show Wenyi**, macOS Dock, or open the app again | Restores the window with its unsaved drafts |
 | **Quit Wenyi**, **Ctrl+Q**, or **Cmd+Q** on macOS | Stops tasks safely and exits. Reopen the project to resume. |
 
@@ -111,11 +111,13 @@ Save proofreading, style, and settings drafts before quitting. A hidden window k
 
 ## Window size and position
 
+On Windows and Linux, Wenyi draws its own title bar: drag it to move the window, double-click it to maximize or restore, and use the keys at the top right to minimize, maximize, or close. macOS keeps its standard title bar and window buttons.
+
 Wenyi reopens with the last normal window size and position, including whether the window was maximized or full screen. If the saved display is no longer connected, the window opens on the current display. The first launch opens centered at a size proportional to the screen, and the window fits the usable screen area without covering the taskbar, even on small or high-scaling displays. The minimized state is not restored.
 
 ## Interface zoom
 
-Choose 80%, 90%, 100%, 110%, or 125% in **Settings → General → Interface zoom**. Press **Ctrl+0** or **Cmd+0** to return to 100%. At larger scales settings reflow; workspace pages reflow when the content pane is wide enough and otherwise scroll inside it. If space is still tight, collapse the sidebar, widen the window, or scroll the content pane. On macOS this requires version 11 or later.
+Choose 80%, 90%, 100%, 110%, or 125% in **Settings → General → Interface zoom**. Press **Ctrl+0** or **Cmd+0** to return to 100%. At larger scales settings reflow; workspace pages reflow when the content pane is wide enough and otherwise scroll inside it. If space is still tight, widen the window or scroll the content pane. On macOS this requires version 11 or later.
 
 ## Status notifications
 

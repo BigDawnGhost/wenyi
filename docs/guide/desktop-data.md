@@ -48,7 +48,7 @@ Older data layouts are not migrated and cannot be imported. They stay untouched,
 
 ## Import existing projects
 
-Use **Import existing project** below the project list for a Desktop project folder that you moved or copied from another computer. To translate a new book, use **Create project** instead. CLI and Web projects cannot be imported.
+Use **Import existing project** in the **Create project** dialog for a Desktop project folder that you moved or copied from another computer. To translate a new book, create a project in the same dialog instead. CLI and Web projects cannot be imported.
 
 > [!WARNING]
 > Import **moves** the folder into `<data-root>/projects/`. Import a copy if you want to keep the original.
