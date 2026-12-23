@@ -533,7 +533,7 @@ def test_rewriting_a_long_paragraph_leaves_equal_slices_alone():
     assert targets(after)[1:3] == ["他慢慢地吃了一顿。他喝了很多酒。", "最后他睡着了。他离开。"]
     # An export would show the source of a blank slice next to the new translation.
     after, _ = edited(after, None, "他来过。")
-    assert "".join(targets(after)[:3]) == "他来过。" and all(targets(after))
+    assert "".join(text or "" for text in targets(after)[:3]) == "他来过。" and all(targets(after))
     with pytest.raises(ValueError, match="saved in 3 parts.*at least 3 characters.*segment:0:0"):
         edited(after, None, "嗯")
     after, _ = edited(after, None, "")
