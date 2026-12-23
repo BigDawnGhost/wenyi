@@ -488,6 +488,40 @@ def edited(book, find, value):
     return after, position_warnings(book, after)
 
 
+def test_a_new_revision_keeps_the_units_no_edit_touched(saved):
+    path, _ = saved
+    book = wy.BookWorkspace.create(path, name="Same")
+    before = book.editor()
+    revised = retarget(book, "Dämonen", "群魔").commit()
+    after = revised.editor()
+    kept = [old is new for old, new in zip(before.units, after.units, strict=True)]
+    assert kept == [True, False, True, False]  # The title is described anew every time.
+    fresh = wy.BookWorkspace.open(path, book.id).editor()
+    assert after.units == fresh.units and after is not before
+    # Other revisions and copies are read from the stored history, whatever was kept.
+    assert revised.at(0).editor().units == before.units
+    assert revised.restore(0).editor().units == before.units
+    assert revised.fork("Other").editor().units == after.units
+
+
+def test_the_next_edit_does_not_read_a_whole_translation_again(saved, monkeypatch):
+    from wenyi_core.editing.workspace import Workspaces
+
+    path, _ = saved
+    book = retarget(wy.BookWorkspace.create(path, name="Next"), "Dämonen", "魔王").commit()
+    book = retarget(book, "Dämonen", "撒旦").commit()
+    numbers = []
+    read = Workspaces._read_revision
+    monkeypatch.setattr(
+        Workspaces,
+        "_read_revision",
+        lambda self, copy, number: numbers.append(number) or read(self, copy, number),
+    )
+    plan = retarget(book, "Dämonen", "群魔")
+    assert len(plan.preview()["changes"]) == 1 and plan.commit().revision == 3
+    assert set(numbers) == {2}
+
+
 def test_an_edit_copies_only_the_paragraph_it_changes():
     book = saved_book(
         Segment(index=0, source="One", target="一", meta={"annotations": {"items": []}}),

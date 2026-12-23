@@ -239,27 +239,32 @@ class Workspaces:
         return self._submit(record, dry_run)
 
     def _submit(self, request: EditPlan | Revision, dry_run: bool) -> dict:
-        records = self._history(request.workspace)
-        head = records[-1].revision
+        head = self._head(request.workspace)
+        if head < 0:
+            raise ValueError("Workspace not found")
         expected = request.base_revision if isinstance(request, EditPlan) else request.revision - 1
         if head != expected:
             raise ValueError("Workspace head changed. Inspect history before retrying.")
         terms_only = bool(request.operations) and all(
             isinstance(edit, TermEdit) for edit in request.operations
         )
-        base = None
         before = self._views.get((request.workspace, head))
-        if before is None:
+        # Earlier records may state a whole translation each. The held revision has them all.
+        records = base = None
+        if before is None or isinstance(request, Revision):
+            records = self._history(request.workspace)
             base = self._baseline(records[0], terms_only=terms_only)
+        if before is None:
+            assert records is not None and base is not None
             before = self._view(base, records, head, terms_only=terms_only)
             if not terms_only:
                 self._share(request.workspace, head, before)
         if isinstance(request, Revision):
             record = request
-            assert record.restore is not None
-            after = self._view(base or self._baseline(records[0]), records, record.restore)
+            assert record.restore is not None and records is not None and base is not None
+            after = self._view(base, records, record.restore)
         else:
-            if records[-1].discarded:
+            if self._read_revision(request.workspace, head).discarded:
                 raise ValueError("Workspace discarded. Restore an earlier revision first.")
             record = Revision(
                 workspace=request.workspace,

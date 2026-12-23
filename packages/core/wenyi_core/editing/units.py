@@ -8,7 +8,7 @@ from dataclasses import dataclass, replace
 
 from ..formats.documents import is_character, item_offsets, paragraph_units, saved_translation
 from ..formats.markup.placements import PlacementRecord
-from ..models.document import SKIP_META_KEY, Segment
+from ..models.document import SKIP_META_KEY, Chapter, Segment
 from ..text.alignment.objects import OBJECT_PREFIX
 from ..text.editor import Editor, Edits, Problems, TextChange
 from ..text.richtext import OBJECT_CHAR, Placeholder, RichText
@@ -42,20 +42,38 @@ class SavedUnits:
     slices: dict[str, tuple[_Slice, ...]]
 
     @classmethod
-    def from_book(cls, book: Book) -> SavedUnits:
+    def from_book(cls, book: Book, previous: SavedUnits | None = None) -> SavedUnits:
+        """Describe every paragraph, or take it from ``previous`` if no edit has touched it.
+
+        Revisions share the segments an edit leaves alone. What else a unit shows, such as
+        the chapter's title or the text of a note, is never edited in a revision of a book.
+        """
         book.require_book()
         units = []
         segments = {}
-        positions = {}
-        for unit, slices in paragraph_units(book.chapters.values(), book.contexts):
-            keys = tuple(segment_id(unit.meta["chapter"], s.index) for s in slices)
-            target, parts = None, tuple(s.target or "" for s in slices)
-            if all(s.target is not None for s in slices):
-                target, parts = saved_translation(slices, unit.text)
-            positions[keys[0]] = tuple(map(_Slice, keys, slices, parts))
-            row = replace(unit, id=keys[0], target=target)
-            units.append(row)
-            segments.update((key, row) for key in keys)
+        positions: dict[str, tuple[_Slice, ...]] = {}
+        kept = previous.slices if previous is not None else {}
+
+        def known(chapter: Chapter, slices: tuple[Segment, ...]) -> Unit | None:
+            parts = kept.get(segment_id(chapter.index, slices[0].index), ())
+            if len(parts) != len(slices) or any(p.segment is not s for p, s in zip(parts, slices)):
+                return None
+            assert previous is not None
+            return previous.segments[parts[0].key]
+
+        for unit, slices in paragraph_units(book.chapters.values(), book.contexts, known=known):
+            if unit.id:
+                parts = kept[unit.id]
+            else:
+                keys = tuple(segment_id(unit.meta["chapter"], s.index) for s in slices)
+                target, texts = None, tuple(s.target or "" for s in slices)
+                if all(s.target is not None for s in slices):
+                    target, texts = saved_translation(slices, unit.text)
+                parts = tuple(map(_Slice, keys, slices, texts))
+                unit = replace(unit, id=keys[0], target=target)
+            positions[unit.id] = parts
+            units.append(unit)
+            segments.update((part.key, unit) for part in parts)
         for key, entry in book.titles().items():
             role = "title" if key.startswith("chapter:") else "navigation"
             translated = entry.get("title_translated")

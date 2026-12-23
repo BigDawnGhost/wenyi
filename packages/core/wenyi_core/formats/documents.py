@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 import re
 from bisect import bisect_right
-from collections.abc import Collection, Iterable, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from dataclasses import replace
 from os import PathLike, fspath
 from typing import Any
@@ -230,7 +230,10 @@ def _paragraphs(document: Document) -> list[tuple[int, int, RichText]]:
 
 
 def paragraph_units(
-    chapters: Iterable[Chapter], registry: dict[str, Any] | None
+    chapters: Iterable[Chapter],
+    registry: dict[str, Any] | None,
+    *,
+    known: Callable[[Chapter, tuple[Segment, ...]], Unit | None] | None = None,
 ) -> Iterator[tuple[Unit, tuple[Segment, ...]]]:
     """Describe every paragraph of a parsed document the way ``read`` returns it.
 
@@ -238,7 +241,7 @@ def paragraph_units(
     unit is still the whole paragraph, with the position ``read`` gives it, and comes with the
     slices it was made of, so that one answer about it applies to all of them. Paragraphs
     without text are left out; those a workflow marked as left out are not, so that it can
-    decide about them again.
+    decide about them again. ``known`` may return the unit it already has for some slices.
     """
     loaded = list(chapters)
     notes = _note_anchors(loaded, registry)
@@ -253,6 +256,9 @@ def paragraph_units(
             while end < len(segments) and segments[end].cont:
                 end += 1
             slices = tuple(segments[position:end])
+            if known is not None and (unit := known(chapter, slices)) is not None:
+                yield unit, slices
+                continue
             whole = first
             if len(slices) > 1 or continuations:
                 # The slices of one paragraph are numbered one by one; read counts paragraphs.

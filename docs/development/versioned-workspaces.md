@@ -57,7 +57,9 @@ separate approval and inspection of all history, branches and export references.
    V1 replays history; long histories can use rebuildable snapshot indexes without rewriting
    committed records. A replayed view shares every paragraph no edit touched with its
    baseline, and an open book keeps the last revision it viewed or committed for its next
-   preview. Forks, runs, exports and publications always read and check the stored history.
+   preview, with the units described from it. An edit then reads only the head record, and
+   the next editor describes only paragraphs whose segments are new objects. Forks, runs,
+   exports and publications always read and check the stored history.
 
 ## Editing and handoff boundaries
 

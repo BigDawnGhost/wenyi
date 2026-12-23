@@ -30,6 +30,8 @@ class _Project:
     directory: str
     digest: str
     views: dict[tuple[str, int], Book] = field(default_factory=dict, compare=False, repr=False)
+    # At most the units last described, for the next revision to take over.
+    units: list[SavedUnits] = field(default_factory=list, compare=False, repr=False)
 
     @classmethod
     def locate(cls, source: str | Path, config: str | Path) -> _Project:
@@ -108,7 +110,9 @@ class BookWorkspace:
 
     @cached_property
     def _content(self) -> SavedUnits:
-        return SavedUnits.from_book(self._book)
+        content = SavedUnits.from_book(self._book, *self._project.units)
+        self._project.units[:] = [content]
+        return content
 
     def editor(self) -> Editor:
         """Use the same editor as for caller-supplied units. Only targets can be committed."""
