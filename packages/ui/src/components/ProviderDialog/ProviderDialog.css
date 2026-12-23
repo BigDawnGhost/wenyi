@@ -1,0 +1,65 @@
+/* Provider / API connection dialog: connection fields, numeric row, model list card. */
+.provider-form { display: flex; flex-direction: column; gap: var(--space-3-5); }
+.provider-fieldset { min-width: 0; margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: var(--space-3-5); }
+.provider-grid { display: grid; gap: var(--space-3); }
+.provider-grid--two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.provider-grid--three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.provider-field { display: flex; flex-direction: column; gap: var(--space-1-5); min-width: 0; }
+.provider-field__label { font-size: var(--font-size-xs); font-weight: var(--weight-medium); color: var(--text-secondary); }
+.provider-hint { margin: 0; font-size: var(--font-size-xs); line-height: var(--leading-4); color: var(--text-faint); }
+.provider-error { margin: 0; font-size: var(--font-size-xs); line-height: var(--leading-4); color: var(--status-danger-text); }
+.provider-section-title { margin: 0; font-size: var(--font-size-sm); font-weight: var(--weight-medium); line-height: var(--leading-5); color: var(--text-primary); }
+
+.provider-models { background-color: var(--surface-quiet); border-style: dashed; box-shadow: none; }
+.provider-models .ov-usage__body { gap: var(--space-2-5); }
+.provider-model-list { display: flex; flex-direction: column; gap: var(--space-2); }
+.provider-model-item { display: flex; flex-direction: column; gap: var(--space-1); }
+.provider-model-row { display: flex; align-items: center; gap: var(--space-1-5); }
+.provider-model-row .input { flex: 1 1 auto; min-width: 0; height: var(--control-height-sm); font-size: var(--font-size-xs); }
+.provider-empty { margin: 0; font-size: var(--font-size-xs); color: var(--text-faint); }
+
+.provider-add-model {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  height: var(--control-height-sm);
+  padding: 0 var(--space-2-5);
+  border: 1px dashed var(--line);
+  border-radius: var(--radius-lg);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  cursor: pointer;
+  transition:
+    border-color var(--duration-motion-fast) var(--ease-standard),
+    background-color var(--duration-motion-fast) var(--ease-standard),
+    color var(--duration-motion-fast) var(--ease-standard);
+}
+.provider-add-model:hover { border-color: var(--line-strong); background-color: var(--surface-hover); color: var(--text-primary); }
+.provider-add-model:focus-visible { box-shadow: var(--focus-ring); }
+
+/* Unsaved connectivity check under the model card. */
+.provider-connectivity { display: flex; flex-direction: column; gap: var(--space-2-5); padding-top: var(--space-3); border-top: 1px solid var(--line-subtle); }
+.provider-connectivity__head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2) var(--space-3); }
+.provider-connectivity__text { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: var(--space-0-5); }
+.provider-connectivity__table td { font-size: var(--font-size-xs); overflow-wrap: anywhere; }
+
+/* The delete key sits on the far left of the footer, away from save. */
+.provider-delete { margin-right: auto; }
+
+@media (max-width: 560px) {
+  .provider-grid--two,
+  .provider-grid--three { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .provider-add-model { transition: none; }
+}
+
+/* Model picker: searchable checkbox list of a saved connection's models. */
+.model-picker__count { margin-right: auto; }
+.model-picker__list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; max-height: 320px; overflow-y: auto; }
+.model-picker__list li + li { border-top: 1px solid var(--line-subtle); }
+.model-picker__item { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) 0; font-size: var(--font-size-sm); color: var(--text-primary); cursor: pointer; }
+.model-picker__name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: var(--font-size-xs); }

@@ -2,7 +2,7 @@
  * injected faults and runtime seeds. A dev host selects one via a URL
  * parameter or an environment variable (docs/development/web.md). */
 
-import { pid, type SandboxState } from "./fixtures.ts";
+import { pid, reviewRun, type SandboxState } from "./fixtures.ts";
 
 export interface FaultRule {
   /** Match this uppercase method only; omit to match every method. */
@@ -68,17 +68,7 @@ export const scenarios: Record<string, Scenario> = {
     id: "reviewFindings",
     label: "Review findings",
     description: "Review runs exist for the sample book.",
-    overrides: {
-      [`/projects/${pid}/review/runs`]: [
-        {
-          id: "review-1",
-          review_id: "review-1",
-          status: "done",
-          created_at: "2026-10-05T10:00:00Z",
-          issues: [],
-        },
-      ],
-    },
+    overrides: { [`/projects/${pid}/review/runs`]: [reviewRun] },
   },
   glossaryConflicts: {
     id: "glossaryConflicts",
@@ -120,6 +110,8 @@ export const scenarios: Record<string, Scenario> = {
           project_id: pid,
           format: "epub",
           status: "done",
+          options: { format: "epub", bilingual: false },
+          error: null,
           path: "/mock/exports/book-1.epub",
           size: 1024,
           created_at: "2026-10-05T11:00:00Z",

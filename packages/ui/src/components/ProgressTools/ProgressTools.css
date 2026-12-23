@@ -1,0 +1,47 @@
+/* Floating start / pause / resume key on the right edge of the overview; same raised key shape as ReaderTools. */
+.progress-tools {
+  position: absolute;
+  top: 50%;
+  right: var(--space-5);
+  z-index: 9;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  transform: translateY(-50%);
+}
+
+.progress-tool {
+  display: inline-grid;
+  place-items: center;
+  width: var(--control-height);
+  height: var(--control-height);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background-color: var(--surface-key);
+  box-shadow: var(--shadow-raised);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition:
+    transform var(--duration-motion-fast) var(--ease-standard),
+    box-shadow var(--duration-motion-fast) var(--ease-standard),
+    background-color var(--duration-motion-fast) var(--ease-standard),
+    color var(--duration-motion-fast) var(--ease-standard);
+}
+.progress-tool .icon { width: 16px; height: 16px; }
+.progress-tool:hover:not([aria-pressed="true"]):not(:disabled) { background-color: var(--surface-key-hover); box-shadow: var(--shadow-raised-hover); color: var(--text-primary); }
+.progress-tool:active:not([aria-pressed="true"]):not(:disabled) { transform: scale(0.96); box-shadow: var(--shadow-pressed); --bevel-alpha: 0; }
+.progress-tool:focus-visible { box-shadow: var(--shadow-raised), var(--focus-ring); }
+/* Nothing to start (finished, parsing or no parsed source): the key stays visible, quiet and inert. */
+.progress-tool:disabled { cursor: not-allowed; opacity: 0.5; }
+/* A request or a requested pause is still in flight; repeat presses are ignored. */
+.progress-tool[aria-busy="true"] { cursor: progress; }
+/* Paused-in look while the key shows the pause glyph (pressed in, like an engaged switch). */
+.progress-tool[aria-pressed="true"] { background-color: var(--surface-selected); box-shadow: var(--shadow-pressed); color: var(--text-primary); transform: translateY(1px); --bevel-alpha: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .progress-tool { transition: none; }
+  .progress-tool:active,
+  .progress-tool[aria-pressed="true"] { transform: none; }
+}

@@ -1,0 +1,59 @@
+/*
+ * Overlay scrollbar for the rail pill, matching the reader's native scrollbar look:
+ * 10px wide hit area, a 4px visible rounded thumb drawn by a 3px border around a transparent
+ * interior, the same idle and hover shades, and a draggable thumb. The insets keep it inside
+ * the pill's rounded silhouette and clear of the corner curves.
+ * The hit area is interactive (thumb drag + track click); wheel events bubble to the list.
+ */
+.rail-scroll-overlay {
+  position: absolute;
+  top: var(--rail-overlay-inset);
+  bottom: var(--rail-overlay-inset);
+  right: var(--rail-overlay-right);
+  z-index: 2;
+  width: var(--rail-overlay-width);
+  touch-action: none;
+  cursor: default;
+  user-select: none;
+}
+
+/* Hidden until expanded: no hit area while collapsed. */
+.rail-scroll-overlay[data-visible="false"] {
+  pointer-events: none;
+}
+
+.rail-scroll-overlay[data-visible="false"] .rail-scroll-overlay-thumb {
+  opacity: 0;
+}
+
+.rail-scroll-overlay-thumb {
+  width: 100%;
+  background-color: var(--rail-overlay-thumb);
+  /* Carve the 4px thumb out of the pill surface, not the darker page backdrop (visible in dark). */
+  border: var(--rail-overlay-thumb-border) solid var(--rail-pill);
+  border-radius: var(--radius-pill);
+  background-clip: padding-box;
+  opacity: 1;
+  cursor: grab;
+  /* Hidden state (leaving the pill): fade out more gently. */
+  transition:
+    opacity var(--rail-fade-out-transition) ease,
+    background-color var(--rail-color-transition);
+}
+
+/* Shown state: fade in at the normal speed. */
+.rail-scroll-overlay[data-visible="true"] .rail-scroll-overlay-thumb {
+  transition:
+    opacity var(--rail-fade-transition) ease,
+    background-color var(--rail-color-transition);
+}
+
+/* Pressed thumb shows the grabbing cursor while dragging. */
+.rail-scroll-overlay-thumb[data-dragging="true"] {
+  cursor: grabbing;
+}
+
+.rail-scroll-overlay:hover .rail-scroll-overlay-thumb,
+.rail-scroll-overlay-thumb[data-dragging="true"] {
+  background-color: var(--rail-overlay-thumb-hover);
+}

@@ -1,0 +1,181 @@
+/* Library → terms panel: toolbar / conflicts / pager keep their size, the list area takes the rest. */
+.glossary-panel {
+  --gl-row-height: 38px;
+  --gl-head-height: 30px;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  container-type: inline-size;
+}
+.glossary-panel > :not(.gl-list-area) { flex: none; }
+.gl-list-area { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+
+.gl-toolbar { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.gl-search { position: relative; flex: 1 1 200px; min-width: 0; max-width: 400px; }
+.gl-type { width: var(--width-select); }
+.gl-spacer { flex: 1 1 auto; }
+
+/* Batch-selection cluster replaces the right-hand actions in the same toolbar row, so the list
+   height (and the measured rows per page) never changes when rows are selected. */
+.gl-selection { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.gl-selection__count { font-size: var(--font-size-xs); color: var(--text-secondary); white-space: nowrap; }
+
+/* Conflicts: collapsible card in the same quiet language as the term list. The warning tint is
+   confined to the small icon chip; rows use hairlines and the caret is the standard chevron. */
+.gl-conflicts {
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-xl);
+  background-color: var(--surface-card);
+  overflow: hidden;
+}
+.gl-conflicts summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3-5);
+  list-style: none;
+  cursor: pointer;
+  font-size: var(--font-size-xs);
+  line-height: var(--leading-4);
+}
+.gl-conflicts summary { transition: background-color var(--duration-motion-fast) var(--ease-standard); }
+.gl-conflicts summary:hover { background-color: var(--surface-hover); }
+.gl-conflicts summary::-webkit-details-marker { display: none; }
+.gl-conflicts summary:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--theme-ink); }
+.gl-conflicts__icon {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--status-warning-line);
+  border-radius: var(--radius-md);
+  background-color: var(--status-warning-surface);
+  color: var(--status-warning-text);
+}
+.gl-conflicts__icon .icon { width: 12px; height: 12px; }
+.gl-conflicts__title { font-weight: var(--weight-medium); color: var(--text-primary); }
+.gl-conflicts__count { color: var(--text-faint); }
+.gl-conflicts__caret { color: var(--text-faint); transition: transform var(--duration-motion-fast) var(--ease-standard); }
+.gl-conflicts[open] .gl-conflicts__caret { transform: rotate(180deg); }
+.gl-conflicts__body { border-top: 1px solid var(--line-subtle); padding: 0 var(--space-3-5); }
+
+.conflict-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2-5);
+  flex-wrap: wrap;
+  padding: var(--space-2-5) 0;
+  font-size: var(--font-size-xs);
+}
+.conflict-row + .conflict-row { border-top: 1px solid var(--line-subtle); }
+.cf-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cf-src { font-weight: var(--weight-semibold); color: var(--text-primary); }
+.cf-meta { color: var(--text-secondary); }
+.cf-meta strong { font-weight: var(--weight-medium); color: var(--text-primary); }
+.conflict-actions { display: flex; align-items: center; gap: var(--space-1-5); flex-wrap: wrap; }
+
+.link-btn { border: 0; background: transparent; padding: 0; color: var(--text-link); font: inherit; font-size: var(--font-size-xs); cursor: pointer; white-space: nowrap; }
+.link-btn:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 3px; }
+.link-btn:focus-visible { border-radius: var(--radius-sm); box-shadow: var(--focus-ring); }
+.link-btn:disabled { color: var(--text-faint); cursor: not-allowed; }
+.cf-custom { width: 180px; max-width: 100%; height: var(--control-height-sm); font-size: var(--font-size-xs); }
+
+/* Uniform term rows: every row is one fixed-height line; the row count per page is measured from
+   the real list-area height in GlossaryPanel.tsx so the list fills the window. */
+.gl-list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-xl);
+  background-color: var(--surface-card);
+  overflow: hidden;
+}
+
+.gl-row {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1.05fr) minmax(0, 0.9fr) 56px minmax(0, 1.25fr) 44px 56px;
+  align-items: center;
+  column-gap: var(--space-3);
+  height: var(--gl-row-height);
+  padding: 0 var(--space-3-5);
+  border-bottom: 1px solid var(--line-subtle);
+  font-size: var(--font-size-xs);
+  line-height: var(--leading-5);
+  transition: background-color var(--duration-motion-fast) var(--ease-standard);
+}
+.gl-row:last-child { border-bottom: 0; }
+.gl-row--head {
+  height: var(--gl-head-height);
+  background-color: var(--surface-quiet);
+  color: var(--text-secondary);
+  font-weight: var(--weight-medium);
+}
+.gl-row:not(.gl-row--head):hover { background-color: var(--surface-hover); }
+.gl-row[data-selected="true"] { background-color: var(--surface-selected); }
+
+.gl-check-cell { display: inline-flex; align-items: center; justify-content: center; }
+.gl-check { width: 14px; height: 14px; border-radius: var(--radius-sm); }
+.glossary-panel .gl-row--head .gl-check:disabled { opacity: 0.45; }
+
+.gl-actions { display: flex; align-items: center; justify-content: flex-end; gap: 2px; overflow: visible; }
+.gl-action { width: 24px; height: 24px; border-radius: var(--radius-md); }
+.gl-action .icon { width: 14px; height: 14px; }
+
+/* Cells clip only horizontally; the line-height above leaves room for Latin descenders (g, y, p). */
+.gl-cell { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; line-height: var(--leading-5); }
+
+.gl-source { display: flex; align-items: center; gap: var(--space-1-5); overflow: hidden; }
+.gl-source__name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-medium); color: var(--text-primary); }
+.gl-source .badge { flex: none; }
+.gl-reading { flex: none; color: var(--text-faint); }
+.gl-alias { flex: 0 2 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-faint); }
+
+.gl-target { color: var(--text-primary); }
+.gl-type { color: var(--text-secondary); }
+
+.gl-note { display: flex; align-items: center; gap: var(--space-1-5); color: var(--text-secondary); }
+.gl-note__text { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gl-note__count {
+  flex: none;
+  padding: 0 5px;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-pill);
+  background-color: var(--surface-quiet);
+  color: var(--text-faint);
+  font-size: 10px;
+  line-height: 15px;
+}
+.gl-dash { color: var(--text-faint); }
+
+.gl-chapter { text-align: right; color: var(--text-secondary); }
+
+@media (max-width: 860px) {
+  .gl-row { grid-template-columns: 22px minmax(0, 1fr) minmax(0, 0.85fr) 48px minmax(0, 1fr) 36px 52px; column-gap: var(--space-2); padding: 0 var(--space-2-5); }
+}
+/* Narrow panels: drop the secondary 类型 / 首现章 columns so 原文 / 译文 / 备注 keep readable widths. */
+@container (max-width: 520px) {
+  .gl-row {
+    grid-template-columns: 22px minmax(0, 1.05fr) minmax(0, 0.9fr) minmax(0, 1.25fr) 56px;
+    column-gap: var(--space-2);
+    padding: 0 var(--space-2-5);
+  }
+  .gl-row .gl-col-type,
+  .gl-row .gl-type,
+  .gl-row .gl-chapter { display: none; }
+}
+
+.gl-pager { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2-5); flex-wrap: wrap; min-height: var(--control-height-sm); }
+/* Placeholder pager keeps its exact height while loading / empty so the list area never resizes. */
+.gl-pager[data-placeholder="true"] { visibility: hidden; }
+
+@media (prefers-reduced-motion: reduce) {
+  .gl-row,
+  .gl-conflicts__caret,
+  .gl-conflicts summary { transition: none; }
+}

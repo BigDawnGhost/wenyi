@@ -17,10 +17,21 @@
       "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:* ws://127.0.0.1:*; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'",
       "capabilities": [
         {
-          "identifier": "web-only",
-          "description": "The local frontend grants no native permissions to web content.",
+          "identifier": "window-chrome",
+          "description": "The local frontend may only drive its own frameless window: drag, minimize, maximize, close, follow resizes and match the backdrop colour. Every other native action is a trusted Wenyi command.",
           "windows": ["main"],
-          "permissions": []
+          "platforms": ["windows", "linux"],
+          "permissions": [
+            "core:window:allow-start-dragging",
+            "core:window:allow-internal-toggle-maximize",
+            "core:window:allow-minimize",
+            "core:window:allow-toggle-maximize",
+            "core:window:allow-close",
+            "core:window:allow-is-maximized",
+            "core:window:allow-set-background-color",
+            "core:event:allow-listen",
+            "core:event:allow-unlisten"
+          ]
         }
       ]
     }

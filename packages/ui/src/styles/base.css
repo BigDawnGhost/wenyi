@@ -1,0 +1,183 @@
+/* Global reset, shell geometry and the element-level rules that follow the wenyi-renais base. */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+/* The root canvas carries the theme backdrop itself, so resizing the webview never exposes a
+   UA-default white strip between painted frames. */
+html { background-color: oklch(var(--background)); }
+
+/* Boot splash: the document stays transparent until React has painted the shell, exposing the
+   native window backdrop (Windows Acrylic on the Windows platform config). */
+html.booting,
+html.booting body,
+html.booting #root { background-color: transparent; }
+
+[hidden] {
+  display: none !important;
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
+  background-color: var(--surface-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-5);
+  font-feature-settings: "rlig" 1, "calt" 1;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  -webkit-text-size-adjust: 100%;
+  /* Selection is opt-in, like upstream: chrome never highlights on a stray drag, while
+     form controls, reading paragraphs and copyable values opt back in below. */
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+:is(
+  input,
+  textarea,
+  select,
+  [contenteditable="true"],
+  [data-reader-text],
+  [data-selectable],
+  [role="alert"]
+) {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+/* Reading text uses the theme contrast: glow highlight, ink glyphs. */
+::selection {
+  background-color: var(--selection-background);
+  color: var(--selection-foreground);
+}
+
+sub { bottom: -4px; }
+sup { top: 8px; }
+code, kbd, samp, pre { font-size: inherit; }
+
+/* ---------- Shell ---------- */
+/* The canvas is the quiet page; a drawn titlebar sits above the shell, then the project sidebar
+   and the project sheet are two cards. The sheet owns the view backdrop colour so every view
+   sits on the same surface; the project bar paints its own card-coloured strip on top of it. */
+#root {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background-color: var(--surface-canvas);
+}
+
+.app-shell {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: row;
+  gap: var(--shell-gap);
+  padding: 0 var(--shell-gap) var(--shell-gap);
+  overflow: hidden;
+}
+
+.project-sheet {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background-color: var(--reader-backdrop);
+  border-radius: var(--shell-radius);
+  box-shadow: var(--shadow-e1);
+}
+
+/* ---------- Focus: behavior, not decoration ---------- */
+/* Pointer focus stays quiet; keyboard focus paints one 1px ring in the theme ink, composed on top
+   of whatever elevation the control already carries. */
+:is(button, a[href], summary, input, textarea, select, [tabindex]):focus:not(:focus-visible) {
+  outline: none;
+}
+
+:is(button, a[href], summary, input, textarea, select, [tabindex]):focus-visible {
+  outline: none;
+}
+
+/* ---------- Native checkboxes and radios ---------- */
+input:is([type="checkbox"], [type="radio"]) {
+  appearance: none;
+  -webkit-appearance: none;
+  box-sizing: border-box;
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  line-height: 16px;
+  vertical-align: middle;
+  border: 1px solid oklch(var(--muted-foreground));
+  background-color: oklch(var(--background));
+  background-position: center;
+  background-repeat: no-repeat;
+  cursor: pointer;
+  transition: background-color var(--duration-motion-fast) var(--ease-standard), border-color var(--duration-motion-fast) var(--ease-standard);
+}
+input[type="checkbox"] { border-radius: var(--radius-sm); }
+input[type="radio"] { border-radius: 50%; }
+input:is([type="checkbox"], [type="radio"]):checked {
+  border-color: oklch(var(--muted-foreground));
+  background-color: oklch(var(--muted-foreground));
+}
+input[type="checkbox"]:checked {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m3.5 8 3 3 6-6' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+input[type="radio"]:checked {
+  background-image: radial-gradient(circle, oklch(var(--background)) 0 3px, transparent 3.5px);
+}
+input:is([type="checkbox"], [type="radio"]):hover:not(:disabled),
+label:hover > input:is([type="checkbox"], [type="radio"]):not(:disabled) { border-color: oklch(var(--foreground)); }
+/* Checked controls deepen their fill on hover too (not just the outline), mixed to keep the
+   white check/dot readable in both themes. */
+input:is([type="checkbox"], [type="radio"]):checked:hover:not(:disabled),
+label:hover > input:is([type="checkbox"], [type="radio"]):checked:not(:disabled) {
+  border-color: oklch(var(--foreground));
+  background-color: color-mix(in oklab, oklch(var(--muted-foreground)) 70%, oklch(var(--foreground)));
+}
+input:is([type="checkbox"], [type="radio"]):disabled { opacity: 0.5; cursor: not-allowed; }
+/* The focus rule above removes the outline, so native boxes need the shared ring of their own. */
+input:is([type="checkbox"], [type="radio"]):focus-visible { box-shadow: var(--focus-ring); }
+
+/* ---------- Scrollbars: a quiet pill carved from the hairline ---------- */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: oklch(var(--border)) transparent;
+}
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: var(--radius-pill);
+  background: oklch(var(--border));
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:vertical { min-height: 32px; }
+::-webkit-scrollbar-thumb:horizontal { min-width: 32px; }
+::-webkit-scrollbar-corner { background: transparent; }
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}

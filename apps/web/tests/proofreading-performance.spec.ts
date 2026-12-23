@@ -1,3 +1,4 @@
-import { registerTests } from "../../../packages/ui/tests/e2e/proofreading-performance";
+import { registerPerformanceTests } from "../../../packages/ui/tests/e2e/proofreading-performance";
+import { openApp } from "../../../packages/ui/tests/e2e/app";
 
-registerTests();
+registerPerformanceTests((page, options) => openApp(page, options));

@@ -13,6 +13,7 @@ import { reportDiagnostic } from "./diagnostics";
 import { translateDesktop } from "./i18n";
 import { NotificationSettings } from "./DesktopNotifications";
 import { InterfaceZoomSettings } from "./InterfaceZoomSettings";
+import { windowServices } from "./window";
 
 const loadDesktopCredential = () => import("./DesktopCredential");
 const DesktopCredential = lazy(() =>
@@ -59,6 +60,7 @@ export function desktopPlatform(queryClient: QueryClient): PlatformServices {
     progressInterval,
     bindSourceDrop,
     capabilities: {
+      window: windowServices(),
       generalSettings: () => createElement(
         Fragment, null, createElement(InterfaceZoomSettings), createElement(NotificationSettings),
       ),

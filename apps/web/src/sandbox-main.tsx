@@ -4,19 +4,22 @@
 
 import React from "react";
 import ReactDOM from "react-dom/client";
-import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import App from "@wenyi/ui/app";
 import { DocumentLanguage } from "@wenyi/ui/document-language";
+import { initTheme } from "@wenyi/ui/theme";
 import "@wenyi/ui/styles.css";
 import { installMockPlatform, listScenarios, setScenario } from "../../../packages/ui/sandbox/mock-platform";
 import { scenarioFromSearch } from "../../../packages/ui/sandbox/scenarios";
 
 const params = new URLSearchParams(location.search);
 const scenario = scenarioFromSearch(location.search);
-const initialRoute = params.get("route") || "/";
+// `?route=export` opens a view directly; the app itself routes by hash.
+const initialRoute = params.get("route");
+if (initialRoute && !location.hash) location.hash = `#/${initialRoute.replace(/^[#/]+/, "")}`;
 
 installMockPlatform({ scenario: scenario.id });
+initTheme();
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -26,11 +29,8 @@ const queryClient = new QueryClient({
 
 function ScenarioSwitcher({ active, onSelect }: { active: string; onSelect: (id: string) => void }) {
   return (
-    <nav
-      aria-label="Sandbox scenarios"
-      className="fixed bottom-4 right-4 z-50 flex max-h-80 w-56 flex-col gap-1 overflow-y-auto rounded-lg border bg-background/95 p-3 shadow-e2 backdrop-blur"
-    >
-      <p className="text-xs font-semibold text-muted-foreground">Mock scenarios</p>
+    <nav aria-label="Sandbox scenarios" className="sandbox-switcher card">
+      <p className="text-caption text-muted">Mock scenarios</p>
       {listScenarios().map((entry) => (
         <button
           key={entry.id}
@@ -38,11 +38,7 @@ function ScenarioSwitcher({ active, onSelect }: { active: string; onSelect: (id:
           aria-pressed={entry.id === active}
           title={entry.description}
           onClick={() => onSelect(entry.id)}
-          className={
-            entry.id === active
-              ? "rounded-md bg-primary px-2 py-1 text-left text-xs text-primary-foreground"
-              : "rounded-md px-2 py-1 text-left text-xs hover:bg-muted"
-          }
+          className={entry.id === active ? "button button--primary button--sm bevel" : "button button--ghost button--sm"}
         >
           {entry.label}
         </button>
@@ -63,10 +59,8 @@ function SandboxRoot() {
   };
   return (
     <>
-      <MemoryRouter initialEntries={[initialRoute]}>
-        <DocumentLanguage />
-        <App />
-      </MemoryRouter>
+      <DocumentLanguage />
+      <App />
       <ScenarioSwitcher active={active} onSelect={select} />
     </>
   );

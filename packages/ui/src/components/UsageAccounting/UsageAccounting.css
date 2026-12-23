@@ -1,0 +1,39 @@
+/* Overview usage card: one rounded rectangle — headline metrics, token distribution, run times.
+   Card padding/head/body come from the shared .ov-usage family in ui.css; inner sections carry
+   their own top hairline spacing, so this variant does not add the default body gap. */
+.ov-usage--accounting .ov-usage__body { gap: 0; }
+
+.usage-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-2); margin: 0; }
+
+.usage-metric {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-2-5);
+  border-radius: var(--radius-lg);
+  background-color: var(--surface-quiet);
+}
+.usage-metric dt { font-size: var(--font-size-xs); color: var(--text-secondary); }
+.usage-metric dd {
+  margin: 0;
+  font-size: var(--font-size-lg);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-7);
+  letter-spacing: var(--tracking-tight);
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+/* Shared subtitle for the two inner sections (usage distribution / run time). */
+.ov-section-title {
+  margin: 0;
+  font-size: var(--font-size-xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-wide);
+  color: var(--text-secondary);
+}
+
+@media (max-width: 980px) {
+  .usage-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

@@ -1,7 +1,7 @@
 import type { ComponentType, ReactNode } from "react";
-import type { ExportOptions, GlobalConfig, ProjectDetail, ProjectInput } from "../api/types";
+import type { ExportOptions, GlobalConfig, ProjectDetail, ProjectInput } from "../model/types";
 
-export type { ProjectInput, ExportOptions } from "../api/types";
+export type { ProjectInput, ExportOptions } from "../model/types";
 
 /** An opaque selected-source capability, not a filesystem path. */
 export interface SourceCapability {
@@ -55,11 +55,12 @@ export interface ActivityServices {
   subscribe: (listener: () => void) => () => void;
 }
 
-type PreferenceKey = "wenyi.locale" | "wenyi.sidebarCollapsed" | "wenyi.lastProject" | "wenyi.theme";
+/** Presentation preferences only; never credentials or project data. */
+export type PreferenceKey = "wenyi.locale" | "wenyi.lastProject" | "wenyi.theme" | `wenyi.pref.${string}`;
 export interface PreferenceServices {
   get: (key: PreferenceKey) => string | null;
   set: (key: PreferenceKey, value: string) => void;
-  subscribe: (key: "wenyi.locale", listener: () => void) => () => void;
+  subscribe: (key: PreferenceKey, listener: () => void) => () => void;
 }
 
 export interface TransportServices {
@@ -96,7 +97,20 @@ export interface LibraryServices {
   admitLocation?: (path: string) => Promise<string>;
 }
 
+/** Native window chrome for a frameless host window; absent hosts draw no window keys. */
+export interface WindowServices {
+  minimize: () => Promise<void>;
+  toggleMaximize: () => Promise<void>;
+  close: () => Promise<void>;
+  isMaximized: () => Promise<boolean>;
+  /** Called on every resize; returns an unsubscribe function. */
+  onResized: (listener: () => void) => () => void;
+  /** Match the native backdrop to the painted canvas so resizes never flash another colour. */
+  setBackgroundColor: (color: string) => Promise<void>;
+}
+
 export interface OptionalCapabilities {
+  window?: WindowServices;
   library?: LibraryServices;
   /** Host-owned rows inside General settings; absent hosts render no controls. */
   generalSettings?: ComponentType;

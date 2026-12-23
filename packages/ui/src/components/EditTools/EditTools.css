@@ -1,0 +1,57 @@
+/* Floating edit keys on the right edge of the library style / summary views; same raised key
+   shape as ProgressTools / ReaderTools / ConfigTools. */
+.edit-tools {
+  position: absolute;
+  top: 50%;
+  right: var(--space-5);
+  z-index: 9;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  transform: translateY(-50%);
+}
+
+.edit-tool {
+  display: inline-grid;
+  place-items: center;
+  width: var(--control-height);
+  height: var(--control-height);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background-color: var(--surface-key);
+  box-shadow: var(--shadow-raised);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition:
+    transform var(--duration-motion-fast) var(--ease-standard),
+    box-shadow var(--duration-motion-fast) var(--ease-standard),
+    background-color var(--duration-motion-fast) var(--ease-standard),
+    color var(--duration-motion-fast) var(--ease-standard);
+}
+.edit-tool .icon { width: 16px; height: 16px; }
+/* Pressed (editing) keys are current-state indicators: no hover or press feedback while active. */
+.edit-tool:hover:not(:disabled):not([aria-pressed="true"]) { background-color: var(--surface-key-hover); box-shadow: var(--shadow-raised-hover); color: var(--text-primary); }
+.edit-tool:active:not(:disabled):not([aria-pressed="true"]) { transform: scale(0.96); box-shadow: var(--shadow-pressed); --bevel-alpha: 0; }
+.edit-tool:focus-visible { box-shadow: var(--shadow-raised), var(--focus-ring); }
+.edit-tool[aria-pressed="true"] {
+  background-color: var(--surface-selected);
+  box-shadow: var(--shadow-pressed);
+  color: var(--text-primary);
+  transform: translateY(1px);
+  --bevel-alpha: 0;
+}
+.edit-tool:disabled { cursor: default; }
+.edit-tool:disabled:not([aria-pressed="true"]) { color: var(--text-faint); cursor: not-allowed; }
+
+.edit-tool[aria-busy="true"] { cursor: progress; }
+.edit-tool[aria-busy="true"] .icon { animation: edit-tool-spin 1s linear infinite; }
+@keyframes edit-tool-spin { to { transform: rotate(360deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .edit-tool { transition: none; }
+  .edit-tool[aria-busy="true"] .icon { animation: none; }
+  .edit-tool:active:not(:disabled),
+  .edit-tool[aria-pressed="true"] { transform: none; }
+}

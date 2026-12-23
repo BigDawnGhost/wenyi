@@ -1,0 +1,145 @@
+/* Library → 概要: pills pick one summary (whole-book first, then every chapter), shown below in a
+   raised reading sheet. The panel fills the view height; the sheet scrolls inside. */
+.summary-panel {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.summary-panel > :not(.summary-detail) { flex: none; }
+
+/* One pill per summary; long chapter titles truncate, the full title stays in the tooltip. */
+.summary-pills { display: flex; flex-wrap: wrap; gap: var(--space-1-5); }
+.summary-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  max-width: min(20em, 100%);
+  padding: var(--space-1) var(--space-2-5);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background-color: var(--surface-card);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  line-height: var(--leading-4);
+  cursor: pointer;
+  transition:
+    background-color var(--duration-motion-fast) var(--ease-standard),
+    border-color var(--duration-motion-fast) var(--ease-standard),
+    color var(--duration-motion-fast) var(--ease-standard),
+    transform var(--duration-motion-fast) var(--ease-standard);
+}
+.summary-pill:hover:not(:disabled) { color: var(--text-primary); border-color: var(--line-strong); }
+.summary-pill:active:not(:disabled) { transform: scale(0.97); }
+.summary-pill:focus-visible { box-shadow: var(--focus-ring); }
+/* While an edit is open the other summaries wait; the edited one stays readable. */
+.summary-pill:disabled { opacity: 0.45; cursor: not-allowed; }
+.summary-pill[aria-pressed="true"] {
+  background-color: var(--surface-selected);
+  border-color: var(--line-strong);
+  color: var(--text-primary);
+}
+.summary-pill__num { flex: none; font-weight: var(--weight-medium); color: var(--text-faint); }
+.summary-pill[aria-pressed="true"] .summary-pill__num { color: var(--text-secondary); }
+.summary-pill__title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The chosen summary is a raised sheet: hairline e2 elevation, a tinted title strip, and the
+   text scrolling below it in the reading face. */
+.summary-detail {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: var(--radius-xl);
+  background-color: var(--surface-card);
+  box-shadow: var(--shadow-e2);
+}
+.summary-detail__head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2-5);
+  padding: var(--space-3) var(--space-4-5);
+  background-color: var(--surface-well);
+  border-bottom: 1px solid var(--line-subtle);
+}
+.summary-detail__title {
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+  font-size: var(--font-size-base);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-6);
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+.summary-detail__num { flex: none; font-size: var(--font-size-xs); letter-spacing: var(--tracking-wide); color: var(--text-faint); }
+.summary-detail__heading { min-width: 0; display: flex; align-items: baseline; gap: var(--space-2-5); flex-wrap: wrap; }
+.summary-detail__link { flex: none; }
+
+.summary-detail__scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+.summary-detail__text {
+  margin: 0;
+  padding: var(--space-4) var(--space-4-5) var(--space-5);
+  font-family: var(--font-reading-zh);
+  font-size: var(--font-size-base);
+  line-height: 1.9;
+  color: var(--reader-ink-zh);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  animation: summary-enter var(--duration-motion-normal) var(--ease-decelerate) both;
+}
+
+/* Editor shares the reading sheet's paper typography and padding; only the caret appears. */
+.summary-editor-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: 100%;
+  padding: var(--space-4) var(--space-4-5) var(--space-5);
+}
+.summary-editor {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 260px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  font-family: var(--font-reading-zh);
+  font-size: var(--font-size-base);
+  line-height: 1.9;
+  color: var(--reader-ink-zh);
+  resize: none;
+}
+.summary-editor:hover:not(:disabled):not(:focus-visible),
+.summary-editor:focus-visible { box-shadow: none; }
+
+.link-btn { border: 0; background: transparent; padding: 0; color: var(--text-link); font: inherit; font-size: var(--font-size-xs); cursor: pointer; white-space: nowrap; }
+.link-btn:hover { text-decoration: underline; text-underline-offset: 3px; }
+.summary-panel__hint { margin: 0; font-size: var(--font-size-xs); color: var(--text-faint); line-height: var(--leading-5); }
+
+@keyframes summary-enter {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .summary-pill { transition: none; }
+  .summary-detail__text { animation: none; }
+}

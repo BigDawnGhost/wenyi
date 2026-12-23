@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Button } from "@wenyi/ui/primitives";
+import { Button, Notice, UiIcon } from "@wenyi/ui/primitives";
 import { SettingsSection } from "@wenyi/ui/settings";
 import { IpcErrorCodes } from "@wenyi/shared-schema";
 import { useDesktopI18n } from "./i18n";
@@ -9,6 +9,7 @@ import { ReleaseNotes } from "./ReleaseNotes";
 import { TransferStatus } from "./TransferStatus";
 import { ipcFailure } from "./ipcError";
 
+type Action = "check" | "download" | "install";
 type Status = {
   currentVersion: string;
   mode: "automatic" | "manual" | "unconfigured";
@@ -41,10 +42,13 @@ export function DesktopUpdates({ blocked, onInstalling }: {
   blocked: boolean; onInstalling: (value: boolean) => void;
 }) {
   const { t } = useDesktopI18n();
+  const ids = useId();
+  const installId = `${ids}-install`;
+  const confirmId = `${ids}-confirm`;
   const credentialsBlocked = useCredentialSafety();
   const [confirm, setConfirm] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
-  const [pending, setPending] = useState(false);
+  const [pending, setPending] = useState<Action>();
   const [installing, setInstalling] = useState(false);
   const [error, setError] = useState<Status["error"]>();
   const status = useQuery({
@@ -65,10 +69,10 @@ export function DesktopUpdates({ blocked, onInstalling }: {
   const locked = installing || data?.phase === "installing";
   useEffect(() => { onInstalling(locked); }, [locked, onInstalling]);
   const unsafe = blocked || credentialsBlocked;
-  const active = pending || locked || data?.phase === "checking" || data?.phase === "downloading";
-  async function run(action: "check" | "download" | "install") {
+  const active = pending !== undefined || locked || data?.phase === "checking" || data?.phase === "downloading";
+  async function run(action: Action) {
     if (action === "install" && unsafe) return;
-    setPending(true);
+    setPending(action);
     setError(undefined);
     if (action === "install") { setInstalling(true); setConfirm(false); }
     try {
@@ -82,51 +86,79 @@ export function DesktopUpdates({ blocked, onInstalling }: {
       setError(SUCCESS_LABELS[code] ?? (action === "install" ? "install_failed"
         : action === "download" ? "download_failed" : "check_failed"));
       setInstalling(false);
-    } finally { setPending(false); }
+    } finally { setPending(undefined); }
   }
   const failure = error || data?.error || (status.error ? "unavailable" : undefined);
+  // Focus follows the inline confirmation: into it on open, back to Install on cancel.
+  useEffect(() => {
+    if (confirm) document.getElementById(confirmId)?.focus();
+  }, [confirm, confirmId]);
+  const cancelConfirm = () => {
+    setConfirm(false);
+    queueMicrotask(() => document.getElementById(installId)?.focus());
+  };
+  const moving = data?.phase === "checking" || data?.phase === "downloading" || data?.phase === "installing";
+  const checking = pending === "check" || data?.phase === "checking";
+  const downloading = pending === "download" || data?.phase === "downloading";
   return (
-    <SettingsSection title={t("updates.title")} data-testid="desktop-updates">
-        <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-          <p className="font-medium">{t("updates.currentVersion", { version: data?.currentVersion || "—" })}</p>
-          {data?.version && <p className="text-muted-foreground">{t("updates.version", { version: data.version })}</p>}
-        </div>
-        {data && (["checking", "downloading", "installing"].includes(data.phase) ? (
+    <SettingsSection
+      id="desktop-updates"
+      title={t("updates.title")}
+      meta={t("updates.currentVersion", { version: data?.currentVersion || "—" })}
+    >
+      <div className="desktop-panel" data-testid="desktop-updates">
+        {data && moving ? (
           <TransferStatus
             label={t(`updates.${data.phase}`)}
+            statusDetail={data.version ? t("updates.version", { version: data.version }) : undefined}
             transfer={data.phase === "downloading" ? { downloaded: data.downloaded, total: data.total } : {}}
           />
-        ) : <p role="status" className="text-sm text-muted-foreground">{t(`updates.${data.phase}`)}</p>)}
-        {data?.mode !== "automatic" && <p className="text-sm text-muted-foreground">{t("updates.manual")}</p>}
-        {failure && <p role="alert" className="text-sm text-destructive">{t(`updates.${failure}`)}</p>}
-        <div className="flex flex-wrap gap-3">
-          <Button variant="outline" disabled={active} onClick={() => void run("check")}>
+        ) : data && (
+          <div className="desktop-status">
+            <span role="status" className="desktop-status__label">{t(`updates.${data.phase}`)}</span>
+            {data.version && <span className="desktop-status__detail">{t("updates.version", { version: data.version })}</span>}
+          </div>
+        )}
+        {data?.mode !== "automatic" && <p className="desktop-hint">{t("updates.manual")}</p>}
+        {failure && <Notice>{t(`updates.${failure}`)}</Notice>}
+        <div className="desktop-actions">
+          <Button icon={<UiIcon name="refresh" className="icon--sm" />}
+            busy={checking} disabled={!checking && active} onClick={() => void run("check")}>
             {t(failure ? "updates.retry" : "updates.check")}
           </Button>
           {data?.mode === "automatic" && (data.phase === "available" || failure === "download_failed") && (
-            <Button disabled={active} onClick={() => void run("download")}>{t("updates.download")}</Button>
+            <Button variant="primary" icon={<UiIcon name="download" className="icon--sm" />}
+              busy={downloading} disabled={!downloading && active}
+              onClick={() => void run("download")}>{t("updates.download")}</Button>
           )}
           {data?.mode === "automatic" && (data.phase === "ready" || failure === "busy" || failure === "install_failed") && (
-            <Button disabled={active || unsafe} onClick={() => setConfirm(true)}>{t("updates.install")}</Button>
+            <Button variant="primary" id={installId} busy={locked} disabled={!locked && (active || unsafe)}
+              onClick={() => setConfirm(true)}>{t("updates.install")}</Button>
           )}
-          <Button variant="outline" disabled={locked || !data?.version} onClick={() => setNotesOpen(true)}>
+          <Button variant="ghost" disabled={locked || !data?.version} onClick={() => setNotesOpen(true)}>
             {t("updates.viewNotes")}
           </Button>
         </div>
+        {unsafe && <p className="desktop-hint" data-tone="warning">{t("updates.unsaved")}</p>}
+        {confirm && (
+          <div role="alertdialog" aria-label={t("updates.install")} aria-describedby={`${ids}-confirm-text`}
+            className="desktop-confirm"
+            onKeyDown={(event) => { if (event.key === "Escape" && !locked) cancelConfirm(); }}>
+            <p id={`${ids}-confirm-text`} className="desktop-confirm__text">{t("updates.confirm")}</p>
+            <div className="desktop-confirm__actions">
+              <Button size="sm" disabled={locked} onClick={cancelConfirm}>{t("updates.cancel")}</Button>
+              <Button size="sm" variant="primary" id={confirmId} disabled={active || unsafe}
+                onClick={() => void run("install")}>{t("updates.confirmInstall")}</Button>
+            </div>
+          </div>
+        )}
         <ReleaseNotes
           open={notesOpen}
           onClose={() => setNotesOpen(false)}
           version={data?.version}
           notes={data?.notes}
         />
-        {unsafe && <p className="text-sm text-muted-foreground">{t("updates.unsaved")}</p>}
-        {confirm && (
-          <div role="alertdialog" aria-label={t("updates.install")} className="space-y-3">
-            <p>{t("updates.confirm")}</p>
-            <Button disabled={active || unsafe} onClick={() => void run("install")}>{t("updates.confirmInstall")}</Button>
-            <Button variant="outline" disabled={locked} onClick={() => setConfirm(false)}>{t("updates.cancel")}</Button>
-          </div>
-        )}
+      </div>
     </SettingsSection>
   );
 }

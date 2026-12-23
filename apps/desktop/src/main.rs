@@ -145,6 +145,37 @@ fn start_backend(app: &tauri::AppHandle, engine: &Engine, recovery: bool) -> Res
     }
 }
 
+/// How the main window is framed, published to the page before its first paint.
+///
+/// Windows and Linux draw their own titlebar in a frameless window; Windows also keeps a
+/// transparent acrylic backdrop that shows through while the page boots. macOS keeps its
+/// native titlebar and traffic lights, so the page draws no window keys there.
+#[cfg(windows)]
+const WINDOW_FRAME: &str = "translucent";
+#[cfg(target_os = "macos")]
+const WINDOW_FRAME: &str = "native";
+#[cfg(not(any(windows, target_os = "macos")))]
+const WINDOW_FRAME: &str = "frameless";
+
+fn frame_script() -> String {
+    format!("window.__WENYI_DESKTOP_FRAME__={WINDOW_FRAME:?};")
+}
+
+fn framed<'a, M: Manager<tauri::Wry>>(
+    builder: WebviewWindowBuilder<'a, tauri::Wry, M>,
+) -> WebviewWindowBuilder<'a, tauri::Wry, M> {
+    let builder = builder.initialization_script(frame_script());
+    #[cfg(windows)]
+    let builder = builder.transparent(true).effects(
+        tauri::window::EffectsBuilder::new()
+            .effect(tauri::window::Effect::Acrylic)
+            .build(),
+    );
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.decorations(false);
+    builder
+}
+
 fn begin_shutdown(explicit_quit: bool, closing: &AtomicBool) -> bool {
     explicit_quit && !closing.swap(true, Ordering::SeqCst)
 }
@@ -427,7 +458,7 @@ fn main() {
             // page column fit at 100% zoom. Zoom does not change this native
             // minimum; the shared page reflows instead of resizing the window.
             // Restore lowers it only for work areas too small to hold it.
-            let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+            let window = framed(WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into())))
                 .title("Wenyi")
                 .inner_size(window_state::DEFAULT_WIDTH, window_state::DEFAULT_HEIGHT)
                 .min_inner_size(window_state::MIN_WIDTH, window_state::MIN_HEIGHT)
@@ -624,6 +655,15 @@ mod tests {
             assert!(!trusted(&tauri::Url::parse(url).unwrap()));
         }
     }
+    #[test]
+    fn frame_script_publishes_one_known_frame() {
+        let script = frame_script();
+        assert!(script.starts_with("window.__WENYI_DESKTOP_FRAME__=\""));
+        assert!(["translucent", "native", "frameless"]
+            .iter()
+            .any(|frame| script == format!("window.__WENYI_DESKTOP_FRAME__=\"{frame}\";")));
+    }
+
     #[test]
     fn closing_and_errors_override_ready_on_reload() {
         let mut state = State {

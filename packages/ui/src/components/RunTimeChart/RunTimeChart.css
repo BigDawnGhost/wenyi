@@ -1,0 +1,43 @@
+/* Run time section inside the unified usage card: one row of compact run tiles. */
+.runtime-chart {
+  min-width: 0;
+  margin-top: var(--space-4);
+  padding-top: var(--space-3-5);
+  border-top: 1px solid var(--line-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.runtime-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; }
+.runtime-empty { margin: 0; }
+
+.runtime-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: var(--space-2-5);
+}
+
+.runtime-row {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2-5) var(--space-3);
+  border-radius: var(--radius-lg);
+  background-color: var(--surface-quiet);
+}
+.runtime-row__top { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); min-width: 0; }
+.runtime-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.runtime-value { white-space: nowrap; }
+.runtime-track { height: 6px; overflow: hidden; border-radius: var(--radius-pill); background-color: oklch(var(--chart-track)); }
+.runtime-fill { height: 100%; background-color: var(--chart-series-4); transition: width var(--duration-motion-slow) var(--ease-decelerate); }
+.runtime-fill.is-failed { background-color: var(--status-danger-solid); }
+.runtime-fill.is-done { background-color: var(--status-success-text); }
+.runtime-fill.is-paused { background-color: oklch(var(--warning)); }
+
+@media (prefers-reduced-motion: reduce) {
+  .runtime-fill { transition: none; }
+}

@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Card } from "@wenyi/ui/primitives";
+import { Button, Notice } from "@wenyi/ui/primitives";
 import { request } from "./transport";
 import { TransferStatus } from "./TransferStatus";
 import { translateDesktop, useDesktopI18n } from "./i18n";
@@ -20,15 +20,9 @@ type Status = {
   updating: boolean;
   update_error: "check_failed" | "update_busy" | "update_failed" | "rollback_failed" | null;
 };
-const key = ["desktopBabeldocPlugin"];
+type Operation = "enable" | "disable" | "check-update" | "update" | "cancel-update";
+const pluginKey = ["desktopBabeldocPlugin"];
 const endpoint = "/desktop/plugins/babeldoc";
-// Sibling rows in the group card share the hairline divider rhythm of the
-// canonical settings rows used across the settings pages. Each row spells out
-// its full literal class list: class composition is reserved to shared UI.
-const rowStatus = "border-t border-border px-4 py-3 text-sm text-muted-foreground";
-const rowDialog = "border-t border-border px-4 py-3 space-y-3";
-const rowNotice = "border-t border-border px-4 py-3 text-sm";
-const rowAlert = "border-t border-border px-4 py-3 text-sm text-destructive";
 type ActionFailure = Parameters<typeof translateDesktop>[1];
 // The plugin router refuses actions with distinct sentences but no stable code
 // yet, and every refusal shares HTTP 409. Reading a code first leaves room for
@@ -53,12 +47,19 @@ function actionFailure(error: unknown): ActionFailure {
   return "babeldoc.action_failed";
 }
 
+/**
+ * BabelDOC plugin body for the PDF settings section: status and actions on one
+ * row, then notes, the update confirmation and failures under hairlines.
+ */
 export function BabeldocPlugin({ disabled }: { disabled: boolean }) {
   const { t } = useDesktopI18n();
   const client = useQueryClient();
+  const ids = useId();
+  const updateId = `${ids}-update`;
+  const confirmId = `${ids}-confirm`;
   const [confirm, setConfirm] = useState(false);
   const query = useQuery({
-    queryKey: key,
+    queryKey: pluginKey,
     queryFn: () => request<Status>(endpoint),
     // Setup and updates progress on their own; a settled plugin changes only
     // when the user acts, and each action writes the response back locally.
@@ -71,109 +72,112 @@ export function BabeldocPlugin({ disabled }: { disabled: boolean }) {
     retry: false,
   });
   const action = useMutation({
-    mutationFn: (operation: "enable" | "disable" | "check-update" | "update" | "cancel-update") =>
+    mutationFn: (operation: Operation) =>
       request<Status>(`${endpoint}/${operation}`, { method: "POST" }),
-    onSuccess: (value) => { client.setQueryData(key, value); setConfirm(false); },
+    onSuccess: (value) => { client.setQueryData(pluginKey, value); setConfirm(false); },
   });
+  // Move focus into the confirmation when it opens; the update key takes it back on cancel.
+  useEffect(() => {
+    if (confirm) document.getElementById(confirmId)?.focus();
+  }, [confirm, confirmId]);
+  const cancelConfirm = () => {
+    setConfirm(false);
+    queueMicrotask(() => document.getElementById(updateId)?.focus());
+  };
   const data = query.data;
   const active = data && (data.updating || !["disabled", "ready", "error"].includes(data.phase));
   const downloading = data?.phase === "runtime" || data?.phase === "models";
+  const pending = action.isPending ? action.variables : undefined;
+  // The pressed key shows it is working; every other key waits for it.
+  const keyState = (operation: Operation, blocked = false) => ({
+    busy: pending === operation,
+    disabled: pending !== operation && (disabled || pending !== undefined || blocked),
+  });
   const actions = (
     <>
       {data && !active && !data.checking_update && data.phase !== "ready" && (
-        <Button
-          size="sm"
-          disabled={disabled || action.isPending || !data.supported}
-          onClick={() => action.mutate("enable")}
-        >
+        <Button size="sm" variant="primary" {...keyState("enable", !data.supported)}
+          onClick={() => action.mutate("enable")}>
           {t(data.phase === "error" ? "babeldoc.retry" : data.installed ? "babeldoc.enable" : "babeldoc.download")}
         </Button>
       )}
       {data?.installed && !active && (
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={disabled || action.isPending || data.checking_update || !data.supported}
-          onClick={() => action.mutate("check-update")}
-        >{t(data.checking_update ? "babeldoc.checkingUpdate" : "babeldoc.checkUpdate")}</Button>
+        <Button size="sm" {...keyState("check-update", !data.supported)}
+          busy={pending === "check-update" || data.checking_update}
+          onClick={() => action.mutate("check-update")}>
+          {t(data.checking_update ? "babeldoc.checkingUpdate" : "babeldoc.checkUpdate")}
+        </Button>
       )}
       {data?.update_available && !active && !data.checking_update && (
-        <Button
-          size="sm"
-          disabled={disabled || action.isPending}
-          onClick={() => setConfirm(true)}
-        >{t("babeldoc.update")}</Button>
+        <Button size="sm" variant="primary" id={updateId} {...keyState("update")}
+          onClick={() => setConfirm(true)}>
+          {t("babeldoc.update")}
+        </Button>
       )}
       {data?.updating && (
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={disabled || action.isPending}
-          onClick={() => action.mutate("cancel-update")}
-        >{t("babeldoc.cancelUpdate")}</Button>
+        <Button size="sm" {...keyState("cancel-update")} onClick={() => action.mutate("cancel-update")}>
+          {t("babeldoc.cancelUpdate")}
+        </Button>
       )}
       {data?.enabled && !data.updating && (
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={disabled || action.isPending || data.phase === "stopping"}
-          onClick={() => action.mutate("disable")}
-        >{t(downloading ? "babeldoc.cancelDownload" : active ? "babeldoc.cancel" : "babeldoc.disable")}</Button>
+        <Button size="sm" {...keyState("disable", data.phase === "stopping")}
+          onClick={() => action.mutate("disable")}>
+          {t(downloading ? "babeldoc.cancelDownload" : active ? "babeldoc.cancel" : "babeldoc.disable")}
+        </Button>
       )}
       {query.error && (
-        <Button size="sm" variant="outline" onClick={() => void query.refetch()}>{t("babeldoc.retry")}</Button>
+        <Button size="sm" busy={query.isFetching} onClick={() => void query.refetch()}>
+          {t("babeldoc.retry")}
+        </Button>
       )}
     </>
   );
   const version = data?.version ? t("babeldoc.version", { version: data.version }) : undefined;
+  const failure = action.error
+    ? t(actionFailure(action.error))
+    : data?.update_error ? t(`babeldoc.${data.update_error}`)
+      : data?.error ? t(`babeldoc.${data.error}`)
+        : query.error ? t("babeldoc.unavailable") : undefined;
   return (
-    <Card className="overflow-hidden" data-testid="babeldoc-plugin">
-      <div className="px-4 py-3">
-        {/* Keep the action buttons mounted when polling changes the phase. */}
-        <TransferStatus
-          label={data && t(`babeldoc.${data.phase}`)}
-          statusDetail={active ? undefined : version}
-          transfer={data && active ? {
-            downloaded: downloading ? data.downloaded : undefined,
-            total: downloading ? data.total : undefined,
-          } : undefined}
-          actions={actions}
-        />
-      </div>
-      {active && version && <p className={rowStatus}>{version}</p>}
+    <div className="desktop-panel" data-testid="babeldoc-plugin">
+      {/* Keep the action buttons mounted when polling changes the phase. */}
+      <TransferStatus
+        label={data && t(`babeldoc.${data.phase}`)}
+        statusDetail={active ? undefined : version}
+        transfer={data && active ? {
+          downloaded: downloading ? data.downloaded : undefined,
+          total: downloading ? data.total : undefined,
+        } : undefined}
+        actions={actions}
+      />
+      {active && version && <p className="desktop-panel__note">{version}</p>}
       {data?.latest_version && !data.checking_update && (
-        <p role="status" className={rowStatus}>
+        <p role="status" className="desktop-panel__note">
           {t(data.update_available ? "babeldoc.availableVersion" : "babeldoc.current", {
             version: data.latest_version,
           })}
         </p>
       )}
       {confirm && data?.update_available && !data.updating && (
-        <div role="alertdialog" aria-label={t("babeldoc.update")} className={rowDialog}>
-          <p className="text-sm">{t("babeldoc.confirmUpdate", { version: data.latest_version })}</p>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              size="sm"
-              disabled={disabled || action.isPending}
-              onClick={() => action.mutate("update")}
-            >{t("babeldoc.confirmUpdateAction")}</Button>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => setConfirm(false)}
-            >{t("updates.cancel")}</Button>
+        <div role="alertdialog" aria-label={t("babeldoc.update")} aria-describedby={`${ids}-confirm-text`}
+          className="desktop-confirm"
+          onKeyDown={(event) => { if (event.key === "Escape" && pending !== "update") cancelConfirm(); }}>
+          <p id={`${ids}-confirm-text`} className="desktop-confirm__text">
+            {t("babeldoc.confirmUpdate", { version: data.latest_version })}
+          </p>
+          <div className="desktop-confirm__actions">
+            <Button size="sm" onClick={cancelConfirm} disabled={pending === "update"}>
+              {t("updates.cancel")}
+            </Button>
+            <Button size="sm" variant="primary" id={confirmId} {...keyState("update")}
+              onClick={() => action.mutate("update")}>
+              {t("babeldoc.confirmUpdateAction")}
+            </Button>
           </div>
         </div>
       )}
-      {data?.supported === false && <p className={rowNotice}>{t("babeldoc.unsupported")}</p>}
-      {(query.error || action.error || data?.error || data?.update_error) && (
-        <p role="alert" className={rowAlert}>
-          {action.error
-            ? t(actionFailure(action.error))
-            : data?.update_error ? t(`babeldoc.${data.update_error}`)
-              : data?.error ? t(`babeldoc.${data.error}`) : t("babeldoc.unavailable")}
-        </p>
-      )}
-    </Card>
+      {data?.supported === false && <Notice tone="info">{t("babeldoc.unsupported")}</Notice>}
+      {failure && <Notice>{failure}</Notice>}
+    </div>
   );
 }

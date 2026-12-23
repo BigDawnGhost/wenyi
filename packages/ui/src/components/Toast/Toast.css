@@ -1,0 +1,2 @@
+/* The stack and the success/error/info tones live in ui.css; warnings take the paused amber. */
+.toast--warning { background-color: var(--status-warning-surface); border-color: var(--status-warning-line); color: var(--status-warning-text); }

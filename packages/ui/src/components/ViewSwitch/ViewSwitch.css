@@ -1,0 +1,49 @@
+/* Top-level view switch: the upstream segmented tab track. */
+.view-switch {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: var(--control-height);
+  padding: 3px;
+  border-radius: var(--radius-pill);
+  background-color: var(--surface-quiet);
+}
+
+.view-switch__tab {
+  height: calc(var(--control-height) - 6px);
+  flex: none;
+  padding: 0 var(--space-4);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background-color: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-motion-fast) var(--ease-standard),
+    color var(--duration-motion-fast) var(--ease-standard),
+    box-shadow var(--duration-motion-fast) var(--ease-standard),
+    transform var(--duration-motion-fast) var(--ease-standard);
+}
+.view-switch__tab:not(.is-active) { --bevel-alpha: 0; }
+.view-switch__tab:hover { color: var(--text-primary); }
+.view-switch__tab:active { transform: scale(0.97); }
+.view-switch__tab.is-active {
+  background-color: oklch(var(--background));
+  color: var(--theme-ink);
+  box-shadow: var(--shadow-e1);
+}
+/* Dark theme: the track sits above the bar surface, so `--background` is darker than the track
+   and the active pill reads as a hole. Use the next raised surface (card-hover) and the raised
+   key shadow so the active tab really sits on top of the track. */
+.dark .view-switch__tab.is-active {
+  background-color: oklch(var(--card-hover));
+  box-shadow: var(--shadow-raised);
+}
+.view-switch__tab:focus-visible { box-shadow: var(--focus-ring); }
+.view-switch__tab.is-active:focus-visible { box-shadow: var(--shadow-e1), var(--focus-ring); }
+.dark .view-switch__tab.is-active:focus-visible { box-shadow: var(--shadow-raised), var(--focus-ring); }

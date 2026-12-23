@@ -344,6 +344,8 @@ jobs:
       - run: pnpm -C apps/desktop/frontend typecheck
       - run: pnpm -C apps/web typecheck:tests
       - run: pnpm -C apps/desktop/frontend typecheck:tests
+      # Vitest component and hook suites of the shared UI.
+      - run: pnpm test:frontend-unit
       - run: pnpm -C apps/web build
       - run: pnpm -C apps/desktop/frontend build
       - run: pnpm test:frontend-boundaries

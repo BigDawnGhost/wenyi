@@ -12,8 +12,35 @@
     </script>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
     <link rel="icon" type="image/png" href="../../../packages/ui/src/assets/wenyi-emblem.png" />
     <title>Wenyi — AI translation</title>
+    <!-- Theme bootstrap before the first paint. Keep the key ("wenyi.theme", light by default,
+         the same localStorage entry as the Desktop preference service) and the two canvas
+         colours in sync with packages/ui/src/hooks/useTheme.ts. -->
+    <style>
+      html, body, #root { height: 100%; margin: 0; background-color: #f8f8f8; }
+      html.dark, html.dark body, html.dark #root { background-color: #161616; }
+      /* While booting a translucent window (Windows Acrylic), the native backdrop shows through
+         until the shell reveals itself. Opaque frames never set this class. */
+      html.booting, html.booting body, html.booting #root { background-color: transparent; }
+    </style>
+    <script>
+      (function () {
+        var dark = false;
+        try {
+          var pref = window.localStorage.getItem("wenyi.theme") || "light";
+          dark = pref === "dark" || (pref === "system" && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+        } catch (error) {
+          dark = false;
+        }
+        var root = document.documentElement;
+        // The native host publishes its window frame before any page script runs.
+        if (window.__WENYI_DESKTOP_FRAME__ === "translucent") root.classList.add("booting");
+        root.classList.toggle("dark", dark);
+        root.style.colorScheme = dark ? "dark" : "light";
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

@@ -1,0 +1,85 @@
+/* Create-project dialog: reference-style form sections. The form carries the dialog body rhythm. */
+.create-form { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.create-card .ov-usage__body { gap: var(--space-3); }
+.create-field { display: flex; flex-direction: column; gap: var(--space-1-5); min-width: 0; }
+.create-label { font-size: var(--font-size-xs); font-weight: var(--weight-medium); color: var(--text-secondary); }
+
+.create-lang-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) minmax(0, 1fr);
+  align-items: end;
+  gap: var(--space-2-5);
+}
+.create-lang-arrow { display: inline-grid; place-items: center; height: var(--control-height); color: var(--text-faint); }
+.create-warning { margin: 0; font-size: var(--font-size-xs); line-height: var(--leading-5); color: var(--status-danger-text); }
+
+/* Source drop zone: dashed quiet well; the host binds drag-and-drop onto it. */
+.create-source {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  padding: var(--space-3-5) var(--space-4);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-xl);
+  background-color: var(--surface-quiet);
+  transition:
+    background-color var(--duration-motion-fast) var(--ease-standard),
+    border-color var(--duration-motion-fast) var(--ease-standard);
+}
+.create-source[data-dragover="true"] { border-color: var(--line-strong); background-color: var(--surface-selected); }
+.create-source[aria-disabled="true"] { opacity: 0.6; }
+.create-source__icon {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-lg);
+  background-color: var(--surface-card);
+  color: var(--text-secondary);
+}
+.create-source__text { flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; gap: var(--space-0-5); }
+.create-source__hint { font-size: var(--font-size-sm); color: var(--text-secondary); }
+.create-source__formats { font-size: var(--font-size-xs); letter-spacing: var(--tracking-wide); color: var(--text-faint); overflow-wrap: anywhere; }
+
+.create-location { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
+.create-location .input { flex: 1 1 220px; min-width: 0; }
+
+.create-toggles { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2-5) var(--space-5); }
+.create-hint { margin: 0; font-size: var(--font-size-xs); line-height: var(--leading-5); color: var(--text-faint); }
+
+@media (max-width: 640px) {
+  .create-lang-grid { grid-template-columns: 1fr; }
+  .create-lang-arrow { display: none; }
+}
+
+.create-file-input { display: none; }
+.create-file-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-lg);
+  background-color: var(--surface-card);
+  font-size: var(--font-size-xs);
+  color: var(--text-primary);
+}
+.create-file-row > .icon { flex: none; color: var(--text-secondary); }
+.create-file__name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-medium); }
+.create-file__size { flex: none; color: var(--text-faint); }
+.create-file-row[data-invalid="true"] { border-color: var(--status-danger-line); }
+
+.create-pdf { max-width: 320px; }
+
+/* Footer note shown when a single-use native source must be chosen again. */
+.create-footnote { margin: 0 auto 0 0; font-size: var(--font-size-xs); line-height: var(--leading-5); color: var(--text-secondary); }
+
+/* A refused import names the folder problem in place, not in a toast that disappears. */
+.create-import-failure { display: flex; flex-direction: column; gap: var(--space-1-5); }
+.create-import-failure__title { margin: 0; font-size: var(--font-size-sm); font-weight: var(--weight-medium); color: var(--status-danger-text); }
+@media (prefers-reduced-motion: reduce) {
+  .create-source { transition: none; }
+}

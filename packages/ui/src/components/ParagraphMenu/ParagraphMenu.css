@@ -1,0 +1,42 @@
+/* Paragraph context/overflow menu: same rounded portal panel as the sidebar project menu. */
+.para-menu {
+  position: fixed;
+  z-index: 90;
+  width: 176px;
+  padding: var(--space-1);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  border-radius: var(--radius-xl);
+  background-color: var(--surface-popover);
+  box-shadow: var(--shadow-e4);
+  animation: select-pop var(--duration-motion-normal) var(--ease-decelerate) both;
+}
+.para-menu__item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  height: var(--control-height-sm);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: transparent;
+  font: inherit;
+  font-size: var(--font-size-sm);
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--duration-motion-fast) var(--ease-standard);
+}
+.para-menu__item:hover { background-color: var(--surface-hover); }
+.para-menu__item:active { background-color: var(--surface-selected); }
+.para-menu__item:disabled { opacity: 0.45; cursor: not-allowed; }
+.para-menu__item:disabled:hover { background: transparent; }
+.para-menu__item:focus-visible { box-shadow: var(--focus-ring); }
+.para-menu__sep { height: 1px; margin: 3px var(--space-1); background-color: var(--line-subtle); }
+
+@media (prefers-reduced-motion: reduce) {
+  .para-menu { animation: none; }
+  .para-menu__item { transition: none; }
+}

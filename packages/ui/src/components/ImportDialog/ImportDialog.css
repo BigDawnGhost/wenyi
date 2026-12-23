@@ -1,0 +1,114 @@
+/* Glossary import dialog: step strip, dashed drop zone, explanatory notes. */
+.import-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  font-size: var(--font-size-xs);
+  color: var(--text-faint);
+}
+.import-steps li { display: inline-flex; align-items: center; gap: var(--space-1-5); }
+.import-steps li + li::before { content: ""; width: 18px; height: 1px; margin-right: var(--space-1); background-color: var(--line); }
+.import-steps__num {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background-color: var(--surface-quiet);
+  font-size: 10px;
+  color: var(--text-secondary);
+}
+.import-steps li[data-current="true"] { color: var(--text-primary); font-weight: var(--weight-medium); }
+.import-steps li[data-current="true"] .import-steps__num { border-color: var(--line-strong); background-color: var(--surface-selected); color: var(--text-primary); }
+
+.import-drop {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  padding: var(--space-3-5) var(--space-4);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-xl);
+  background-color: var(--surface-quiet);
+}
+.import-drop__icon {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-lg);
+  background-color: var(--surface-card);
+  color: var(--text-secondary);
+}
+.import-drop__text { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: var(--space-0-5); }
+.import-drop__hint { font-size: var(--font-size-sm); color: var(--text-secondary); }
+.import-drop__formats { font-size: var(--font-size-xs); letter-spacing: var(--tracking-wide); color: var(--text-faint); }
+
+.import-notes {
+  margin: 0;
+  padding: 0 0 0 var(--space-4-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: var(--font-size-xs);
+  line-height: var(--leading-5);
+  color: var(--text-secondary);
+}
+
+.import-drop { transition: border-color var(--duration-motion-fast) var(--ease-standard), background-color var(--duration-motion-fast) var(--ease-standard); }
+.import-drop[data-dragging="true"] { border-color: var(--theme-ink); background-color: var(--surface-selected); }
+.import-drop__hint { overflow-wrap: anywhere; }
+
+/* Conflict preview: existing sources with an overwrite / skip toggle each. */
+.import-conflicts { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.import-conflicts__lead { margin: 0; font-size: var(--font-size-xs); line-height: var(--leading-5); color: var(--text-secondary); }
+.import-conflicts__list {
+  list-style: none;
+  margin: 0;
+  padding: 0 var(--space-3);
+  max-height: 240px;
+  overflow-y: auto;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-xl);
+  background-color: var(--surface-card);
+}
+.import-conflict {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2-5);
+  min-width: 0;
+  padding: var(--space-2) 0;
+  font-size: var(--font-size-xs);
+  line-height: var(--leading-5);
+}
+.import-conflict + .import-conflict { border-top: 1px solid var(--line-subtle); }
+.import-conflict__source { flex: 0 1 30%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-medium); color: var(--text-primary); }
+.import-conflict__targets { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); }
+.import-conflict__toggle {
+  flex: none;
+  padding: var(--space-0-5) var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background-color: var(--surface-card);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  cursor: pointer;
+  transition: background-color var(--duration-motion-fast) var(--ease-standard), border-color var(--duration-motion-fast) var(--ease-standard), color var(--duration-motion-fast) var(--ease-standard);
+}
+.import-conflict__toggle:hover:not(:disabled) { border-color: var(--line-strong); color: var(--text-primary); }
+.import-conflict__toggle[aria-pressed="true"] { background-color: var(--surface-selected); border-color: var(--line-strong); color: var(--text-primary); }
+.import-conflict__toggle:focus-visible { box-shadow: var(--focus-ring); }
+.import-conflict__toggle:disabled { opacity: 0.45; cursor: not-allowed; }
+
+@media (prefers-reduced-motion: reduce) {
+  .import-drop,
+  .import-conflict__toggle { transition: none; }
+}

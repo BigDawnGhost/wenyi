@@ -1,0 +1,105 @@
+/* One row of the chapter rail. The row keeps a constant height and footprint. */
+.chapter-rail-item {
+  display: flex;
+  /* Span the whole pill width, including the list's horizontal padding, so the hit area is the entire row. */
+  margin: 0 calc(-1 * var(--rail-padding-x));
+}
+
+.chapter-rail-link {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: var(--rail-row-height);
+  margin: 0;
+  padding: 0 var(--rail-padding-x);
+  border: 0;
+  border-radius: var(--radius-lg);
+  background-color: transparent;
+  box-shadow: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* The slot reserves the longest (2x) bar so every row has the same footprint. */
+.chapter-rail-bar-slot {
+  position: relative;
+  flex: none;
+  width: var(--rail-bar-max-width);
+  height: var(--rail-bar-height);
+}
+
+/* The bar: rounded line anchored to the left of its slot; width and colour both animate. */
+.chapter-rail-bar {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: var(--rail-bar-width);
+  height: var(--rail-bar-height);
+  margin-top: calc(var(--rail-bar-height) / -2);
+  border-radius: var(--radius-pill);
+  background-color: var(--rail-bar-idle);
+  transition:
+    width var(--rail-bar-length-transition),
+    background-color var(--rail-color-transition);
+}
+
+/* The title sits a constant gap to the right of the bar's current end and moves with it. */
+.chapter-rail-label {
+  max-width: var(--rail-label-max-width);
+  margin-left: calc(var(--rail-label-gap) - (var(--rail-bar-max-width) - var(--rail-bar-width)));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--rail-label-font-size);
+  font-weight: var(--weight-medium);
+  /* Room for descenders (g/y/p) inside the 26px row; line-height 1 clipped them. */
+  line-height: var(--leading-5);
+  letter-spacing: var(--rail-label-letter-spacing);
+  color: var(--rail-bar-idle);
+  opacity: 0;
+  transition:
+    opacity var(--rail-fade-out-transition),
+    color var(--rail-color-transition),
+    margin-left var(--rail-bar-length-transition);
+}
+
+/* Whole-block expansion: titles fade in at the normal speed. */
+.chapter-rail-pill[data-expanded="true"] .chapter-rail-label {
+  opacity: 1;
+  transition:
+    opacity var(--rail-fade-transition),
+    color var(--rail-color-transition),
+    margin-left var(--rail-bar-length-transition);
+}
+
+/* Per-row hover: bar grows to 1.5x, title slides right by the same amount. */
+.chapter-rail-link:hover .chapter-rail-bar {
+  width: calc(var(--rail-bar-width) * var(--rail-bar-hover-scale));
+  background-color: var(--rail-bar-hover);
+}
+.chapter-rail-link:hover .chapter-rail-label {
+  margin-left: calc(var(--rail-label-gap) - (var(--rail-bar-max-width) - var(--rail-bar-width) * var(--rail-bar-hover-scale)));
+  color: var(--rail-bar-hover);
+}
+
+/* Current chapter: theme ink, 2x length. Declared after hover so it wins while hovered. */
+.chapter-rail-link[aria-current="true"] .chapter-rail-bar {
+  width: var(--rail-bar-max-width);
+  background-color: var(--rail-bar-active);
+}
+.chapter-rail-link[aria-current="true"] .chapter-rail-label {
+  margin-left: var(--rail-label-gap);
+  color: var(--rail-bar-active);
+  font-weight: var(--weight-semibold);
+}
+
+.chapter-rail-link:focus-visible { box-shadow: var(--focus-ring); }
+
+@media (prefers-reduced-motion: reduce) {
+  .chapter-rail-bar,
+  .chapter-rail-label { transition: none; }
+}

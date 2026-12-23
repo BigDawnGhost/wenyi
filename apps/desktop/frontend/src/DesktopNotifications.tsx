@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Button, Dialog, Switch } from "@wenyi/ui/primitives";
+import { Button, Checkbox, Dialog, Notice } from "@wenyi/ui/primitives";
 import { SettingsRow } from "@wenyi/ui/settings";
 import { useDesktopI18n } from "./i18n";
 import {
@@ -17,30 +17,34 @@ export function NotificationSettings() {
   const preference = useNotificationPreference();
   const save = useMutation({
     mutationFn: setNotificationsEnabled,
-    onSuccess: enabled => queryClient.setQueryData(notificationPreferenceKey, enabled),
+    onSuccess: (enabled: boolean) => queryClient.setQueryData(notificationPreferenceKey, enabled),
   });
 
-  return <SettingsRow
-    label={t("notifications.setting")}
-    htmlFor="status-notifications"
-    description={t("notifications.settingHelp")}
-    control={<Switch
-      id="status-notifications"
-      checked={preference.data ?? false}
-      disabled={preference.data === undefined || preference.isFetching || save.isPending}
-      onCheckedChange={enabled => save.mutate(enabled)}
-    />}
-    detail={(preference.error || save.error) ? <>
-      {preference.error && <div className="flex items-center gap-3">
-        <p role="alert" className="text-sm text-destructive">{t("notifications.loadFailed")}</p>
-        <Button variant="outline" disabled={preference.isFetching}
-          onClick={() => void preference.refetch()}>{t("notifications.retry")}</Button>
+  // Failures wrap under the row so the hairline rhythm of the section is kept.
+  return (
+    <SettingsRow
+      label={t("notifications.setting")}
+      htmlFor="status-notifications"
+      description={t("notifications.settingHelp")}
+    >
+      <Checkbox
+        asSwitch
+        id="status-notifications"
+        checked={(save.isPending ? save.variables : preference.data) ?? false}
+        aria-busy={save.isPending || undefined}
+        disabled={preference.data === undefined || preference.isFetching || save.isPending}
+        onCheckedChange={(enabled) => save.mutate(enabled)}
+      />
+      {(preference.error || save.error) && <div className="desktop-row-detail">
+        {preference.error && <Notice>
+          <span>{t("notifications.loadFailed")}</span>{" "}
+          <Button size="sm" variant="ghost" busy={preference.isFetching}
+            onClick={() => void preference.refetch()}>{t("notifications.retry")}</Button>
+        </Notice>}
+        {save.error && <Notice>{t("notifications.saveFailed")}</Notice>}
       </div>}
-      {save.error && <p role="alert" className="text-sm text-destructive">
-        {t("notifications.saveFailed")}
-      </p>}
-    </> : undefined}
-  />;
+    </SettingsRow>
+  );
 }
 
 /** Explain permission before asking the OS; task completion must never prompt. */
@@ -72,20 +76,21 @@ export function NotificationPermissionPrompt() {
     } catch { setPermission("unavailable"); }
     finally { setBusy(false); }
   }
+  // The system prompt owns the decision while it is open.
+  const close = () => { if (!busy) setOpen(false); };
 
-  return <Dialog open={open} onClose={() => setOpen(false)} closeDisabled={busy}
-    title={t("notifications.title")} description={t("notifications.privacy")}>
-    <div className="space-y-4">
-      {permission === "denied" && <p role="status">{t("notifications.denied")}</p>}
-      {permission === "unavailable" && <p role="alert">{t("notifications.failed")}</p>}
-      <div className="flex flex-wrap gap-3">
-        {permission !== "denied" && <Button disabled={busy} onClick={() => void allow()}>
-          {t("notifications.allow")}
-        </Button>}
-        <Button variant="outline" disabled={busy} onClick={() => setOpen(false)}>
-          {t(permission === "denied" ? "notifications.close" : "notifications.later")}
-        </Button>
-      </div>
+  return <Dialog open={open} onClose={close} title={t("notifications.title")} width={460} footer={<>
+    <Button disabled={busy} onClick={close}>
+      {t(permission === "denied" ? "notifications.close" : "notifications.later")}
+    </Button>
+    {permission !== "denied" && <Button variant="primary" busy={busy} onClick={() => void allow()}>
+      {t("notifications.allow")}
+    </Button>}
+  </>}>
+    <div className="desktop-dialog">
+      <p className="desktop-dialog__lead">{t("notifications.privacy")}</p>
+      {permission === "denied" && <Notice tone="info">{t("notifications.denied")}</Notice>}
+      {permission === "unavailable" && <Notice>{t("notifications.failed")}</Notice>}
     </div>
   </Dialog>;
 }

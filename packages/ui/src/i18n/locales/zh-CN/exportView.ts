@@ -1,0 +1,43 @@
+import type en from "../en/exportView";
+
+/** Simplified Chinese for the "exportView" area; must cover every English key. */
+const exportView = {
+  "exportView.newExport": "新建导出",
+  "exportView.defaultsMeta": "默认值来自项目配置",
+  "exportView.format": "输出格式",
+  "exportView.auto": "自动",
+  "exportView.autoTitle": "按项目设置（{format}）",
+  "exportView.autoHint": "「自动」按项目设置的输出格式，当前为 {format}。",
+  "exportView.formatUnavailable": "此项目不支持导出为该格式。",
+  "exportView.pdfUnavailable": "PDF 导出仅适用于用 {backends} 解析的项目。",
+  "exportView.edition": "版本",
+  "exportView.monolingual": "单语",
+  "exportView.monolingualHint": "仅译文",
+  "exportView.bilingual": "双语对照",
+  "exportView.bilingualHint": "原文与译文对照",
+  "exportView.order": "双语顺序",
+  "exportView.order.targetFirst": "译文在前",
+  "exportView.order.sourceFirst": "原文在前",
+  "exportView.aboutPage": "附加“关于此翻译”页（EPUB）",
+  "exportView.preserveStyle": "双语排版保留原文样式",
+  "exportView.preserveStyleHint": "保留原文样式仅适用于双语 EPUB、HTML 与 DOCX。",
+  "exportView.runActive": "任务运行中，导出将使用当前已保存的译文。",
+  "exportView.generate": "生成导出",
+  "exportView.generateSave": "生成并保存…",
+  "exportView.creating": "正在提交…",
+  "exportView.submitted": "导出任务已提交，完成后会出现在导出历史中。",
+  "exportView.history": "导出历史",
+  "exportView.historyCount": "{count} 个文件",
+  "exportView.loading": "正在加载导出记录…",
+  "exportView.empty": "还没有导出记录",
+  "exportView.unnamed": "{format} 导出 #{id}",
+  "exportView.status.done": "已完成",
+  "exportView.status.queued": "排队中",
+  "exportView.status.running": "生成中",
+  "exportView.status.failed": "失败",
+  "exportView.download": "下载 {name}",
+  "exportView.saveAs": "将 {name} 另存为…",
+  "exportView.notReady": "导出完成后可下载",
+} satisfies Record<keyof typeof en, string>;
+
+export default exportView;

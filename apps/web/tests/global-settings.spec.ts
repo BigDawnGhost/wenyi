@@ -1,316 +1,108 @@
-import { expect, test } from "@playwright/test";
-import { chooseOption } from "../../../packages/ui/tests/e2e/select-helper";
-import {
-  fakeApi,
-  globalConfiguration,
-  configuration,
-  pid,
-  project,
-} from "../../../packages/ui/sandbox/fixtures";
+import { expect, test, type Page } from "@playwright/test";
+import { effective, globalConfiguration } from "../../../packages/ui/sandbox/fixtures";
+import { openApp, sent, sheet } from "../../../packages/ui/tests/e2e/app";
 
-const models = {
-  ...configuration.registered_models,
-  "second/editor-model": { provider: "second", model: "editor-model", thinking_levels: [], thinking_value: null },
+const sections = (page: Page) => page.getByRole("navigation", { name: "Settings navigation" });
+const saveBar = (page: Page) => sheet(page).getByRole("region", { name: "Unsaved changes" });
+const open = async (page: Page, section: string) => {
+  await sections(page).getByRole("link", { name: section, exact: true }).click();
+  await expect(sheet(page).getByRole("heading", { level: 1, name: section })).toBeVisible();
 };
+const saved = (api: Awaited<ReturnType<typeof openApp>>) =>
+  sent(api, "PUT", "/settings").map((request) => JSON.parse(request.body!) as { yaml: string; revision: number });
 
-test("global workflow has no project precision controls or polishing constraint", async ({ page }) => {
-  await fakeApi(page, {
-    "/settings": {
-      ...globalConfiguration,
-      effective: {
-        ...globalConfiguration.effective,
-        pipeline: { ...globalConfiguration.effective.pipeline, translation_mode: "three_draft_synthesis", polish: true },
-      },
-    },
-  });
-  await page.goto("/settings/workflow");
-  await expect(page.getByLabel("Polishing", { exact: true })).toBeEnabled();
-  await expect(page.getByLabel("Translation mode", { exact: true })).toHaveCount(0);
-  await expect(page.getByLabel("Default workflow template", { exact: true })).toHaveCount(0);
-  await expect(page.getByRole("option", { name: /Quick draft|快速出稿/ })).toHaveCount(0);
-  await expect(page.getByLabel("Tokens per batch", { exact: true })).toHaveCount(0);
-  await expect(page.getByLabel("Parallel initial drafts (1–3)", { exact: true })).toHaveCount(0);
-});
+test("the save bar collects edits from every section and saves them together", async ({ page }) => {
+  const api = await openApp(page, { hash: "#/settings/workflow" });
+  await expect(sheet(page).getByRole("heading", { level: 1, name: "Workflow" })).toBeVisible();
+  await expect(saveBar(page)).toHaveCount(0);
+  await sheet(page).getByRole("switch", { name: "Polish" }).click();
+  await expect(saveBar(page)).toContainText("1 unsaved changes");
 
-test("projects select registered models independently for each operation", async ({
-  page,
-}) => {
-  let saved = structuredClone(configuration);
-  await fakeApi(page, {
-    [`/projects/${pid}/config`]: { ...saved, registered_models: models },
-  });
-  await page.route(`**/api/projects/${pid}/config`, async (route) => {
-    if (route.request().method() === "PUT") {
-      const document = JSON.parse(route.request().postDataJSON().yaml);
-      saved = { ...saved, effective: document, yaml: JSON.stringify(document) };
-    }
-    await route.fulfill({ json: { ...saved, registered_models: models } });
-  });
-  await page.goto(`/projects/${pid}/settings`);
-  await expect(
-    page.getByRole("button", { name: "Add model", exact: true }),
-  ).toHaveCount(0);
-  await expect(page.getByLabel("API provider", { exact: true })).toHaveCount(0);
-  await expect(page.getByLabel("Model name", { exact: true })).toHaveCount(0);
-  const translation = page.getByRole("combobox", { name: "Model: Translate chapters in batches" });
-  await chooseOption(translation, "second / editor-model");
-  await expect(
-    page.getByText("Project settings saved", { exact: true }),
-  ).toBeVisible();
-  expect(Object.keys(saved.effective.llm).sort()).toEqual([
-    "budget",
-    "routes",
-  ]);
-  expect(saved.effective.llm.routes).toEqual({
-    ...configuration.effective.llm.routes, "translation.body": { model: "second/editor-model" },
-  });
+  await open(page, "General");
+  await sheet(page).getByRole("switch", { name: "Add an EPUB “About this translation” page" }).click();
+  await expect(saveBar(page)).toContainText("2 unsaved changes");
+  // Unsaved edits survive switching sections.
+  await open(page, "Workflow");
+  await expect(sheet(page).getByRole("switch", { name: "Polish" })).not.toBeChecked();
+
+  await saveBar(page).getByRole("button", { name: "Save settings" }).click();
+  await expect(saveBar(page)).toHaveCount(0);
+  const [body] = saved(api);
+  expect(body.revision).toBe(0);
+  const document = JSON.parse(body.yaml);
+  expect(document.pipeline.polish).toBe(false);
+  expect(document.output.about_page).toBe(false);
   await page.reload();
-  await expect(translation).toHaveText("second / editor-model");
-  await chooseOption(translation, "deepseek / deepseek-flash");
-  const yaml = page.getByRole("textbox", { name: "Advanced YAML configuration", exact: true });
-  expect(JSON.parse(await yaml.inputValue()).llm.routes).toEqual(configuration.effective.llm.routes);
-  await page
-    .getByRole("link", {
-      name: "Manage models in global Settings",
-      exact: true,
-    })
-    .click();
-  await expect(
-    page.getByRole("heading", {
-      name: "Models & connections",
-      exact: true,
-    }),
-  ).toBeVisible();
-  await page.getByRole("link", { name: "Stage models", exact: true }).click();
-  await page.getByRole("button", { name: "Back", exact: true }).click();
-  await expect(page).toHaveURL(`/projects/${pid}/settings`);
+  await expect(sheet(page).getByRole("switch", { name: "Polish" })).not.toBeChecked();
 });
 
-test("global defaults persist independently of existing project settings", async ({
-  page,
-}, testInfo) => {
-  let saved = structuredClone(globalConfiguration);
-  let writes = 0;
-  await fakeApi(page);
-  await page.route("**/api/settings", async (route) => {
-    if (route.request().method() === "PUT") {
-      const input = route.request().postDataJSON();
-      expect(input.revision).toBe(saved.revision);
-      writes++;
-      saved = {
-        ...input,
-        effective: JSON.parse(input.yaml),
-        revision: saved.revision + 1,
-      };
-    }
-    await route.fulfill({ json: saved });
-  });
-  await page.goto("/settings/workflow");
-  await expect(page.getByLabel("Default workflow template")).toHaveCount(0);
-  await page.getByLabel("Polishing", { exact: true }).uncheck();
-  await expect(
-    page.getByText("Global settings saved", { exact: true }),
-  ).toBeVisible();
-  expect(writes).toBe(1);
-  expect(saved.effective.pipeline.polish).toBe(false);
-  await page.reload();
-  await expect(page.getByLabel("Default workflow template")).toHaveCount(0);
-  expect(saved.default_template).toBe("标准翻译");
-  await expect(page.getByLabel("Polishing", { exact: true })).not.toBeChecked();
-  await page.screenshot({
-    path: testInfo.outputPath("global-settings.png"),
-    fullPage: true,
-  });
-  await page.goto(`/projects/${pid}/settings`);
-  await expect(page.getByLabel("Polishing", { exact: true })).toBeChecked();
-  await expect(page.getByLabel("Default workflow template")).toHaveCount(0);
+test("a settings conflict reloads the latest settings and keeps the edits on top", async ({ page }) => {
+  const api = await openApp(page, { hash: "#/settings/workflow" });
+  await sheet(page).getByRole("switch", { name: "Polish" }).click();
+  // Another window saved first: book understanding is now off at revision 1.
+  const newer = { ...effective, pipeline: { ...effective.pipeline, book_understanding: false } };
+  api.state.writes["/settings"] = { ...globalConfiguration, revision: 1, effective: newer, yaml: JSON.stringify(newer, null, 2) };
+
+  await saveBar(page).getByRole("button", { name: "Save settings" }).click();
+  await expect(sheet(page).getByText(
+    "These settings were changed elsewhere and have been reloaded. Your edits are kept; review them and save again.",
+  )).toBeVisible();
+  await expect(sheet(page).getByRole("switch", { name: "Book understanding" })).not.toBeChecked();
+  await expect(sheet(page).getByRole("switch", { name: "Polish" })).not.toBeChecked();
+
+  await saveBar(page).getByRole("button", { name: "Save settings" }).click();
+  await expect(saveBar(page)).toHaveCount(0);
+  const attempts = saved(api);
+  expect(attempts.map((attempt) => attempt.revision)).toEqual([0, 1]);
+  const document = JSON.parse(attempts[1].yaml);
+  expect(document.pipeline).toMatchObject({ polish: false, book_understanding: false });
 });
 
-test("creation uses server defaults without a workflow selector", async ({
-  page,
-}) => {
-  await fakeApi(page);
-  const templateRequests: string[] = [];
-  page.on("request", (request) => {
-    if (request.url().endsWith("/strategies/templates"))
-      templateRequests.push(request.url());
-  });
-  await page.route("**/api/projects", async (route) => {
-    if (route.request().method() !== "POST") return route.fallback();
-    const form = await new Response(
-      new Uint8Array(route.request().postDataBuffer()!),
-      {
-        headers: { "content-type": route.request().headers()["content-type"] },
-      },
-    ).formData();
-    expect(JSON.parse(String(form.get("project")))).not.toHaveProperty(
-      "strategy",
-    );
-    await route.fulfill({ json: { ...project, status: "parsing" } });
-  });
-  await page.goto("/projects/new");
-  await expect(page.getByLabel("Translation workflow")).toHaveCount(0);
-  await page.getByLabel("Project name", { exact: true }).fill("New book");
-  await page.getByLabel("Upload source", { exact: true }).setInputFiles({
-    name: "book.epub",
-    mimeType: "application/epub+zip",
-    buffer: Buffer.from("fixture"),
-  });
-  await page
-    .getByRole("button", { name: "Create project", exact: true })
-    .click();
-  await expect(page).toHaveURL(`/projects/${pid}`);
-  expect(templateRequests).toEqual([]);
-});
-
-test("global model registration works in Chinese in a compact desktop window", async ({
-  page,
-}, testInfo) => {
-  await page.setViewportSize({ width: 1024, height: 844 });
-  await page.addInitScript(() => localStorage.setItem("wenyi.locale", "zh-CN"));
-  await fakeApi(page);
-  await page.goto("/settings/providers");
-  await page.getByRole("button", { name: "编辑提供商 deepseek" }).click();
-  await expect(
-    page.getByLabel("API Key 环境变量", { exact: true }),
-  ).toBeVisible();
-  await page.getByRole("button", { name: "添加模型", exact: true }).click();
-  await expect(page.getByLabel("模型 ID", { exact: true })).toHaveCount(0);
-  await expect(page.getByLabel("模型名称", { exact: true })).toHaveCount(2);
-  await page.screenshot({
-    path: testInfo.outputPath("compact-global-models.png"),
-    fullPage: true,
-  });
-  expect(
-    await page
-      .locator("main")
-      .evaluate((element) => element.scrollWidth <= element.clientWidth),
-  ).toBe(true);
-});
-
-test("provider and remote model changes update references; unused registrations can be removed", async ({
-  page,
-}) => {
-  await fakeApi(page);
-  let submitted: Record<string, unknown> | undefined;
-  let current = globalConfiguration;
-  await page.route("**/api/settings", async (route) => {
-    if (route.request().method() === "PUT") {
-      submitted = route.request().postDataJSON();
-      current = {
-        ...current, yaml: String(submitted!.yaml),
-        effective: JSON.parse(String(submitted!.yaml)), revision: current.revision + 1,
-      };
-    }
-    await route.fulfill({ json: current });
-  });
-  await page.goto("/settings/providers");
-  await page.getByRole("button", { name: "Edit provider deepseek" }).click();
-  await expect(
-    page.getByRole("button", {
-      name: "Delete connection deepseek",
-      exact: true,
-    }),
-  ).toBeDisabled();
-  await expect(
-    page.getByRole("button", {
-      name: "Delete model deepseek-flash",
-      exact: true,
-    }),
-  ).toBeDisabled();
-  await page.getByLabel("Connection ID", { exact: true }).fill("my_provider");
-  await page.getByLabel("Model name", { exact: true }).fill("my-model");
-  await page.getByRole("button", { name: "Save provider" }).click();
-  await page.getByRole("button", { name: "Edit provider my_provider" }).click();
-  await page.getByLabel("Model name", { exact: true }).fill("vendor/final-model:v2");
-  await page.getByRole("button", { name: "Save provider" }).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  expect(submitted!.model_renames).toEqual({ "my_provider/my-model": "my_provider/vendor/final-model:v2" });
-  await page.getByRole("link", { name: "Stage models", exact: true }).click();
-  await expect(page.getByRole("combobox", { name: "Model: Translate chapters in batches", exact: true })).toHaveText(
-    "my_provider / vendor/final-model:v2",
-  );
-  await page.getByRole("link", { name: "Models & connections", exact: true }).click();
-  await page
-    .getByRole("button", { name: "Add provider", exact: true })
-    .click();
-  await expect(page.getByLabel("Connection ID", { exact: true })).toHaveValue("provider1");
-  await page.getByRole("button", { name: "Cancel", exact: true }).click();
-  await page.getByRole("button", { name: "Edit provider my_provider" }).click();
-  await page.getByRole("button", { name: "Add model", exact: true }).click();
-  await expect(page.getByLabel("Model name", { exact: true })).toHaveCount(2);
-  await page
-    .getByRole("button", { name: "Delete model", exact: true })
-    .click();
-  await page.getByRole("button", { name: "Save provider" }).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  const saved = JSON.parse(String(submitted!.yaml));
-  expect(Object.keys(saved.llm.providers)).toEqual(["my_provider"]);
-  expect(saved.llm.models).toEqual({
-    "my_provider/vendor/final-model:v2": {},
-  });
-});
-
-test("duplicate and blank model names cannot overwrite registrations", async ({
-  page,
-}) => {
-  await fakeApi(page);
-  let writes = 0;
-  await page.route("**/api/settings", async (route) => {
-    if (route.request().method() === "PUT") writes++;
-    await route.fulfill({ json: globalConfiguration });
-  });
-  await page.goto("/settings/providers");
-  await page.getByRole("button", { name: "Edit provider deepseek" }).click();
-  await page.getByRole("button", { name: "Add model", exact: true }).click();
-  const newModel = page.getByLabel("Model name", { exact: true }).last();
-  await newModel.fill("deepseek-flash");
-  await page.getByRole("button", { name: "Save provider" }).click();
-  await expect(page.getByRole("alert")).toContainText("deepseek/deepseek-flash is already registered.");
-  await newModel.fill("");
-  await page.getByRole("button", { name: "Save provider" }).click();
-  await expect(page.getByRole("alert")).toContainText("Enter a remote model name");
-  await page.getByRole("button", { name: "Cancel", exact: true }).click();
-  expect(writes).toBe(0);
-  await expect(page.getByRole("button", { name: "Edit provider deepseek" })).toBeVisible();
-});
-
-test("adding another model preserves a previously saved model rename", async ({
-  page,
-}) => {
-  const registry = globalConfiguration.effective.llm;
-  const document = {
-    ...globalConfiguration.effective,
-    llm: {
-      ...registry,
-      models: { "deepseek/deepseek-flash": {} },
-    },
+test("Web connections name the environment variable that holds each key", async ({ page }) => {
+  const withEnv = {
+    ...effective,
+    llm: { ...effective.llm, providers: { deepseek: { kind: "deepseek", api_key_env: "DEEPSEEK_WORK_KEY" } } },
   };
-  let current = {
-    ...globalConfiguration,
-    effective: document,
-    yaml: JSON.stringify(document),
-  };
-  await fakeApi(page);
-  const renames: unknown[] = [];
-  await page.route("**/api/settings", async (route) => {
-    if (route.request().method() === "PUT") {
-      const body = route.request().postDataJSON();
-      renames.push(body.model_renames);
-      current = { ...current, effective: JSON.parse(body.yaml), yaml: body.yaml, revision: current.revision + 1 };
-    }
-    await route.fulfill({ json: current });
+  await openApp(page, {
+    hash: "#/settings/providers",
+    overrides: { "/settings": { ...globalConfiguration, effective: withEnv, yaml: JSON.stringify(withEnv, null, 2) } },
   });
-  await page.goto("/settings/providers");
-  await page.getByRole("button", { name: "Edit provider deepseek" }).click();
-  await page.getByLabel("Model name", { exact: true }).fill("editor");
-  await page.getByRole("button", { name: "Save provider" }).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  await page.getByRole("button", { name: "Edit provider deepseek" }).click();
-  await page.getByRole("button", { name: "Add model", exact: true }).click();
-  await page.getByLabel("Model name", { exact: true }).last().fill("writer-v1");
-  await page.getByRole("button", { name: "Save provider" }).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  expect(renames).toEqual([{ "deepseek/deepseek-flash": "deepseek/editor" }, {}]);
-  expect(Object.keys(current.effective.llm.models)).toEqual(["deepseek/editor", "deepseek/writer-v1"]);
+  const card = sheet(page).getByRole("region", { name: "Models & connections" });
+  await expect(card).toContainText("API keys come from server environment variables");
+  const connection = card.getByRole("list", { name: "API connections" }).getByRole("listitem");
+  await expect(connection).toContainText("DEEPSEEK_WORK_KEY");
+  await expect(card.getByLabel("API key", { exact: true })).toHaveCount(0);
+
+  const edit = card.getByRole("button", { name: "Edit API connection deepseek" });
+  await edit.click();
+  const dialog = page.getByRole("dialog", { name: "Edit API connection deepseek" });
+  await expect(dialog.getByLabel("API key environment variable")).toHaveValue("DEEPSEEK_WORK_KEY");
+  await expect(dialog.locator('input[type="password"]')).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(edit).toBeFocused();
+});
+
+test("the advanced YAML saves on its own and holds the other sections", async ({ page }) => {
+  const api = await openApp(page, { hash: "#/settings/advanced" });
+  const yaml = sheet(page).getByRole("textbox", { name: "Global YAML configuration" });
+  const edited = JSON.stringify({ ...effective, pipeline: { ...effective.pipeline, review: false } }, null, 2);
+  await yaml.fill(edited);
+
+  await open(page, "Workflow");
+  await expect(sheet(page).getByText("Save or discard your YAML changes in Advanced before changing these settings.")).toBeVisible();
+  await expect(sheet(page).getByRole("switch", { name: "Polish" })).toBeDisabled();
+  await sheet(page).getByRole("link", { name: /YAML/ }).click();
+  await expect(page).toHaveURL(/#\/settings\/advanced$/);
+  await expect(yaml).toHaveValue(edited);
+
+  // The YAML has its own keys; the shared save bar is for the structured cards.
+  await expect(saveBar(page)).toHaveCount(0);
+  const advanced = sheet(page).getByRole("region", { name: "Advanced" });
+  await advanced.getByRole("button", { name: "Save settings" }).click();
+  await expect(advanced.getByRole("button", { name: "Save settings" })).toBeDisabled();
+  expect(saved(api)[0].yaml).toBe(edited);
+  await open(page, "Workflow");
+  await expect(sheet(page).getByRole("switch", { name: "Whole-book review" })).not.toBeChecked();
+  await expect(sheet(page).getByRole("switch", { name: "Polish" })).toBeEnabled();
 });

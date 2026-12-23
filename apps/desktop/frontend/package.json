@@ -15,14 +15,11 @@
     "@tanstack/react-query": "^5.108.4",
     "@wenyi/shared-schema": "workspace:*",
     "@wenyi/ui": "workspace:*",
-    "lucide-react": "^1.83.0",
     "mdast-util-to-string": "^4.0.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-markdown": "^10.1.0",
-    "react-router-dom": "^7.18.7",
-    "remark-gfm": "^4.0.1",
-    "sonner": "^2.0.8"
+    "remark-gfm": "^4.0.1"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1",
@@ -31,9 +28,6 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^5.2.0",
-    "autoprefixer": "^10.7.1",
-    "postcss": "^8.5.34",
-    "tailwindcss": "^3.4.14",
     "typescript": "^7.0.2",
     "vite": "^8.4.0"
   }

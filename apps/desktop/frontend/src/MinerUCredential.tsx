@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Label, PasswordInput } from "@wenyi/ui/primitives";
+import { Notice, PasswordInput } from "@wenyi/ui/primitives";
+import { SettingsRow, SETTINGS_CONTROL_CLASSNAME } from "@wenyi/ui/settings";
 import { useDesktopI18n } from "./i18n";
 import {
   clearMineruCredential,
@@ -14,9 +15,9 @@ import { updateCredentialSafety } from "./updateSafety";
 const AUTOSAVE_DELAY_MS = 800;
 
 /**
- * MinerU key field using the same input as a connection's API key. A manually saved
- * key is loaded masked; edits save automatically after a pause or on blur, and
- * clearing the field removes the key.
+ * MinerU key row for the PDF settings section, using the same input as a connection's
+ * API key. A manually saved key is loaded masked; edits save automatically after a
+ * pause or on blur, and clearing the field removes the key.
  */
 export function MinerUCredential() {
   const { t } = useDesktopI18n();
@@ -93,23 +94,26 @@ export function MinerUCredential() {
     timer.current = setTimeout(() => void save(value), AUTOSAVE_DELAY_MS);
     return () => clearTimeout(timer.current);
   }, [value, dirty, pending, save]);
+  const session = !environmentSelected && status?.available && status.storage === "session";
+  const note = pending ? t("mineru.saving")
+    : saved && !dirty ? t(stored ? "mineru.saved" : "mineru.cleared") : undefined;
   return (
-    <fieldset className="min-w-0 space-y-2">
-      <legend className="sr-only">{t("mineru.credential")}</legend>
-      {(query.isError || failed) && (
-        <p role="alert" className="text-sm text-destructive">{t("mineru.failed")}</p>
-      )}
-      {environmentSelected && !status.available && (
-        <p role="alert" className="text-sm text-destructive">{t("mineru.environmentInvalid")}</p>
-      )}
-      <Label htmlFor="mineru-secret">{t("mineru.key")}</Label>
+    <SettingsRow
+      label={t("mineru.key")}
+      htmlFor="mineru-secret"
+      description={(note || session) && <>
+        {note && <span role="status">{note}</span>}
+        {note && session && " "}
+        {session && <span className="desktop-hint" data-tone="warning">{t("mineru.sessionWarning")}</span>}
+      </>}
+    >
       <PasswordInput
         id="mineru-secret"
+        className={SETTINGS_CONTROL_CLASSNAME}
         value={value}
         disabled={!status || environmentSelected}
+        aria-busy={pending || undefined}
         placeholder={t(environmentSelected ? "mineru.environmentPlaceholder" : "mineru.placeholder")}
-        showLabel={t("mineru.show")}
-        hideLabel={t("mineru.hide")}
         onChange={(event) => {
           setValue(event.target.value);
           attempted.current = null;
@@ -118,14 +122,12 @@ export function MinerUCredential() {
         }}
         onBlur={() => void save(value)}
       />
-      {saved && !dirty && (
-        <p role="status" className="text-xs text-muted-foreground">
-          {t(stored ? "mineru.saved" : "mineru.cleared")}
-        </p>
+      {(query.isError || failed || (environmentSelected && !status.available)) && (
+        <div className="desktop-row-detail">
+          {(query.isError || failed) && <Notice>{t("mineru.failed")}</Notice>}
+          {environmentSelected && !status.available && <Notice>{t("mineru.environmentInvalid")}</Notice>}
+        </div>
       )}
-      {!environmentSelected && status?.available && status.storage === "session" && (
-        <p className="text-xs text-muted-foreground">{t("mineru.sessionWarning")}</p>
-      )}
-    </fieldset>
+    </SettingsRow>
   );
 }

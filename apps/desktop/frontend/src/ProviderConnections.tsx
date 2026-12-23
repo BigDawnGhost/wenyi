@@ -1,13 +1,12 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowUpRight, Check, ChevronDown, CornerDownLeft } from "lucide-react";
 import { api } from "@wenyi/ui/api";
 import {
   errorMessage, hostedProviders, listingFailure, ModelPicker, nextId, object, ProviderLogo, splitModelRef,
 } from "@wenyi/ui/connections";
 import { useI18n } from "@wenyi/ui/i18n";
 import type { ConnectionListProps } from "@wenyi/ui/platform";
-import { Button, Card, EditButton, ErrorNotice, FieldError, Input, fieldAria } from "@wenyi/ui/primitives";
+import { Button, Input, Notice, UiIcon } from "@wenyi/ui/primitives";
 import { SettingsGroupHeader } from "@wenyi/ui/settings";
 import { toast } from "@wenyi/ui/toast";
 import { credentialQuery, saveCredential, type CredentialStatus } from "./credentials";
@@ -21,6 +20,17 @@ const modelsOf = (llm: ConnectionListProps["llm"], connection: string) =>
   Object.keys(object(llm.models)).map(splitModelRef)
     .filter(ref => ref.provider === connection).map(ref => ref.model);
 
+/** The "press Enter" mark on the key field's submit key. */
+function EnterMark() {
+  return (
+    <svg className="icon icon--sm" viewBox="0 0 24 24" aria-hidden="true" focusable="false"
+      stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" fill="none">
+      <path d="m9 10-5 5 5 5" />
+      <path d="M20 4v7a4 4 0 0 1-4 4H4" />
+    </svg>
+  );
+}
+
 /**
  * Connections on a host that keeps API keys itself: hosted services take a key in
  * their own row, everything else goes through the full editor.
@@ -28,6 +38,7 @@ const modelsOf = (llm: ConnectionListProps["llm"], connection: string) =>
 export function ProviderConnections(props: ConnectionListProps) {
   const { llm, disabled, addButton } = props;
   const { t } = useDesktopI18n();
+  const { t: shared } = useI18n();
   const credentials = useQuery(credentialQuery);
   // Rereading after a failure goes back to pending; rows already shown must not
   // disappear under the user's cursor.
@@ -54,25 +65,25 @@ export function ProviderConnections(props: ConnectionListProps) {
       saving={saving} onSaving={setSaving} onSaved={setLatest} />
   ));
   return (
-    <div className="space-y-8">
-      <div className="flex flex-col gap-3">
+    <div className="connection-list">
+      <div className="connection-group">
         <h3 className="sr-only">{t("connections.hosted")}</h3>
         {credentials.error && (
-          <div className="space-y-2">
-            <ErrorNotice error={credentials.error} />
-            <Button type="button" variant="ghost" size="sm" disabled={credentials.isFetching}
+          <Notice>
+            <span>{errorMessage(credentials.error, shared)}</span>{" "}
+            <Button size="sm" variant="ghost" busy={credentials.isFetching}
               onClick={() => void credentials.refetch()}>{t("credentials.refresh")}</Button>
-          </div>
+          </Notice>
         )}
         <StaleStages {...props} disabled={disabled || saving} statuses={credentials.data} latest={latest} />
-        <Card>{rows(hosted)}</Card>
+        <div className="connection-rows">{rows(hosted)}</div>
       </div>
-      <div className="space-y-3">
-        <SettingsGroupHeader title={t("connections.custom")} action={addButton} />
-        <Card>
+      <div className="connection-group">
+        <SettingsGroupHeader actions={addButton}>{t("connections.custom")}</SettingsGroupHeader>
+        <div className="connection-rows">
           {custom.length ? rows(custom)
-            : <p className="px-4 py-3.5 text-sm text-muted-foreground">{t("connections.customHelp")}</p>}
-        </Card>
+            : <p className="settings-provider-empty">{t("connections.customHelp")}</p>}
+        </div>
       </div>
     </div>
   );
@@ -95,11 +106,12 @@ function StaleStages({ llm, disabled, onRoutes, statuses, latest }: ConnectionLi
   const names = [...new Set(stale.map(({ route }) => splitModelRef(String(route.model)).provider))]
     .map(id => hostedProviders[id] ?? id).join(", ");
   return (
-    <Card className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-      <p role="status" className="min-w-0 flex-1 text-sm text-warning-text">
+    <div className="connection-stale">
+      <UiIcon name="alert" className="icon--sm" />
+      <p role="status" className="connection-stale__text">
         {t("connections.staleStages", { count: stale.length, names })}
       </p>
-      <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={() => {
+      <Button size="sm" disabled={disabled} onClick={() => {
         // The notice disappears with the switch; leave focus on the connection now in use.
         document.getElementById(`connection-toggle-${splitModelRef(target).provider}`)?.focus();
         onRoutes({
@@ -114,7 +126,7 @@ function StaleStages({ llm, disabled, onRoutes, statuses, latest }: ConnectionLi
           }])),
         });
       }}>{t("connections.useModel", { model: splitModelRef(target).model })}</Button>
-    </Card>
+    </div>
   );
 }
 
@@ -174,10 +186,10 @@ function ConnectionRow({
   };
   // A check outlives the row when the user leaves the page; its failure must still be seen.
   const fail = (message: string) =>
-    row.current ? setError(message) : toast.error(label, { description: message });
+    row.current ? setError(message) : toast.error(`${label}: ${message}`);
   const connect = async (secret: string) => {
     const draft = saved ? provider : { kind };
-    const result = await api.listModels({ connection: saved ? id : null, provider: draft, api_key: secret });
+    const result = await api.listRemoteModels({ connection: saved ? id : null, provider: draft, api_key: secret });
     if (result.category === "authentication_failed") return fail(t("connections.rejected"));
     // Only a rejected key is refused: an unreachable list does not make it wrong.
     const reason = result.ok ? undefined : listingFailure(shared, result.category);
@@ -230,9 +242,14 @@ function ConnectionRow({
     }
   };
   const openConsole = () => openProviderConsole(kind).catch(() => toast.error(t("connections.openFailed")));
-  const edit = <EditButton ref={editButton} disabled={disabled}
-    label={shared("providerSettings.editProvider", { id })}
-    onClick={() => onEdit(id, () => editButton.current ?? toggle.current)} />;
+  const editLabel = shared("providerSettings.editProvider", { id });
+  const edit = (
+    <button ref={editButton} type="button" className="icon-button" disabled={disabled}
+      aria-label={editLabel} title={editLabel}
+      onClick={() => onEdit(id, () => editButton.current ?? toggle.current)}>
+      <UiIcon name="edit" className="icon--sm" />
+    </button>
+  );
   const summary = name === undefined && provider.base_url ? String(provider.base_url)
     : models.length > 1 ? t("connections.modelCount", { count: models.length })
       : models[0] ?? t("connections.noModels");
@@ -240,89 +257,89 @@ function ConnectionRow({
     : status?.mode === "environment" && status.available
       ? t("connections.environment", { name: status.environment || "" })
       : status?.storage === "session" ? t("credentials.sessionHelp") : undefined;
+  const errorId = `${field}-error`;
   return (
-    <div ref={row} role="group" aria-labelledby={`${field}-name`}
-      className="border-t border-border px-4 py-3.5 first:border-t-0">
-      <div className="relative flex min-h-8 flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <div className="flex min-w-0 items-center gap-3">
+    <div ref={row} role="group" aria-labelledby={`${field}-name`} className="connection-row"
+      data-open={open ? "true" : undefined}>
+      <div className="connection-row__head">
+        <div className="connection-row__name">
           <ProviderLogo kind={kind} />
-          <h4 id={`${field}-name`} className="min-w-0 text-sm font-medium [overflow-wrap:anywhere]">{label}</h4>
+          <h4 id={`${field}-name`} className="connection-row__title">{label}</h4>
           {entering && name !== undefined && !provider.base_url && (
-            <button type="button" aria-label={`${t("connections.getKey")}: ${name}`}
-              className="inline-flex shrink-0 items-center gap-0.5 text-xs text-muted-foreground hover:text-foreground"
-              onClick={() => void openConsole()}>
-              {t("connections.getKey")}<ArrowUpRight className="h-3 w-3" aria-hidden="true" />
+            <button type="button" className="connection-row__link"
+              aria-label={`${t("connections.getKey")}: ${name}`} onClick={() => void openConsole()}>
+              {t("connections.getKey")}<UiIcon name="external" className="icon--sm" />
             </button>
           )}
           {entering && saved && !replacing && !pending && edit}
         </div>
         {entering ? (
-          <div className="ml-auto flex items-center gap-3">
-            <p role="status" className="text-xs text-muted-foreground">{pending && t("connections.verifying")}</p>
-            <form className="w-80" onSubmit={event => void submit(event)}>
-              <div className="relative">
-                <Input ref={input} type="password" autoComplete="off" spellCheck={false} className="h-8 pr-10"
+          <div className="connection-row__entry">
+            <p role="status" className="desktop-hint">{pending && t("connections.verifying")}</p>
+            <form className="connection-key" onSubmit={event => void submit(event)}>
+              <div className="connection-key__field">
+                <Input ref={input} type="password" autoComplete="off" spellCheck={false}
+                  className="connection-key__input"
                   aria-label={t("connections.keyOf", { name: label })} placeholder={t("connections.paste")}
                   value={key} readOnly={pending} disabled={disabled && !saving}
-                  {...fieldAria(`${field}-error`, error)}
+                  aria-invalid={error ? true : undefined} aria-describedby={error ? errorId : undefined}
+                  aria-busy={pending || undefined}
                   onChange={event => { setKey(event.target.value); setError(undefined); }}
                   onKeyDown={event => { if (event.key === "Escape" && replacing && !pending) cancel(); }} />
                 {key.trim() && (
-                  <button type="submit" disabled={saving || disabled}
-                    aria-label={t("connections.saveKey", { name: label })}
-                    className="absolute right-1.5 top-1.5 flex h-5 w-6 items-center justify-center rounded-md bg-secondary text-secondary-foreground hover:bg-secondary-hover disabled:opacity-50">
-                    <CornerDownLeft className="h-3 w-3" aria-hidden="true" />
+                  <button type="submit" className="icon-button connection-key__submit"
+                    disabled={saving || disabled} aria-busy={pending || undefined}
+                    aria-label={t("connections.saveKey", { name: label })}>
+                    <EnterMark />
                   </button>
                 )}
               </div>
-              <FieldError id={`${field}-error`} message={error} className="mt-1.5 text-xs text-status-danger-foreground" />
+              {error && <span id={errorId} role="alert" className="connection-key__error">{error}</span>}
             </form>
             {replacing && (
-              <Button type="button" variant="ghost" size="sm" disabled={pending} onClick={cancel}>
+              <Button size="sm" variant="ghost" disabled={pending} onClick={cancel}>
                 {t("connections.cancel")}
               </Button>
             )}
           </div>
         ) : ready && (
-          <button ref={toggle} type="button" id={`connection-toggle-${id}`}
+          <button ref={toggle} type="button" id={`connection-toggle-${id}`} className="connection-row__toggle"
             aria-expanded={open} aria-controls={open ? `${field}-panel` : undefined}
             aria-labelledby={`${field}-name ${field}-state`}
-            className="group -mr-2 ml-auto flex min-h-8 min-w-0 items-center gap-3 rounded-lg px-2 text-xs text-muted-foreground after:absolute after:inset-0 hover:text-foreground"
             onClick={() => setExpanded(!open)}>
-            <span id={`${field}-state`} className="flex min-w-0 items-center gap-3">
-              <span className="min-w-0 text-right [overflow-wrap:anywhere]">{summary}</span>
+            <span id={`${field}-state`} className="connection-row__state">
+              <span className="connection-row__summary">{summary}</span>
               {name !== undefined && (
-                <span className="flex shrink-0 items-center gap-1 text-status-success-foreground">
-                  <Check className="h-4 w-4" aria-hidden="true" />{t("connections.configured")}
+                <span className="connection-row__configured">
+                  <UiIcon name="check" className="icon--sm" />{t("connections.configured")}
                 </span>
               )}
             </span>
-            <ChevronDown aria-hidden="true"
-              className="h-4 w-4 shrink-0 transition-transform duration-motion-fast group-aria-expanded:rotate-180" />
+            <UiIcon name="chevron-down" className="icon--sm connection-row__chevron" />
           </button>
         )}
       </div>
       {open && (
-        <div id={`${field}-panel`} className="space-y-2 pl-8 pt-3">
-          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-            <ul className="flex min-w-0 flex-1 flex-wrap gap-1.5">
-              {models.map(model => (
-                <li key={model} className="rounded-md bg-secondary px-2 py-0.5 text-xs text-secondary-foreground [overflow-wrap:anywhere]">
-                  {model}
-                </li>
-              ))}
+        <div id={`${field}-panel`} className="connection-row__panel">
+          <div className="connection-row__panel-head">
+            <ul className="connection-row__models">
+              {models.map(model => <li key={model} className="connection-row__model">{model}</li>)}
             </ul>
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="connection-row__actions">
               {name !== undefined && (
-                <Button ref={replaceButton} type="button" variant="ghost" size="sm" disabled={disabled}
-                  onClick={() => { setReplacing(true); setFocus("input"); }}>{t("connections.replaceKey")}</Button>
+                // A plain recipe button: focus returns here when a replacement is canceled.
+                <button ref={replaceButton} type="button" className="button button--ghost button--sm"
+                  disabled={disabled} onClick={() => { setReplacing(true); setFocus("input"); }}>
+                  {t("connections.replaceKey")}
+                </button>
               )}
-              <Button type="button" variant="outline" size="sm" disabled={disabled}
-                onClick={() => setPicker({})}>{t("connections.chooseModels")}</Button>
+              <Button size="sm" disabled={disabled} onClick={() => setPicker({})}>
+                {t("connections.chooseModels")}
+              </Button>
               {edit}
             </div>
           </div>
-          {note && <p role="status" className="text-xs text-muted-foreground">{note}</p>}
+          {note && <p role="status" className="desktop-hint">{note}</p>}
         </div>
       )}
       {picker && (

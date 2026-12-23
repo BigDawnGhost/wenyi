@@ -1,0 +1,74 @@
+/* Delete confirmation dialog: heading row with the target project nested under the lead,
+   then the danger consequence block. */
+.delete-panel { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+
+/* The mark mirrors the heading column height (lead line + gap + book row) in both directions. */
+.delete-panel__top {
+  --delete-panel-book: 26px;
+  --delete-panel-mark: calc(var(--leading-6) + var(--space-2) + var(--delete-panel-book));
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+.delete-panel__top[data-tone="done"] { --delete-panel-mark: 40px; }
+.delete-panel__mark {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: var(--delete-panel-mark);
+  height: var(--delete-panel-mark);
+  border: 1px solid var(--status-danger-line);
+  border-radius: var(--radius-xl);
+  background-color: var(--status-danger-surface);
+  color: var(--status-danger-text);
+}
+.delete-panel__mark[data-tone="done"] {
+  border-color: var(--status-success-line);
+  background-color: var(--status-success-surface);
+  color: var(--status-success-text);
+}
+.delete-panel__mark .icon { width: calc(var(--delete-panel-mark) * 0.45); height: calc(var(--delete-panel-mark) * 0.45); }
+
+.delete-panel__heading { flex: 1 1 auto; min-width: 0; min-height: 40px; display: flex; flex-direction: column; justify-content: center; gap: var(--space-2); }
+.delete-panel__lead { margin: 0; font-size: var(--font-size-base); font-weight: var(--weight-semibold); line-height: var(--leading-6); color: var(--text-primary); }
+
+.delete-panel__target { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.delete-panel__book {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: var(--delete-panel-book);
+  height: var(--delete-panel-book);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-md);
+  background-color: var(--surface-quiet);
+  color: var(--text-secondary);
+}
+.delete-panel__target-text { min-width: 0; display: flex; align-items: baseline; flex-wrap: nowrap; gap: var(--space-2); overflow: hidden; }
+.delete-panel__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-size-sm); font-weight: var(--weight-medium); line-height: var(--leading-5); color: var(--text-primary); }
+.delete-panel__meta { flex: none; white-space: nowrap; font-size: var(--font-size-xs); line-height: var(--leading-4); color: var(--text-faint); }
+
+.delete-panel__warn {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-3-5);
+  border: 1px solid var(--status-danger-line);
+  border-radius: var(--radius-xl);
+  background-color: var(--status-danger-surface);
+}
+.delete-panel__warn-title { margin: 0; font-size: var(--font-size-xs); font-weight: var(--weight-semibold); line-height: var(--leading-5); color: var(--status-danger-text); }
+.delete-panel__list {
+  margin: 0;
+  padding: 0 0 0 var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: var(--font-size-xs);
+  line-height: var(--leading-5);
+  color: var(--text-secondary);
+}
+
+
+/* An active run blocks deletion; the hint sits above the consequences, in the quiet caption tone. */
+.delete-panel__busy { margin: 0; font-size: var(--font-size-xs); line-height: var(--leading-5); color: var(--text-secondary); }

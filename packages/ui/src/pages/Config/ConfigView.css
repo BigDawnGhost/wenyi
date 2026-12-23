@@ -1,0 +1,143 @@
+/* View-switch → 配置: one single-column page of project config cards. */
+.config-wrap { max-width: 880px; }
+.config-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+.config-head h1 {
+  margin: 0;
+  font-size: var(--font-size-xl);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-7);
+  letter-spacing: var(--tracking-tight);
+  color: var(--text-primary);
+}
+
+/* Key–value rows with hairline separators inside each card. */
+.config-kv { margin: 0; display: flex; flex-direction: column; }
+.config-kv__row {
+  display: grid;
+  grid-template-columns: minmax(88px, 168px) minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--line-subtle);
+  font-size: var(--font-size-xs);
+  line-height: var(--leading-5);
+}
+.config-kv__row:first-child { padding-top: 0; }
+.config-kv__row:last-child { padding-bottom: 0; border-bottom: 0; }
+.config-kv__row dt { color: var(--text-secondary); }
+.config-kv__row dd { margin: 0; min-width: 0; color: var(--text-primary); overflow-wrap: anywhere; }
+
+.config-bool { font-weight: var(--weight-medium); }
+.config-bool[data-on="true"] { color: var(--status-success-text); }
+.config-bool[data-on="false"] { color: var(--text-faint); }
+
+.config-empty { margin: 0; font-size: var(--font-size-xs); line-height: var(--leading-5); color: var(--text-secondary); }
+
+/* Precedence line under the title, with the link to global settings. */
+.config-precedence { margin: 0; font-size: var(--font-size-xs); line-height: var(--leading-5); color: var(--text-secondary); }
+
+/* A failed request: localized message, then the server's explanation and a retry link. */
+.config-error__detail { display: block; margin-top: var(--space-1); font-size: var(--font-size-xs); overflow-wrap: anywhere; }
+.config-error__retry { display: inline-block; margin-top: var(--space-1); }
+
+/* Resolved routes and observed calls: one line per fact inside a key-value cell. */
+.config-route { display: flex; flex-direction: column; gap: var(--space-0-5); }
+.config-route__endpoint,
+.config-route__ops { color: var(--text-secondary); }
+
+/* Connectivity check: status line plus one result row per checked operation. */
+.config-check__status { display: flex; align-items: baseline; gap: var(--space-2); flex-wrap: wrap; }
+.config-check td { vertical-align: top; font-size: var(--font-size-xs); }
+.config-check__op { display: block; color: var(--text-primary); }
+.config-check__code { display: block; color: var(--text-faint); }
+
+/* "Last run" evidence: a labelled group below the editable cards. */
+.config-evidence { display: flex; flex-direction: column; gap: var(--space-4); margin-top: var(--space-4); }
+.config-evidence__head { display: flex; flex-direction: column; gap: var(--space-1); }
+.config-evidence__title {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-5);
+  color: var(--text-primary);
+}
+
+/* Local-preview controls: switches, export rows and stage-model selects. */
+.config-prefs { --config-pref-row-pad-y: var(--space-2); display: flex; flex-direction: column; }
+.config-pref-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--config-pref-row-pad-y) 0;
+  border-bottom: 1px solid var(--line-subtle);
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-5);
+  color: var(--text-primary);
+}
+.config-pref-row > * { position: relative; z-index: 1; }
+/* First / last rows drop their outer padding so the row list keeps the same card-rhythm gap as
+   every other ov-usage body; the toggle hover wash re-extends its outer side by the same amount
+   so the highlight stays symmetric around the row text. */
+.config-pref-row:first-child { padding-top: 0; }
+.config-pref-row:last-child { padding-bottom: 0; border-bottom: 0; }
+.config-pref-row--toggle { cursor: pointer; }
+.config-pref-row--toggle::before {
+  content: "";
+  position: absolute;
+  inset: 0 calc(-1 * var(--space-2));
+  border-radius: var(--radius-lg);
+  background-color: transparent;
+  pointer-events: none;
+  transition: background-color var(--duration-motion-fast) var(--ease-standard);
+}
+.config-pref-row--toggle:first-child::before { top: calc(-1 * var(--config-pref-row-pad-y)); }
+.config-pref-row--toggle:last-child::before { bottom: calc(-1 * var(--config-pref-row-pad-y)); }
+.config-pref-row--toggle:hover::before { background-color: var(--surface-hover); }
+.config-pref-row--toggle .checkbox { flex: none; }
+.config-pref-row--toggle[data-disabled="true"] { cursor: not-allowed; color: var(--text-secondary); }
+.config-pref-row--toggle[data-disabled="true"]:hover::before { background-color: transparent; }
+.config-pref-row__text { display: flex; flex-direction: column; gap: var(--space-0-5); min-width: 0; flex: 1 1 240px; }
+.config-pref-row__hint { font-size: var(--font-size-xs); color: var(--text-secondary); }
+.config-pref-row__value { flex: none; font-size: var(--font-size-xs); color: var(--text-secondary); }
+.config-pref-select { flex: none; width: 168px; max-width: 100%; }
+.config-pref-select .select__trigger { height: var(--control-height-sm); font-size: var(--font-size-xs); }
+
+/* Advanced YAML disclosure as a card. */
+.config-yaml { gap: 0; padding: 0; }
+.config-yaml__summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2-5);
+  padding: var(--space-3-5) var(--space-4);
+  border-radius: var(--radius-xl);
+  list-style: none;
+  cursor: pointer;
+  transition: background-color var(--duration-motion-fast) var(--ease-standard);
+}
+.config-yaml__summary:hover { background-color: var(--surface-hover); }
+.config-yaml__summary:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--theme-ink); }
+.config-yaml__summary::-webkit-details-marker { display: none; }
+.config-yaml__summary .card__meta { margin-left: auto; }
+.config-yaml__caret { color: var(--text-faint); transition: transform var(--duration-motion-fast) var(--ease-standard); }
+.config-yaml[open] .config-yaml__caret { transform: rotate(180deg); }
+.config-yaml__body { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3) var(--space-4) var(--space-4); }
+.config-yaml__code { width: 100%; min-height: 180px; margin: 0; }
+
+
+@media (max-width: 760px) {
+  .config-kv__row { grid-template-columns: minmax(72px, 128px) minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .config-yaml__caret,
+  .config-yaml__summary,
+  .config-pref-row--toggle::before { transition: none; }
+}

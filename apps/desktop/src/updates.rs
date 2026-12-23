@@ -1053,9 +1053,22 @@ mod tests {
         let config: tauri_plugin_updater::Config =
             serde_json::from_value(value["plugins"]["updater"].clone()).unwrap();
         assert!(config.require_signed_version);
+        // The page may drive only its own window chrome; updates stay native commands.
+        let capabilities = value["app"]["security"]["capabilities"].as_array().unwrap();
+        assert_eq!(capabilities.len(), 1);
         assert_eq!(
-            value["app"]["security"]["capabilities"][0]["permissions"],
-            serde_json::json!([])
+            capabilities[0]["permissions"],
+            serde_json::json!([
+                "core:window:allow-start-dragging",
+                "core:window:allow-internal-toggle-maximize",
+                "core:window:allow-minimize",
+                "core:window:allow-toggle-maximize",
+                "core:window:allow-close",
+                "core:window:allow-is-maximized",
+                "core:window:allow-set-background-color",
+                "core:event:allow-listen",
+                "core:event:allow-unlisten"
+            ])
         );
     }
 

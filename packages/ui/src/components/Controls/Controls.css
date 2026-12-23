@@ -1,0 +1,26 @@
+/* Generic form controls that the reference design leaves to the browser. Values come from tokens.css. */
+.checkbox {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: oklch(var(--primary));
+  cursor: pointer;
+}
+.checkbox:disabled { cursor: not-allowed; }
+
+.password-input { position: relative; display: flex; align-items: center; min-width: 0; }
+.password-input__field { width: 100%; padding-right: calc(var(--control-height-sm) + var(--space-1)); }
+.password-input__toggle { position: absolute; right: var(--space-1); }
+
+.progress--indeterminate .progress__fill {
+  width: 30%;
+  animation: progress-slide 1.4s var(--ease-standard, ease-in-out) infinite;
+}
+@keyframes progress-slide {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(340%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .progress--indeterminate .progress__fill { animation: none; width: 100%; opacity: 0.4; }
+}

@@ -1,0 +1,227 @@
+/* Bilingual paragraph card, plus the in-card action drawer. */
+.bcard {
+  position: relative;
+  overflow: hidden;
+  background-color: var(--reader-card);
+  border-radius: var(--reader-radius);
+  /* Always present, transparent at rest; hover turns it into a hairline in the divider colour. */
+  outline: 1px solid transparent;
+  outline-offset: -1px;
+  box-shadow: var(--shadow-reader-card);
+  /* No transform / will-change, not even on hover: promoting cards to fractional-offset layers
+     blurs the serif text and a hover lift makes the bottom edge drop the pointer in and out of
+     :hover, so hover only changes the outline and shadow. */
+  transition:
+    box-shadow var(--reader-card-transition),
+    outline-color var(--reader-card-transition);
+  scroll-margin-top: 96px;
+}
+.bcard:hover {
+  outline-color: var(--reader-divider);
+  box-shadow: var(--shadow-reader-card-hover);
+}
+.bcard[data-issue="true"] { box-shadow: var(--shadow-reader-card), inset 3px 0 0 oklch(var(--warning)); }
+.bcard.is-open { outline-color: var(--reader-divider); }
+
+.bc-texts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: stretch; cursor: pointer; }
+.bc-texts:focus-visible { outline: none; box-shadow: var(--focus-ring); border-radius: var(--reader-radius); }
+
+.bc-en,
+.bc-zh {
+  margin: 0;
+  padding: var(--reader-card-padding);
+  font-size: var(--reader-font-size);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  word-break: normal;
+  hyphens: none;
+  text-align: left;
+}
+.bc-en { font-family: var(--font-reading-en); line-height: var(--reader-leading-en); color: var(--reader-ink-en); }
+.bc-zh { font-family: var(--font-reading-zh); line-height: var(--reader-leading-zh); color: var(--reader-ink-zh); border-left: 1px solid var(--reader-divider); }
+.bc-untranslated { color: var(--text-faint); font-family: var(--font-ui); font-size: var(--font-size-sm); }
+
+.bc-hint {
+  position: absolute;
+  right: var(--space-3);
+  top: var(--space-2-5);
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-pill);
+  background-color: oklch(var(--popover) / 0.92);
+  box-shadow: var(--shadow-e2);
+  font-size: var(--font-size-xs);
+  color: var(--text-secondary);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--duration-motion-fast) var(--ease-standard);
+}
+.bcard:hover .bc-hint { opacity: 1; }
+.bcard.is-open .bc-hint { display: none; }
+
+/* Review issue strip: amber status surface, the whole strip toggles the drawer. */
+.bc-issue-strip {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4-5);
+  border-top: 1px solid var(--status-warning-line);
+  background-color: var(--status-warning-surface);
+  color: var(--status-warning-text);
+  font-size: var(--font-size-xs);
+  line-height: var(--leading-5);
+  cursor: pointer;
+  transition: background-color var(--duration-motion-fast) var(--ease-standard);
+}
+.bc-issue-strip:hover { background-color: color-mix(in oklab, var(--status-warning-surface) 84%, var(--status-warning-text)); }
+.bc-issue-strip:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.bc-issue-strip b { flex: none; font-weight: var(--weight-semibold); }
+.bc-issue-strip span { min-width: 0; overflow-wrap: anywhere; }
+
+/* In-card drawer opened by clicking the paragraph. */
+.bc-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2-5);
+  padding: var(--space-3) var(--space-3-5) var(--space-3-5);
+  border-top: 1px solid var(--reader-divider);
+  background-color: var(--surface-quiet);
+  animation: drawer-enter var(--duration-motion-normal) var(--ease-decelerate) backwards;
+}
+
+.bc-opts { display: flex; align-items: center; gap: var(--space-1-5); flex-wrap: wrap; }
+
+.bc-opt {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--control-height-sm);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-lg);
+  background-color: var(--surface-key);
+  box-shadow: var(--shadow-raised);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  cursor: pointer;
+  transition:
+    transform var(--duration-motion-fast) var(--ease-standard),
+    box-shadow var(--duration-motion-fast) var(--ease-standard),
+    background-color var(--duration-motion-fast) var(--ease-standard);
+}
+.bc-opt:not(.is-on):hover { background-color: var(--surface-key-hover); box-shadow: var(--shadow-raised-hover); }
+.bc-opt:not(.is-on):active { transform: scale(0.97); box-shadow: var(--shadow-pressed); --bevel-alpha: 0; }
+.bc-opt:not(.is-on):focus-visible { box-shadow: var(--shadow-raised), var(--focus-ring); }
+.bc-opt:disabled { opacity: 0.5; cursor: not-allowed; }
+.bc-opt:disabled:hover { background-color: var(--surface-key); box-shadow: var(--shadow-raised); }
+/* The option currently shown is a plain current-state label: no surface, no outline, no hover,
+   no transition, and deliberately no theme colour — it only marks where you are. */
+.bc-opt.is-on {
+  background-color: transparent;
+  --bevel-alpha: 0;
+  box-shadow: none;
+  color: var(--text-primary);
+  font-weight: var(--weight-semibold);
+  cursor: default;
+}
+
+.bc-close { margin-left: auto; border: 0; background: transparent; padding: 0 var(--space-1); font: inherit; font-size: var(--font-size-xs); color: var(--text-secondary); cursor: pointer; transition: color var(--duration-motion-fast) var(--ease-standard); }
+.bc-close:hover { color: var(--text-primary); }
+
+.bc-panel { display: flex; flex-direction: column; gap: var(--space-2); font-size: var(--font-size-xs); line-height: var(--leading-5); color: var(--text-primary); }
+.fold-title { font-size: var(--font-size-xs); color: var(--text-secondary); }
+
+.bc-empty { margin: 0; padding: var(--space-1) 0; color: var(--text-secondary); }
+.bc-error { margin: 0; color: var(--status-danger-text); }
+
+.bc-issue-card { display: flex; flex-direction: column; gap: var(--space-1-5); padding: var(--space-2-5) var(--space-3); border-radius: var(--radius-lg); background-color: var(--surface-card); box-shadow: var(--shadow-e0); }
+.bc-issue-head { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.bc-issue-detail { margin: 0; line-height: var(--leading-5); }
+.bc-suggestion { margin: 0; padding: var(--space-2) var(--space-2-5); border-radius: var(--radius-md); background-color: var(--surface-quiet); line-height: var(--leading-5); }
+.bc-suggestion span { display: block; margin-bottom: 2px; font-size: 10px; letter-spacing: var(--tracking-wide); color: var(--text-faint); }
+
+/* In-card translation editor: local draft only, paper-like reading field with its own action row. */
+.bc-editor { display: flex; flex-direction: column; gap: var(--space-2); }
+.bc-editor__label { font-size: var(--font-size-xs); color: var(--text-secondary); }
+.bc-editor__input {
+  width: 100%;
+  min-height: 128px;
+  padding: var(--space-3) var(--space-3-5);
+  border-radius: var(--radius-lg);
+  background-color: var(--surface-card);
+  font-family: var(--font-reading-zh);
+  font-size: var(--font-size-base);
+  line-height: 1.9;
+  resize: vertical;
+}
+.bc-editor__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2-5);
+  flex-wrap: wrap;
+}
+.bc-editor__latest { display: block; margin-top: var(--space-1); white-space: pre-line; overflow-wrap: anywhere; color: var(--text-primary); }
+.bc-editor__choices { display: flex; gap: var(--space-3); flex-wrap: wrap; margin-top: var(--space-1-5); }
+.bc-editor__note { font-size: var(--font-size-xs); line-height: var(--leading-5); color: var(--text-faint); }
+.bc-editor__actions { display: flex; align-items: center; gap: var(--space-1-5); margin-left: auto; }
+
+.tl-item { position: relative; display: flex; flex-direction: column; gap: 2px; margin-left: var(--space-1); padding-left: var(--space-3); padding-bottom: var(--space-2); border-left: 1px dashed var(--line); }
+.tl-item::before { content: ""; position: absolute; left: -4px; top: 5px; width: 7px; height: 7px; border-radius: 50%; background-color: var(--line-strong); }
+.fold-title + .tl-item::before { background-color: var(--theme-ink); }
+.tl-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; }
+.tl-meta { color: var(--text-faint); }
+.tl-before { color: var(--text-faint); overflow-wrap: anywhere; }
+.tl-text { line-height: var(--leading-5); overflow-wrap: anywhere; }
+
+/* Revision diff: quiet status-tinted insert/delete spans, no new colour family. */
+.tl-diff { font-size: var(--font-size-xs); line-height: var(--leading-5); }
+.tl-diff summary {
+  width: fit-content;
+  list-style: none;
+  cursor: pointer;
+  color: var(--text-link);
+}
+.tl-diff summary::-webkit-details-marker { display: none; }
+.tl-diff summary::before { content: "▸"; display: inline-block; margin-right: var(--space-1); font-size: 10px; color: var(--text-faint); transition: transform var(--duration-motion-fast) var(--ease-standard); }
+.tl-diff[open] summary::before { transform: rotate(90deg); }
+.tl-diff summary:hover { text-decoration: underline; text-underline-offset: 3px; }
+.tl-diff__text {
+  margin: var(--space-1-5) 0 0;
+  padding: var(--space-2) var(--space-2-5);
+  border-radius: var(--radius-md);
+  background-color: var(--surface-card);
+  line-height: var(--leading-5);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.diff-del { background-color: var(--status-danger-surface); color: var(--status-danger-text); text-decoration: line-through; text-decoration-thickness: 1px; }
+.diff-add { background-color: var(--status-success-surface); color: var(--status-success-text); text-decoration: none; }
+
+.draft-card { padding: var(--space-2) var(--space-3); border-radius: var(--radius-lg); background-color: var(--surface-card); box-shadow: var(--shadow-e0); }
+.dc-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); color: var(--text-faint); }
+.draft-text { margin: var(--space-1) 0 0; line-height: var(--leading-5); overflow-wrap: anywhere; }
+.draft-note { margin: var(--space-1) 0 0; color: var(--text-secondary); }
+
+.link-btn { border: 0; background: transparent; padding: 0; color: var(--text-link); font: inherit; font-size: var(--font-size-xs); cursor: pointer; white-space: nowrap; }
+.link-btn:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+@keyframes drawer-enter {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* The reader column is the query container: stack the bilingual pair once the card itself gets narrow. */
+@container reader (max-width: 560px) {
+  .bc-texts { grid-template-columns: 1fr; }
+  .bc-zh { border-left: 0; border-top: 1px solid var(--reader-divider); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bcard,
+  .bc-opt,
+  .bc-issue-strip,
+  .bc-hint,
+  .bc-close { transition: none; }
+  .bc-drawer { animation: none; }
+  .tl-diff summary::before { transition: none; }
+}

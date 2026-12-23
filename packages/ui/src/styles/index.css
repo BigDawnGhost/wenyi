@@ -1,0 +1,5 @@
+/* Entry stylesheet for hosts (`@wenyi/ui/styles.css`): tokens, then element defaults, then the
+   shared recipes. Component and page stylesheets are imported by their own modules. */
+@import "./tokens.css";
+@import "./base.css";
+@import "./ui.css";

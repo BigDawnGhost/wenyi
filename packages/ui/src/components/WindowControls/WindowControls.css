@@ -1,0 +1,44 @@
+/* Frameless window caption keys: locked to the top-right corner with fixed positioning so
+   resizing the window or dragging its edge never shifts them. Each key is a rounded-rect
+   icon-button (same hover wash / press scale / focus ring recipe); close takes the danger fill. */
+.window-controls {
+  position: fixed;
+  top: 0;
+  right: var(--space-1-5);
+  z-index: 95;
+  display: flex;
+  align-items: center;
+  gap: var(--titlebar-control-gap);
+  height: var(--titlebar-height);
+}
+
+.window-control {
+  display: inline-grid;
+  place-items: center;
+  width: var(--titlebar-control-width);
+  height: var(--control-height-xs);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-lg);
+  background-color: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition:
+    transform var(--duration-motion-fast) var(--ease-standard),
+    background-color var(--duration-motion-fast) var(--ease-standard),
+    color var(--duration-motion-fast) var(--ease-standard);
+}
+.window-control .icon { width: 15px; height: 15px; stroke-width: 1.6; }
+.window-control:hover { background-color: var(--surface-hover); color: var(--text-primary); }
+.window-control:active { background-color: var(--surface-selected); transform: scale(0.96); }
+.window-control:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+
+.window-control--close:hover { background-color: var(--status-danger-solid); color: var(--status-danger-solid-text); }
+.window-control--close:active {
+  background-color: color-mix(in oklab, var(--status-danger-solid) 86%, black);
+  color: var(--status-danger-solid-text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .window-control { transition: none; }
+}

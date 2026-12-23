@@ -5,6 +5,22 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/png" href="../../packages/ui/src/assets/wenyi-emblem.png" />
     <title>Wenyi sandbox</title>
+    <!-- Dev-only page: the switcher floats over the app and reuses the shared design tokens. -->
+    <style>
+      html, body, #root { height: 100%; margin: 0; }
+      .sandbox-switcher {
+        position: fixed;
+        right: var(--space-4, 16px);
+        bottom: var(--space-4, 16px);
+        z-index: 50;
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-1, 4px);
+        max-height: 20rem;
+        overflow-y: auto;
+        padding: var(--space-3, 12px);
+      }
+    </style>
   </head>
   <body>
     <div id="root"></div>

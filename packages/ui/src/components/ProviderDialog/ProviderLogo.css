@@ -1,0 +1,2 @@
+/* Brand mark (or a neutral glyph) beside a provider name. */
+.provider-logo { flex: none; width: var(--icon-size-xl); height: var(--icon-size-xl); color: var(--text-secondary); }

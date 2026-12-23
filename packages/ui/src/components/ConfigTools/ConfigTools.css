@@ -1,0 +1,46 @@
+/* Floating config keys on the right edge of the config view; same raised key shape as ProgressTools / ReaderTools. */
+.config-tools {
+  position: absolute;
+  top: 50%;
+  right: var(--space-5);
+  z-index: 9;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  transform: translateY(-50%);
+}
+
+.config-tool {
+  display: inline-grid;
+  place-items: center;
+  width: var(--control-height);
+  height: var(--control-height);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background-color: var(--surface-key);
+  box-shadow: var(--shadow-raised);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition:
+    transform var(--duration-motion-fast) var(--ease-standard),
+    box-shadow var(--duration-motion-fast) var(--ease-standard),
+    background-color var(--duration-motion-fast) var(--ease-standard),
+    color var(--duration-motion-fast) var(--ease-standard);
+}
+.config-tool .icon { width: 16px; height: 16px; }
+.config-tool:hover:not([aria-disabled="true"]) { background-color: var(--surface-key-hover); box-shadow: var(--shadow-raised-hover); color: var(--text-primary); }
+.config-tool:active:not([aria-disabled="true"]):not([aria-busy="true"]) { transform: scale(0.96); box-shadow: var(--shadow-pressed); --bevel-alpha: 0; }
+.config-tool:focus-visible { box-shadow: var(--shadow-raised), var(--focus-ring); }
+/* Disabled keys stay focusable so keyboard users keep their place and can read the reason. */
+.config-tool[aria-disabled="true"] { color: var(--text-faint); cursor: not-allowed; }
+.config-tool[aria-busy="true"] { cursor: progress; }
+.config-tool__spin { animation: config-tool-spin 1s linear infinite; }
+@keyframes config-tool-spin { to { transform: rotate(360deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .config-tool { transition: none; }
+  .config-tool:active:not([aria-disabled="true"]):not([aria-busy="true"]) { transform: none; }
+  .config-tool__spin { animation: none; }
+}

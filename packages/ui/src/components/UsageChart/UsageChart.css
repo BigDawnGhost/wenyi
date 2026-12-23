@@ -1,0 +1,91 @@
+/* Usage distribution section inside the unified usage card: segmented grouping + stacked token bars. */
+.usage-chart {
+  min-width: 0;
+  margin-top: var(--space-4);
+  padding-top: var(--space-3-5);
+  border-top: 1px solid var(--line-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.usage-chart__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.usage-chart__body { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+
+.seg-switch {
+  display: inline-flex;
+  gap: 2px;
+  height: var(--control-height-sm);
+  padding: 2px;
+  border-radius: var(--radius-pill);
+  background-color: var(--surface-quiet);
+}
+.seg-switch button {
+  height: calc(var(--control-height-sm) - 4px);
+  padding: 0 var(--space-2-5);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background-color: transparent;
+  font: inherit;
+  font-size: var(--font-size-xs);
+  font-weight: var(--weight-medium);
+  color: var(--text-secondary);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-motion-fast) var(--ease-standard),
+    color var(--duration-motion-fast) var(--ease-standard),
+    box-shadow var(--duration-motion-fast) var(--ease-standard);
+}
+.seg-switch button:not(.is-active) { --bevel-alpha: 0; }
+.seg-switch button:hover { color: var(--text-primary); }
+.seg-switch button.is-active { background-color: oklch(var(--background)); color: var(--text-primary); box-shadow: var(--shadow-e1); }
+.seg-switch button:focus-visible { box-shadow: var(--focus-ring); }
+.seg-switch button.is-active:focus-visible { box-shadow: var(--shadow-e1), var(--focus-ring); }
+.dark .seg-switch button.is-active { background-color: oklch(var(--card-hover)); box-shadow: var(--shadow-raised); }
+.dark .seg-switch button.is-active:focus-visible { box-shadow: var(--shadow-raised), var(--focus-ring); }
+
+/* Two bars per row on wide screens, collapsing to a single full-width column when a group has one row. */
+.usage-bars {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr));
+  align-items: center;
+  gap: var(--space-2) var(--space-6);
+}
+
+.usage-bar-row {
+  display: grid;
+  grid-template-columns: minmax(56px, 112px) minmax(0, 1fr) 56px;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-xs);
+}
+.usage-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-primary); }
+/* Only the track has the rounded silhouette; the fill stays square so no second antialiased cap
+   blends with the track colour at either end. */
+.usage-track { height: 10px; overflow: hidden; border-radius: var(--radius-pill); background-color: oklch(var(--chart-track)); }
+.usage-fill { display: flex; height: 100%; transition: width var(--duration-motion-slow) var(--ease-decelerate); }
+.usage-fill > span { display: block; height: 100%; min-width: 0; }
+.usage-value { text-align: right; }
+
+.usage-legend-line {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  font-size: var(--font-size-xs);
+  color: var(--text-secondary);
+}
+.usage-legend-line i { display: inline-block; width: 9px; height: 9px; margin-right: var(--space-1); border-radius: 3px; vertical-align: -1px; }
+
+@media (max-width: 900px) {
+  .usage-bars { grid-template-columns: 1fr; }
+}

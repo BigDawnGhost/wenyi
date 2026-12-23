@@ -146,12 +146,9 @@ class FakeWebSocket extends EventTarget {
 
 function MockDiagnosticsSection() {
   return (
-    <section className="space-y-2 rounded-lg border bg-card p-4" data-slot="sandbox.diagnostics">
-      <h3 className="text-sm font-semibold">Diagnostics</h3>
-      <p className="text-sm text-muted-foreground">
-        Sandbox diagnostics panel: events stay in memory and never leave the page.
-      </p>
-    </section>
+    <p className="text-body text-muted" data-slot="sandbox.diagnostics">
+      Sandbox diagnostics panel: events stay in memory and never leave the page.
+    </p>
   );
 }
 
@@ -159,7 +156,7 @@ function MockDiagnosticsExport() {
   return (
     <button
       type="button"
-      className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted"
+      className="button button--outline button--sm bevel"
       onClick={() => {
         const blob = new Blob([JSON.stringify({ source: "sandbox", events: [] }, null, 2)], {
           type: "application/json",

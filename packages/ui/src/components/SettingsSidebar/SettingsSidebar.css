@@ -1,0 +1,6 @@
+/* Settings sidebar: the project sidebar's card, rows and foot, with section links for rows. */
+.settings-sidebar__item { align-items: center; color: var(--text-secondary); text-decoration: none; }
+.settings-sidebar__item[aria-current="page"],
+.settings-sidebar__item:hover { color: var(--text-primary); }
+.settings-sidebar__item[aria-current="page"] .project-sidebar__icon { color: var(--text-primary); }
+.settings-sidebar__main { justify-content: center; }
