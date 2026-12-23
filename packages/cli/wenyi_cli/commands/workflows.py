@@ -17,7 +17,7 @@ from wenyi_core.timing import load_timing
 from wenyi_cli.commands import presentation
 from wenyi_cli.commands import progress as progress_view
 
-from .context import ContextAccessor
+from .context import ContextAccessor, machine_readable
 from .machine_output import MachineOutput
 from .validation import (
     require_input_file,
@@ -52,6 +52,7 @@ def register_workflows_commands(app: typer.Typer, context: ContextAccessor) -> N
         typer.echo(f"Wrote {output}")
 
     @app.command(rich_help_panel="Main workflow")
+    @machine_readable(context)
     def parse(
         input_path: str = typer.Argument(..., help="Source book to parse without AI"),
         as_json: bool = typer.Option(
@@ -108,6 +109,8 @@ def register_workflows_commands(app: typer.Typer, context: ContextAccessor) -> N
                 console.print("Source parsed. AI preparation has not been run by this command.")
             finally:
                 store.close()
+        except typer.Exit:
+            raise  # Already reported; Exit is a RuntimeError.
         except (WenyiError, ImportError, OSError, ValueError, RuntimeError) as error:
             console.print(f"[red]Error: {error}[/]")
             raise typer.Exit(1) from None

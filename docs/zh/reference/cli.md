@@ -15,7 +15,7 @@
 | 命令 | 参数／选项 | 用途 |
 |---|---|---|
 | `info` | `--json` | CLI、Core 版本及对应的 Python 解释器路径（独立打包版为 `null`）。 |
-| `skill install` | `--into DIR` | 离线安装 `wenyi-editor`，不覆盖本地修改。 |
+| `skill install` | `--into DIR` | 离线安装或更新 `wenyi-editor`。有文件被本地改过时不覆盖，也不写入任何文件。 |
 | `parse` | `INPUT [--json]` | 缓存原文解析，JSON 含源文件摘要、分章方式和章节清单。 |
 | `prepare` | `INPUT` | 仅准备，可能调用模型。 |
 | `translate` | `INPUT`、[翻译参数](../guide/cli.md#translation-options) | 全流程或单章翻译，重复执行续跑。 |
@@ -34,6 +34,9 @@
 `--prompt-genre literary|academic`（默认 `literary`）、
 `--version` 和 `--help`。
 已移除的 `report` 命令不可用，请使用 `status`、`inspect-run`、术语命令和审校结果。
+
+加上 `--json` 后，`parse`、`status` 和 `inspect-run` 失败时向标准输出打印 `{"error": "..."}`，
+退出码非零，给人看的提示写到标准错误。参数错误或配置文件不存在时命令尚未开始，标准输出为空。
 
 官方流程用 CLI，定制校改见 [SDK 内容编辑](../sdk/manual/editing.md)。
 `wenyi info --json` 可查出当前安装对应的解释器。独立打包的可执行文件不是 Python 解释器，

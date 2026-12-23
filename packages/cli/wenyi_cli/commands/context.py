@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import wraps
+from io import StringIO
 
 import typer
 import yaml
@@ -46,6 +49,38 @@ class CommandContext:
 
 
 ContextAccessor = Callable[[], CommandContext]
+
+
+def machine_readable(context: ContextAccessor) -> Callable[[Callable], Callable]:
+    """Keep the stdout of a command with ``as_json`` a single JSON document.
+
+    A failure the command reports becomes ``{"error": ...}`` there. The messages for people
+    go to stderr instead, and exit codes stay the same.
+    """
+
+    def decorate(command: Callable) -> Callable:
+        @wraps(command)
+        def run(*args, **kwargs):
+            if not kwargs.get("as_json"):
+                return command(*args, **kwargs)
+            invocation = context()
+            console, messages = invocation.console, StringIO()
+            invocation.console = Console(file=messages, no_color=True, soft_wrap=True)
+            try:
+                return command(*args, **kwargs)
+            except typer.Exit as stop:
+                if stop.exit_code:
+                    text = messages.getvalue().strip().removeprefix("Error: ")
+                    typer.echo(json.dumps({"error": text}, ensure_ascii=False))
+                raise
+            finally:
+                invocation.console = console
+                if text := messages.getvalue().strip():
+                    typer.echo(text, err=True)
+
+        return run
+
+    return decorate
 
 
 def current_context() -> CommandContext:

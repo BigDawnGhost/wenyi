@@ -129,3 +129,47 @@ def test_installed_skill_is_complete_and_never_overwrites(source):
     path.unlink()
     assert CliRunner().invoke(app, args).exit_code == 1
     assert customized.read_text() == "custom" and not path.exists()
+
+
+@pytest.mark.parametrize(
+    "args", [("status", "book.txt"), ("inspect-run", "book.txt"), ("parse", "missing.txt")]
+)
+def test_reported_failures_keep_json_output_readable(source, args):
+    people = CliRunner().invoke(app, args)
+    machine = CliRunner().invoke(app, [*args, "--json"])
+    assert people.exit_code == machine.exit_code == 1
+    message = json.loads(machine.stdout)["error"]
+    assert message and people.stdout.strip() == message
+    assert message in machine.stderr
+
+
+def test_skill_updates_replace_only_what_was_installed(source, monkeypatch):
+    from wenyi_cli.commands import skill
+
+    args = ["skill", "install", "--into", "tools"]
+    root = Path("tools/wenyi-editor")
+    current = skill._skill_files()
+    entry, topic, removed = Path("SKILL.md"), Path("references/epub.md"), Path("references/old.md")
+    release = {**current, topic: b"Earlier text", removed: b"Dropped later"}
+    monkeypatch.setattr(skill, "_skill_files", lambda: release)
+    cli(*args)
+    monkeypatch.setattr(skill, "_skill_files", lambda: current)
+    (root / removed).write_text("My notes")
+    refused = CliRunner().invoke(app, args)
+    assert refused.exit_code == 1 and "old.md" in refused.stderr
+    assert (root / topic).read_bytes() == b"Earlier text"
+    (root / removed).write_bytes(release[removed])
+    assert "Updated" in cli(*args)
+    assert (root / topic).read_bytes() == current[topic] and not (root / removed).exists()
+    assert "Already installed" in cli(*args)
+    # A receipt is only a hint about files inside the skill.
+    outside = Path("outside.md").absolute()
+    outside.write_bytes(b"")
+    receipt = root / skill._RECEIPT
+    digest = skill.sha256(b"").hexdigest()
+    receipt.write_text(json.dumps({"files": {str(outside): digest}}))
+    assert CliRunner().invoke(app, args).exit_code == 1 and outside.exists()
+    receipt.unlink()
+    (root / entry).write_text("custom")
+    assert CliRunner().invoke(app, args).exit_code == 1
+    assert (root / entry).read_text() == "custom"

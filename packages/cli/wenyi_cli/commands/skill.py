@@ -1,9 +1,15 @@
 """Install the bundled editor skill without network access or implicit home writes."""
 
+import json
+from hashlib import sha256
 from importlib.resources import files
 from pathlib import Path
 
 import typer
+from wenyi_core.files.publish import PublishError, publish_bytes
+
+# What the last installation wrote, to tell an older release from a local edit.
+_RECEIPT = Path(".wenyi-install.json")
 
 
 def _skill_files() -> dict[Path, bytes]:
@@ -21,32 +27,69 @@ def _skill_files() -> dict[Path, bytes]:
     return {**references, Path("SKILL.md"): resource.joinpath("SKILL.md").read_bytes()}
 
 
+def _installed(path: Path) -> dict[str, str]:
+    """Return the digests recorded by the last installation, or none if they are unreadable."""
+    try:
+        recorded = json.loads(path.read_text(encoding="utf-8"))["files"]
+        return {str(name): str(digest) for name, digest in recorded.items()}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+
+
 def register_skill_commands(app: typer.Typer) -> None:
     group = typer.Typer(add_completion=False, no_args_is_help=True, help="External agent tools.")
     app.add_typer(group, name="skill")
 
     @group.command("install")
     def install(into: Path = typer.Option(..., help="Agent skills directory")) -> None:
-        """Install wenyi-editor into the specified directory without overwriting local edits."""
+        """Install or update wenyi-editor in a directory without overwriting local edits."""
         target = into / "wenyi-editor"
+        root = into.resolve() / "wenyi-editor"
         try:
+            bundled = _skill_files()
+            recorded = _installed(target / _RECEIPT)
+            obsolete = [Path(name) for name in recorded if Path(name) not in bundled]
             pending = {}
-            for name, data in _skill_files().items():
+            removed = []
+            edited = []
+            for name in (*bundled, *obsolete, _RECEIPT):
                 path = target / name
-                if path.resolve() != into.resolve() / "wenyi-editor" / name:
+                if path.resolve() != root / name or not path.resolve().is_relative_to(root):
                     raise OSError(f"Refusing a linked skill path: {path}")
-                if not path.exists():
+                if name == _RECEIPT:
+                    continue
+                data = bundled.get(name)
+                current = path.read_bytes() if path.is_file() else None
+                if current is None and path.exists():
+                    edited.append(path)
+                elif current == data:
+                    continue
+                elif current is not None and (
+                    recorded.get(name.as_posix()) != sha256(current).hexdigest()
+                ):
+                    edited.append(path)
+                elif data is None:
+                    removed.append(path)
+                else:
                     pending[path] = data
-                elif not path.is_file() or path.read_bytes() != data:
-                    raise FileExistsError(f"Local file differs: {path}. Choose another directory.")
-            if not pending:
+            if edited:
+                raise FileExistsError(
+                    f"Changed locally: {', '.join(map(str, edited))}. Nothing was written. Move "
+                    "your changes elsewhere and delete these files, or choose another directory."
+                )
+            receipt = {
+                "files": {name.as_posix(): sha256(d).hexdigest() for name, d in bundled.items()}
+            }
+            if not pending and not removed and recorded == receipt["files"]:
                 typer.echo(f"Already installed: {target / 'SKILL.md'}")
                 return
             for path, data in pending.items():
                 path.parent.mkdir(parents=True, exist_ok=True)
-                with path.open("xb") as handle:
-                    handle.write(data)
-        except OSError as error:
+                publish_bytes(path, data)
+            for path in removed:
+                path.unlink()
+            publish_bytes(target / _RECEIPT, json.dumps(receipt, indent=2).encode())
+        except (OSError, PublishError) as error:
             typer.echo(f"Cannot install skill: {error}", err=True)
             raise typer.Exit(1) from None
-        typer.echo(f"Installed: {target / 'SKILL.md'}")
+        typer.echo(f"{'Updated' if recorded else 'Installed'}: {target / 'SKILL.md'}")

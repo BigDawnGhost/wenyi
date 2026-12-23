@@ -13,7 +13,7 @@ from wenyi_core.timing import load_timing
 
 from wenyi_cli.commands import presentation
 
-from .context import ContextAccessor
+from .context import ContextAccessor, machine_readable
 from .run_report import _crashed_step_events, _read_events, build_report
 from .validation import (
     require_input_file,
@@ -135,6 +135,7 @@ def register_inspection_commands(app: typer.Typer, context: ContextAccessor) -> 
         )
 
     @app.command(rich_help_panel="State and output")
+    @machine_readable(context)
     def status(
         input: str = typer.Argument(..., help="Source file with existing translation state"),
         as_json: bool = typer.Option(False, "--json"),
@@ -189,6 +190,7 @@ def register_inspection_commands(app: typer.Typer, context: ContextAccessor) -> 
         presentation.print_timing(console, load_timing(store.run_dir))
 
     @app.command(rich_help_panel="State and output")
+    @machine_readable(context)
     def inspect_run(
         input: str = typer.Argument(..., help="Source file with existing translation state"),
         verbose: bool = typer.Option(False, "--verbose", help="Include the last failure traceback"),
