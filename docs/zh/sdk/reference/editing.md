@@ -84,7 +84,8 @@ wy.BookWorkspace.recover(source, config="config.yaml")
 ```
 
 面向本地 CLI 项目，不是 `wy.Project`、Web 或 Desktop。用 `id` 和 `revision` 继续工作。
-`editor()` 合并续段，只能提交译文侧的修改。`title_groups` 提供已保存的链接和落点。
+`editor()` 把分成几片翻译的长段落显示为一个单元，修改方式与普通段落相同：计划按完整的句子
+把新译文分配给各片，并写明每片的文字。只能提交译文侧的修改。`title_groups` 提供已保存的链接和落点。
 `glossary` 是独立的 `Glossary` 副本。持久化修改用 `plan.glossary.add(source, target, **fields)`、
 `update(source, **fields)` 和 `delete(source)`。`review` 为 `None` 或带 `summary`、`issues`、
 `unresolved` 的快照。逐项核对 `unit`、`reasons`、`snapshot_target` 和 `current_target`。
@@ -97,11 +98,12 @@ Autofix。`runs` 包含中断尝试；`report` 读取流程版本或版本零保
 `publish` 和 `undo` 默认只预览。得到明确批准后，保持选择不变，把返回的 `approval` 作为
 `confirm` 再次调用。遇到冲突不要自动换新确认值重试。
 同一工作副本可以反复发布，只有在上次发布之后被别人改过的位置才会冲突。`only` 中已发布的位置
-会被跳过。分叉也会发布从原副本继承的未发布修改，因此其预览可能多于 `diff()`。`recover` 只完成中断前已批准的发布。
+会被跳过；指定长段落中的一片时，同段其他有改动的片会一起发布。分叉也会发布从原副本继承的未发布修改，
+因此其预览可能多于 `diff()`。`recover` 只完成中断前已批准的发布。
 
 ## 共用的版本操作
 
-两种适配器都接受自身编辑器生成的 `Edits`。跨字段或跨切片修改须等长，不能修改合成的换行。
+两种适配器都接受自身编辑器生成的 `Edits`。在 EPUB 原书中，跨标记的修改须等长，不能修改合成的换行。
 `plan.preview()["changes"]` 的每行都有 `id`、`before` 和 `after`。增删或移动目录项时，
 整份目录合为一行。工作副本预览的 `warnings` 列出因修改而失去位置的脚注、链接和样式
 （`position_not_preserved`）：脚注和链接会移到段尾，样式按比例估计或省略。没有修改的计划会报错。

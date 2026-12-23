@@ -476,16 +476,139 @@ def saved_book(*segments):
 
 
 def edited(book, find, value):
+    """Replace ``find`` in the translation, or assign the first paragraph a new one."""
     from wenyi_core.editing.operations import apply_edits
     from wenyi_core.editing.query import position_warnings
     from wenyi_core.editing.units import SavedUnits
 
     content = SavedUnits.from_book(book)
     changes = content.editor.edit()
-    changes.replace(next(content.editor.search(find, side="target")), value)
+    if find is None:
+        changes.update(0, target=value)
+    else:
+        changes.replace(next(content.editor.search(find, side="target")), value)
     after = book.branch()
     apply_edits(after, content.compile(changes))
     return after, position_warnings(book, after)
+
+
+def long_paragraph(*targets):
+    """One paragraph a workflow saved as three slices, followed by another paragraph."""
+    sources = ["He came. He sat.", " He ate. He drank.", " He slept. He left."]
+    rows = [
+        Segment(index=i, source=source, target=target, cont=i > 0)
+        for i, (source, target) in enumerate(zip(sources, targets, strict=True))
+    ]
+    return saved_book(*rows, Segment(index=3, source="Next.", target="下一段。"))
+
+
+def targets(book):
+    return [segment.target for segment in book.chapters[0].segments]
+
+
+@pytest.mark.parametrize(
+    "before", [(None, None, None), ("他来了。他坐下。", None, None), ("", "", "")]
+)
+def test_a_first_translation_is_divided_like_its_source(before):
+    text = "他来了。他坐下了。他吃了。他喝了点东西。他睡了。他离开了。"
+    after, _ = edited(long_paragraph(*before), None, text)
+    assert targets(after) == [
+        "他来了。他坐下了。",
+        "他吃了。他喝了点东西。",
+        "他睡了。他离开了。",
+        "下一段。",
+    ]
+
+
+def test_rewriting_a_long_paragraph_leaves_equal_slices_alone():
+    book = long_paragraph("他来了。他坐下。", "他吃了。他喝了。", "他睡了。他离开。")
+    after, _ = edited(book, None, "他来了。他坐下。他慢慢地吃了一顿。他又喝了。他睡了。他离开。")
+    assert targets(after)[:3] == [
+        "他来了。他坐下。",
+        "他慢慢地吃了一顿。他又喝了。",
+        "他睡了。他离开。",
+    ]
+    # A replacement may cross from one slice into the next, which the editor cannot show.
+    after, _ = edited(after, "又喝了。他睡", "喝了很多酒。最后他睡着")
+    assert targets(after)[1:3] == ["他慢慢地吃了一顿。他喝了很多酒。", "最后他睡着了。他离开。"]
+    # An export would show the source of a blank slice next to the new translation.
+    after, _ = edited(after, None, "他来过。")
+    assert "".join(targets(after)[:3]) == "他来过。" and all(targets(after))
+    with pytest.raises(ValueError, match="saved in 3 parts.*at least 3 characters.*segment:0:0"):
+        edited(after, None, "嗯")
+    after, _ = edited(after, None, "")
+    assert targets(after) == ["", "", "", "下一段。"]
+
+
+def test_slices_without_text_and_paragraphs_left_out_stay_as_they_are():
+    rows = [("One.", False), ("\n", True), ("Two.", True)]
+    segments = [Segment(index=i, source=text, cont=cont) for i, (text, cont) in enumerate(rows)]
+    after, _ = edited(saved_book(*segments), None, "一。二。")
+    assert targets(after) == ["一。", None, "二。"]
+    after, _ = edited(after, "二", "两")  # The unit counts as translated.
+    assert targets(after) == ["一。", None, "两。"]
+    skipped = [s.model_copy(update={"meta": {"skip_translation": True}}) for s in segments]
+    with pytest.raises(ValueError, match="left out of the translation.*segment:0:0"):
+        edited(saved_book(*skipped), None, "一。二。")
+
+
+def test_dividing_a_text_loses_nothing_and_never_splits_a_character():
+    from random import Random
+
+    from wenyi_core.editing.mapping import divide
+
+    def rewrite(parts, value):
+        return divide(parts, [(0, sum(map(len, parts)), value)])
+
+    parts = ["甲" * 900 + "。", "乙" * 900 + "。", "丙" * 60 + "。"]
+    # Without sentences, a long text is divided between words, or between characters.
+    words = rewrite(parts, "word " * 600)
+    assert [len(part) for part in words] == pytest.approx([1450, 1450, 100], abs=10)
+    assert all(part.startswith((" word", "word")) for part in words)
+    flags = rewrite(parts, "🇨🇳" * 1500)
+    assert all(part and len(part) % 2 == 0 for part in flags)
+    # A quotation mark or a note after a full stop belongs to its sentence.
+    quoted = rewrite(["“A.”", " B."], f"“甲。”{OBJECT}乙。")
+    assert quoted == [f"“甲。”{OBJECT}", "乙。"]
+    # Text that only follows an edit keeps its boundary, wherever that is.
+    assert divide(["One. Tw", "o. Three."], [(0, 3, "Once more")]) == ["Once more. Tw", "o. Three."]
+    assert divide(["甲。", "乙。"], [(0, 4, "甲。丙。乙。")]) == ["甲。", "丙。乙。"]
+    random = Random(5)
+    for _ in range(500):
+        old = ["".join(random.choices("ab。. \n", k=random.randrange(1, 9))) for _ in range(4)]
+        text = "".join(old)
+        marks = sorted(random.sample(range(len(text) + 1), 4))
+        edits = [
+            (start, end, "".join(random.choices("cd。. \n", k=random.randrange(12))))
+            for start, end in (marks[:2], marks[2:])
+        ]
+        (a, b, first), (c, d, second) = edits
+        expected = text[:a] + first + text[b:c] + second + text[d:]
+        needed = sum(bool(part.strip()) for part in old)
+        if 0 < len("".join(expected.split())) < needed:
+            continue
+        result = divide(old, edits)
+        assert len(result) == 4 and "".join(result) == expected
+        if expected.strip():
+            assert all(new.strip() for part, new in zip(old, result) if part.strip())
+        assert divide(old, []) == old == rewrite(old, text)
+
+
+def test_a_plan_states_the_text_of_every_slice(saved):
+    path, store = saved
+    book = wy.BookWorkspace.create(path, name="Whole")
+    text = "恶魔。还有撒旦，也就是魔鬼。"
+    plan = retarget(book, "Dämon und", text)
+    slices = {op["id"]: op["target"] for op in json.loads(plan.to_json())["operations"]}
+    assert slices == {"segment:7:3": "恶魔。", "segment:7:6": "还有撒旦，也就是魔鬼。"}
+    revised = book.load_plan(plan.to_json()).commit()
+    assert next(revised.editor().search("Dämon und")).unit.output.text == text
+    [out] = revised.export("whole.txt")
+    assert text in out.read_text(encoding="utf-8")
+    assert store.load_chapter(7).segments[1].target == "鬼与魔鬼"
+    # Publishing one slice without the other would repeat or lose sentences.
+    preview = revised.publish(only=["segment:7:3"])
+    assert [row["id"] for row in preview["changes"]] == list(slices)
 
 
 def test_a_new_revision_keeps_the_units_no_edit_touched(saved):
@@ -561,6 +684,13 @@ def test_objects_between_continuations_keep_their_slice_and_storage(pdf):
     # The rebuilt view finds the formula where the first slice ends.
     after, _ = edited(after, "设", "令")
     assert after.chapters[0].segments[0].target == (f"令{marker}" if pdf else "令")
+    # A new translation of the whole paragraph takes the formula along.
+    after, warnings = edited(after, None, f"{OBJECT}大于零。这里就是这样假设的。")
+    first, second = after.chapters[0].segments
+    assert first.target == (f"{marker}大于零。" if pdf else "大于零。")
+    assert second.target == "这里就是这样假设的。" and not warnings
+    [row] = first.meta[key]["placements"]
+    assert (row["target_start"], row["status"]) == (0, "aligned")
 
 
 def test_word_styles_follow_an_edit_and_unsafe_ranges_are_refused():

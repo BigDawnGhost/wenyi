@@ -26,5 +26,5 @@ For initialized projects pin a revision as described in [workflow](workflow.md):
   part divider were absorbed into the wrong unit. Query unbound headings here too.
 
 Match saved IDs to units, never display offsets. `edits.update(unit, target=...)` sets
-a translation; use precise matches for continuations. Target each location explicitly.
+a translation, also of a long paragraph saved in slices. Target each location explicitly.
 A shared destination is evidence of a relationship, not an instruction to replace all text.

@@ -13,7 +13,7 @@ from ..text.alignment.objects import OBJECT_PREFIX
 from ..text.editor import Editor, Edits, Problems, TextChange
 from ..text.richtext import OBJECT_CHAR, Placeholder, RichText
 from ..text.units import Unit
-from .mapping import split_changes
+from .mapping import divide
 from .models import Placement, TargetEdit
 from .snapshot import Book, segment_id
 
@@ -29,10 +29,6 @@ class _Slice:
     key: str
     segment: Segment
     text: str
-
-    @property
-    def field(self) -> tuple[str | None, str]:
-        return (None if SKIP_META_KEY in self.segment.meta else self.key), self.text
 
 
 @dataclass(frozen=True)
@@ -67,7 +63,7 @@ class SavedUnits:
             else:
                 keys = tuple(segment_id(unit.meta["chapter"], s.index) for s in slices)
                 target, texts = None, tuple(s.target or "" for s in slices)
-                if all(s.target is not None for s in slices):
+                if all(s.target is not None for s in slices if s.source.strip()):
                     target, texts = saved_translation(slices, unit.text)
                 parts = tuple(map(_Slice, keys, slices, texts))
                 unit = replace(unit, id=keys[0], target=target)
@@ -120,13 +116,20 @@ def _paragraph(
     changes: list[TextChange],
 ) -> Iterator[TargetEdit]:
     """Write whole slices, with the position of every item the edit kept or stated."""
-    fields = [part.field for part in slices]
-    if before is None or not before.text:
-        if len(fields) != 1 or fields[0][0] is None:
-            raise ValueError("Cannot assign an ambiguous or protected translation")
-        texts = {slices[0].key: after.text}
-    else:
-        texts = {key: value for key, _, value in split_changes(fields, changes)}
+    if any(SKIP_META_KEY in part.segment.meta for part in slices):
+        raise ValueError("This paragraph is left out of the translation")
+    written = [part for part in slices if part.segment.source.strip() or part.text]
+    parts = [part.text for part in written]
+    edits = [(change.start, change.end, change.value) for change in changes]
+    whole = before is None or edits[0][:2] == (0, len(before.text))
+    if whole and not all(text.strip() for text in parts):
+        parts = [part.segment.source for part in written]
+        edits = [(0, sum(map(len, parts)), after.text)]
+    texts = {
+        part.key: text
+        for part, text in zip(written, divide(parts, edits))
+        if before is None or text != part.text
+    }
     record = PlacementRecord(slices[0].segment)
     markers = {item["id"]: item["marker"] for item in record.items if "marker" in item}
     objects = iter(after.placeholders)

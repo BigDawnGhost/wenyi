@@ -93,7 +93,9 @@ wy.BookWorkspace.recover(source, config="config.yaml")
 ```
 
 This is a local CLI project, not `wy.Project`, Web or Desktop. Use `id` and `revision`
-to resume. `editor()` joins continuations; commit target changes only. `title_groups`
+to resume. `editor()` shows a long paragraph that was translated in slices as one unit.
+Edit it like any other: the plan divides the new text among the slices after whole
+sentences and states the text of each. Commit target changes only. `title_groups`
 reports saved links and landings. `glossary` is a detached `Glossary`. Use
 `plan.glossary.add(source, target, **fields)`, `update(source, **fields)` and
 `delete(source)` to persist changes. `review` is `None` or a snapshot with `summary`,
@@ -111,12 +113,13 @@ returned `approval` as `confirm`. Never retry a conflict with a new token automa
 A workspace can publish repeatedly: only locations that somebody else changed since its
 last publication conflict. `only` skips locations that are already published. A fork also
 publishes unpublished changes it inherited, so its preview can list more than `diff()`.
+A slice named in `only` brings the changed slices of its paragraph along.
 `recover` finishes an already approved publication after interruption.
 
 ## Shared revision operations
 
-Both adapters accept `Edits` from their own editor. Changes crossing fields or saved
-slices must preserve length; synthetic line breaks cannot be edited. Each row
+Both adapters accept `Edits` from their own editor. In an EPUB source, a change that
+crosses markup must preserve length; synthetic line breaks cannot be edited. Each row
 of `plan.preview()["changes"]` has an `id`, `before` and `after`. A directory whose entries
 were added, moved or removed is one row. The `warnings` of a workspace preview name notes,
 links and styles that the edit left without a known position (`position_not_preserved`):

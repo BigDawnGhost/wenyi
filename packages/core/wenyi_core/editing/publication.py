@@ -10,6 +10,7 @@ from ..models.document import Chapter, Segment
 from ..models.glossary import GlossaryTerm
 from ..review.run_store import ReviewRunStore
 from ..storage.workspace import PUBLICATIONS, WorkspaceStorage
+from .operations import paragraph_bounds
 from .query import describe
 from .snapshot import Book, digest, segment_id
 from .workspace import Workspaces
@@ -111,6 +112,13 @@ def _merge(
         raise ValueError(f"Selection contains unknown locations: {', '.join(sorted(unknown))}")
     if any(key.startswith("status:") for key in selected):
         raise ValueError("Chapter completion requires a full merge")
+    if selected:
+        # An edit may move a sentence from one slice of a paragraph into the next.
+        for ci, chapter in proposal.chapters.items():
+            for start, end in paragraph_bounds(chapter.segments):
+                keys = {segment_id(ci, s.index) for s in chapter.segments[start:end]}
+                if not selected.isdisjoint(keys):
+                    selected = selected | keys
     for key in changed:
         if selected and key not in selected:
             continue

@@ -140,7 +140,11 @@ and ranges become placeholders and spans of the target, so an edit elsewhere in 
 paragraph shifts them. Plans state the resulting offsets; replay never guesses. An object
 may not lose its position. A note, link or style may, and the preview reports it. Stored
 text carries object markers only where the PDF bridge reads them. `editing/mapping.py` refuses
-edits across protected breaks or length changes across fields. Persist exact field
+edits across protected breaks or length changes across XML fields, where markup lies between
+them. The boundary between two slices means nothing to a reader, so `divide` moves it with
+the text and places one inside an edit after a whole sentence. It never blanks one slice of
+a translated paragraph, because an export falls back to the source of a blank slice.
+Publication takes the changed slices of a paragraph together. Persist exact field
 or target replacements so replay never re-runs a pattern. An EPUB plan binds the
 original digest, revision and effective member references, not just a local number.
 

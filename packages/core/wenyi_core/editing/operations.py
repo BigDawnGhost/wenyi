@@ -68,7 +68,7 @@ def _apply_targets(book: Book, pending: dict[str, TargetEdit]) -> None:
     for ci in affected & book.chapters.keys():
         # Replays pass here once per revision. Copy the paragraphs they change, nothing else.
         segments = list(book.chapters[ci].segments)
-        for start, end in _paragraphs(segments):
+        for start, end in paragraph_bounds(segments):
             keys = [segment_id(ci, segment.index) for segment in segments[start:end]]
             if pending.keys().isdisjoint(keys):
                 continue
@@ -98,7 +98,7 @@ def _apply_targets(book: Book, pending: dict[str, TargetEdit]) -> None:
         raise ValueError(f"Unknown edit location: {next(iter(pending))}")
 
 
-def _paragraphs(segments: list[Segment]) -> Iterator[tuple[int, int]]:
+def paragraph_bounds(segments: list[Segment]) -> Iterator[tuple[int, int]]:
     """Give the bounds of each paragraph: a segment and its continuations."""
     start = 0
     for index in range(1, len(segments) + 1):
