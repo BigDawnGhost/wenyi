@@ -27,6 +27,7 @@ project.write("book.zh.epub")
 > 请在自己的程序里固定 `wenyi-core` 的版本。
 
 只想翻译一本书？用[文译应用](../guide/index.md)就行，不需要编程。
+不调用模型、只做校改，请从[编辑内容](manual/editing.md)开始。
 
 ## 三种用法
 

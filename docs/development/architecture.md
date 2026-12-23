@@ -25,6 +25,39 @@ pipeline orchestration or concrete state stores. `formats/` depends on neither s
 LLM clients nor the pipeline.
 BabelDOC remains an external HTTP service, not an AGPL dependency of Core.
 
+<a id="content-editing"></a>
+
+## Content editing and format boundaries
+
+The CLI runs and monitors the built-in translation workflow. The Python SDK is where
+developers and agents compose custom operations. A new SDK method does not imply a
+new CLI command. The editor skill explains when to use each surface and when to ask
+for approval; neither the skill nor a script is an authorization boundary.
+
+| Owner | Responsibility |
+|---|---|
+| `Unit` and `RichText` | Represent one logical item and its original and optional translated text. Spans and placeholders keep their identity. A model batch, a saved continuation slice and an XML node are not editing units. |
+| Content editor | Search, inspect neighboring units, compare paired text, select occurrences and preview immutable changes. Accept caller-created units without a file, project, model or storage dependency. Never interpret `Unit.meta` or format-owned span and placeholder data. |
+| Format adapter | Extract units and keep the mapping back to physical locations. Own structural changes, fidelity checks and file output. EPUB navigation, anchors and XML tails belong here, not in the editor. |
+| Saved project | Bind edits to a source and revision, protect the original, and own glossary changes, Review evidence, history, restoration and separately approved publication. In-memory editing alone must not create a project. |
+
+**Translation and editing can have different views of the same content.** A translator
+may reuse one answer for identical headings. An editor must be able to change one
+occurrence without also changing a page title, a navigation label or another heading.
+Adapters must keep those identities distinct, even if the text matches. Do not change
+translation extraction or cache identity to accommodate editing.
+
+Identify each change by its location in the pinned input, source or target side,
+original half-open character range, expected text and replacement. Resolve the whole
+batch against that input. Reject stale or overlapping changes, protected objects and
+ambiguous mappings before writing anything. A pending translation (`None`) is not an
+empty translation. Co-occurrence in a unit is evidence, not proof of word alignment.
+
+**Acceptance test:** the same content-editing function must work on units from EPUB,
+DOCX, plain text and a caller-defined format without branching on the format. Test
+each adapter's write-back separately. Editing extracted units does not promise
+lossless source-file rewriting for every format.
+
 <a id="engine"></a>
 
 ## Translation engine
@@ -110,7 +143,7 @@ are relative to the repository root.
 | Whole-book review | `pipeline/review/review_workflow.py` coordinates sessions; `review_checkpoint.py`, `review_rounds.py`, `review_chunks.py`, and `review_results.py` separate recovery, decisions, execution, and result handling. |
 | Autofix | `pipeline/autofix/review_autofix.py` coordinates the separate publication service; `autofix_candidates.py`, `autofix_plan.py`, and `autofix_publish.py` separate candidates, the recoverable index, and writes to formal translations. |
 | Agents | `steps/agents/` implements the prompts and reply protocols behind the [public steps](#engine), the only modules that create agents. `review/` provides shared evidence, types, and run artifacts without depending on pipeline orchestration. |
-| EPUB / HTML | `formats/markup/` defines the annotation and segment state contracts, and its `placements.py` records where annotations and DOCX styles landed in a translation; `models/contexts.py` projects saved annotations into references for a model, and `text/ruby.py` owns the ruby notation. `packages/core/rust/` owns EPUB parsing, template backfill and EPUB 3 package generation. Python HTML handling and cross-format adapters remain in `formats/ingest/` and `formats/assemble/`. |
+| EPUB / HTML | `formats/markup/` defines the annotation and segment state contracts, and its `placements.py` records where annotations and DOCX styles landed in a translation; `models/contexts.py` projects saved annotations into references for a model, and `text/ruby.py` owns the ruby notation. `packages/core/rust/` owns EPUB parsing, template backfill, source edits and EPUB 3 package generation. Python HTML handling and cross-format adapters remain in `formats/ingest/` and `formats/assemble/`. |
 | DOCX | `formats/markup/docx_styles.py` owns pure style policy; DOCX readers and writers own parsing and document emission. |
 | Persistence | Domain services use `storage/protocol.py`. CLI uses `storage/file.py`; Desktop injects `storage/sqlite.py` for each project directory resolved through its catalog's registered library location; Web injects `apps/api/wenyi_api/storage_pg.py` for PostgreSQL state. |
 | Settings reconstruction | `config_rebuild.py` validates saved fields against the current Core schema; `packages/backend/wenyi_backend/config_rebuild.py` applies global/project scope. Each platform owns backup and replacement. |
@@ -245,7 +278,9 @@ policy and prompt-resource rules live in [pipeline development](pipeline.md).
 The crate lives in `packages/core/rust/`. `src/lib.rs` is the PyO3 boundary;
 `src/epub/` contains the engine, with `ingest.rs` and `extract.rs` for reading,
 `export.rs`, `generate.rs` and `html.rs` for writing, and shared modules for the
-archive, DOM, tokenizers, links and worker budget.
+archive, DOM, tokenizers, links and worker budget. `edit/` serves
+[versioned EPUB edits](versioned-workspaces.md#epub-source-and-translation): it inspects a book,
+replaces ranges of the source text and compares two editions.
 
 Core's private PyO3 extension opens the ZIP, reads OPF and NAV/NCX, builds XHTML
 trees, extracts paragraphs and notes, and groups them into logical chapters. The

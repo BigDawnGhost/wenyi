@@ -28,6 +28,7 @@ project.write("book.zh.epub")
 > Pin the `wenyi-core` version your program uses.
 
 Do you only want to translate a book? The [applications](../guide/index.md) need no programming.
+For corrections without a model, start with [Edit content](manual/editing.md).
 
 ## Three ways to use it
 

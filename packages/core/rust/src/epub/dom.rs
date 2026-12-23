@@ -687,7 +687,7 @@ pub(super) fn decode_meta_first(data: &[u8]) -> Option<Cow<'_, str>> {
     decode_meta_charset(data).filter(|text| text != utf8)
 }
 
-fn utf16_signature(data: &[u8]) -> Option<&'static Encoding> {
+pub(super) fn utf16_signature(data: &[u8]) -> Option<&'static Encoding> {
     // XML starts with '<' (a declaration, comment, or root tag), possibly
     // preceded by XML whitespace. In UTF-16 its ASCII code units expose endian
     // order even without a BOM or an encoding declaration.

@@ -22,6 +22,32 @@ Core 不导入 CLI 或 HTTP 框架。Orchestrator 装配服务、路由步骤并
 `formats/` 不依赖步骤、LLM client 或 pipeline。
 BabelDOC 保持外部 HTTP 服务，不成为 Core 的 AGPL 依赖。
 
+<a id="content-editing"></a>
+
+## 内容编辑与格式边界
+
+CLI 负责运行和监管内置翻译流程。开发者和 Agent 通过 Python SDK 组合定制操作。
+新增 SDK 方法不意味着要增加同名 CLI 命令。编辑 Skill 说明何时使用哪种入口、
+何时请求批准；Skill 和脚本本身都不是授权边界。
+
+| 归属 | 职责 |
+|---|---|
+| `Unit` 与 `RichText` | 表示一个逻辑内容单元及其原文和可选译文，保留区间和占位符身份。模型批次、落盘的续段切片和 XML 节点都不是编辑单元。 |
+| 通用内容编辑器 | 检索、查看相邻单元、对照原译文、选择命中位置、预览并生成不可变的新内容。直接接受调用方构造的单元，不依赖文件、项目、模型或存储。不解读 `Unit.meta` 及格式持有的区间和占位符数据。 |
+| 格式适配器 | 提取单元并保留到物理位置的映射，负责结构修改、保真校验和写出。EPUB 目录树、锚点及 XML 尾文本属于这一层，不进入通用编辑器。 |
+| 已保存项目 | 将修改绑定到原书和版本，保护原文，管理术语变更、审校证据、历史、恢复和须单独批准的发布。纯内存编辑不应创建项目。 |
+
+**翻译和编辑可以对同一份内容提供不同视图。** 翻译时，相同的标题可以复用一次翻译结果。
+编辑时，改一处正文标题不能连带改掉同名的页面标题、目录标签或另一处标题。
+即使文字相同，适配器也要保留各自的位置身份。不能为了编辑而改变翻译提取规则或缓存身份。
+
+每处修改都要能确定它在固定输入中的位置、原文或译文侧、原始字符半开区间、预期文字和替换值。
+整批修改以同一份输入为准。在写入前拒绝过期、重叠、触碰受保护对象或无法明确回填的修改。
+待译的 `None` 与已保存的空译文不同。原词与译词在同一单元中出现只说明共现，不证明逐词对应。
+
+**验收标准：** 同一段内容编辑代码能处理 EPUB、DOCX、纯文本及调用方自定义格式产生的单元，
+无须按格式分支。各适配器的回填能力单独验证。能编辑提取出的单元，不代表所有格式都能无损改写原文件。
+
 <a id="engine"></a>
 
 ## 翻译引擎
@@ -90,7 +116,7 @@ Core 路径相对于 `packages/core/wenyi_core/`；应用与包路径相对于�
 | 全书审校 | `pipeline/review/review_workflow.py` 协调会话；`review_checkpoint.py`、`review_rounds.py`、`review_chunks.py` 和 `review_results.py` 分别处理恢复、决策、执行和结果。 |
 | 自动修复 | `pipeline/autofix/review_autofix.py` 协调独立发布服务；`autofix_candidates.py`、`autofix_plan.py` 和 `autofix_publish.py` 分离候选、可恢复索引与正式译文写回。 |
 | Agent | `steps/agents/` 实现[公开步骤](#engine)背后的提示词与回答协议，只有公开步骤会创建 Agent。`review/` 提供共享证据、类型和运行产物，不依赖 pipeline 编排。 |
-| EPUB / HTML | `formats/markup/` 定义注释与段落状态约定，其中 `placements.py` 记录注释和 DOCX 样式落在译文中的位置；`models/contexts.py` 把已保存的注释投影成供模型参考的资料，`text/ruby.py` 负责注音记法；`packages/core/rust/` 负责 EPUB 解析、模板回填和 EPUB 3 打包。Python 的 HTML 处理及其他格式适配仍在 `formats/ingest/` 与 `formats/assemble/`。 |
+| EPUB / HTML | `formats/markup/` 定义注释与段落状态约定，其中 `placements.py` 记录注释和 DOCX 样式落在译文中的位置；`models/contexts.py` 把已保存的注释投影成供模型参考的资料，`text/ruby.py` 负责注音记法；`packages/core/rust/` 负责 EPUB 解析、模板回填、源文件编辑和 EPUB 3 打包。Python 的 HTML 处理及其他格式适配仍在 `formats/ingest/` 与 `formats/assemble/`。 |
 | DOCX | `formats/markup/docx_styles.py` 负责纯样式策略；DOCX Reader 和 Writer 负责解析与文档生成。 |
 | 持久化 | 领域服务使用 `storage/protocol.py`；CLI 使用 `storage/file.py`，Desktop 为目录库中已登记项目库位置解析出的各项目目录注入 `storage/sqlite.py`，Web 注入 `apps/api/wenyi_api/storage_pg.py` 保存 PostgreSQL 状态。 |
 | 设置重建 | `config_rebuild.py` 按当前 Core schema 校验已保存字段；`packages/backend/wenyi_backend/config_rebuild.py` 应用全局／项目作用域，各平台拥有备份与替换。 |
@@ -197,7 +223,9 @@ Web 使用设置 advisory lock 与项目行锁；Desktop 使用短目录库写�
 
 crate 位于 `packages/core/rust/`：`src/lib.rs` 只负责 PyO3 接口，`src/epub/`
 存放引擎。`ingest.rs`、`extract.rs` 负责解析；`export.rs`、`generate.rs`、`html.rs`
-负责导出；容器、DOM、分词、链接和线程调度各有独立模块。
+负责导出；容器、DOM、分词、链接和线程调度各有独立模块。`edit/` 供
+[EPUB 版本化编辑](versioned-workspaces.md#epub-source)使用：检查书籍、按范围替换原文、
+比较两个版本。
 
 Core 内置的 PyO3 扩展读取 ZIP、OPF 和 NAV/NCX，构建 XHTML 树，提取段落与注释，
 再划分逻辑章节。XHTML 分词和容错 HTML 分词都在 Rust 中运行。返回的章节、锚点与

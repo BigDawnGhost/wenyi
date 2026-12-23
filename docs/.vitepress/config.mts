@@ -96,6 +96,7 @@ function navigation(locale: 'en' | 'zh') {
             { text: zh ? '选择模型' : 'Choose models', link: `${manual}models` },
             { text: zh ? '提示词与上下文' : 'Prompts and context', link: `${manual}prompts` },
             { text: zh ? '编写格式' : 'Write a format', link: `${manual}formats` },
+            { text: zh ? '编辑内容' : 'Edit content', link: `${manual}editing` },
             { text: zh ? 'PDF 文件' : 'PDF files', link: `${manual}pdf` },
             { text: zh ? '项目与步骤' : 'Projects and steps', link: `${manual}projects` },
             { text: zh ? '术语表' : 'Glossaries', link: `${manual}glossary` },
@@ -116,6 +117,7 @@ function navigation(locale: 'en' | 'zh') {
             { text: zh ? '文本与单元' : 'Text and units', link: `${api}text` },
             { text: zh ? '术语' : 'Glossary', link: `${api}glossary` },
             { text: zh ? '读写文件' : 'Reading and writing', link: `${api}documents` },
+            { text: zh ? '编辑与版本' : 'Editing and revisions', link: `${api}editing` },
             { text: zh ? '内置流程' : 'Built-in workflow', link: `${api}workflow` },
             { text: zh ? '错误' : 'Errors', link: `${api}errors` },
             { text: zh ? '步骤（进阶）' : 'Steps (advanced)', link: `${api}steps` },
@@ -128,6 +130,7 @@ function navigation(locale: 'en' | 'zh') {
           items: [
             { text: zh ? '开发入口' : 'Overview', link: development },
             { text: zh ? '架构与模块边界' : 'Architecture', link: `${development}architecture` },
+            { text: zh ? '版本化工作副本' : 'Versioned workspaces', link: `${development}versioned-workspaces` },
             { text: zh ? '流程开发契约' : 'Pipeline contracts', link: `${development}pipeline` },
           ],
         },

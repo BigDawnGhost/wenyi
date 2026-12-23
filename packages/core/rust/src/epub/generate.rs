@@ -31,7 +31,7 @@ const OPF: &str = "http://www.idpf.org/2007/opf";
 const DC: &str = "http://purl.org/dc/elements/1.1/";
 const NCX: &str = "http://www.daisy.org/z3986/2005/ncx/";
 const XML_DECL: &str = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n";
-const URI: &AsciiSet = &NON_ALPHANUMERIC
+pub(super) const URI: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'-')
     .remove(b'_')
     .remove(b'.')

@@ -185,6 +185,7 @@ fn _epub_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     #[cfg(feature = "panic-injection")]
     m.add_function(wrap_pyfunction!(panic_injection_probe, m)?)?;
     docx::register(m)?;
+    epub::edit::register(m)?;
     html::register(m)?;
     pdf::register(m)?;
     Ok(())

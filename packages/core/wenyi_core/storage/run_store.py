@@ -53,6 +53,7 @@ STATUS_PENDING = "pending"
 STATUS_DONE = "done"
 _MANIFEST_NAME = "manifest.json"
 _INITIALIZING_NAME = ".initializing.json"
+WORKSPACE_PENDING = ".workspace-publication.json"
 
 
 #: Cap for the slug component so "state/<slug>/targets/<lang>/..." stays well
@@ -229,12 +230,31 @@ class RunStore(FileArtifacts):
         if create:
             os.makedirs(to_io_path(self.run_dir), exist_ok=True)
         with exclusive_file_lock(to_io_path(os.path.join(self.run_dir, STATE_LOCK))):
+            if not getattr(self._state_local, "recovering_workspace", False) and self._exists(
+                os.path.join(self.run_dir, WORKSPACE_PENDING)
+            ):
+                raise ValueError(
+                    "Workspace publication interrupted. Use wenyi_core.BookWorkspace.recover "
+                    "with the original input and configuration first."
+                )
             self._state_local.locked = True
             try:
                 yield
             finally:
                 self._state_local.__dict__.pop("publication", None)
                 self._state_local.locked = False
+
+    @contextmanager
+    def workspace_recovery(self) -> Iterator[None]:
+        """Permit only the recovery writer to observe partially materialized images."""
+        if not getattr(self._state_local, "run_locked", False):
+            raise RuntimeError("Workspace recovery requires the book lock")
+        self._state_local.recovering_workspace = True
+        try:
+            with self.state_lock():
+                yield
+        finally:
+            self._state_local.recovering_workspace = False
 
     @contextmanager
     def event_lock(self) -> Iterator[None]:

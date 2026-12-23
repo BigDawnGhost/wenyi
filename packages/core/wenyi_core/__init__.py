@@ -24,6 +24,8 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from .concurrency import parallel
+    from .editing.book import BookWorkspace
+    from .editing.epub import Epub, TocEntry
     from .engine import Engine
     from .formats.book_export import BookExport
     from .formats.documents import read, write
@@ -55,6 +57,7 @@ if TYPE_CHECKING:
         TranslatedSegmentEvidence,
     )
     from .steps.translator import Draft, TitleOutputError, TranslationError, Translator
+    from .text.editor import Editor, Edits, Match, TextChange
     from .text.richtext import (
         OBJECT_CHAR,
         Placeholder,
@@ -75,11 +78,16 @@ __all__ = [
     "BookExport",
     "BookResult",
     "BookWorkflow",
+    "BookWorkspace",
     "Draft",
+    "Editor",
+    "Edits",
     "Engine",
+    "Epub",
     "EvidenceReviewer",
     "Glossary",
     "Issue",
+    "Match",
     "Model",
     "ModelStep",
     "NoteWindow",
@@ -105,8 +113,10 @@ __all__ = [
     "Term",
     "TermExtractor",
     "TermNotes",
+    "TextChange",
     "TextRun",
     "TitleOutputError",
+    "TocEntry",
     "TranslatedSegmentEvidence",
     "TranslationError",
     "Translator",
@@ -132,11 +142,16 @@ _EXPORTS = {
     "BookExport": "formats.book_export",
     "BookResult": "pipeline.workflow",
     "BookWorkflow": "pipeline.workflow",
+    "BookWorkspace": "editing.book",
     "Draft": "steps.translator",
+    "Editor": "text.editor",
+    "Edits": "text.editor",
     "Engine": "engine",
+    "Epub": "editing.epub",
     "EvidenceReviewer": "steps.reviewer",
     "Glossary": "steps.terms",
     "Issue": "steps.reviewer",
+    "Match": "text.editor",
     "Model": "llm.connection",
     "ModelStep": "steps.base",
     "NoteWindow": "steps.terms",
@@ -162,8 +177,10 @@ _EXPORTS = {
     "Term": "steps.terms",
     "TermExtractor": "steps.terms",
     "TermNotes": "steps.terms",
+    "TextChange": "text.editor",
     "TextRun": "text.richtext",
     "TitleOutputError": "steps.translator",
+    "TocEntry": "editing.epub",
     "TranslatedSegmentEvidence": "steps.terms",
     "TranslationError": "steps.translator",
     "Translator": "steps.translator",

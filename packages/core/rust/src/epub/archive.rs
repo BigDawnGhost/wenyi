@@ -33,10 +33,10 @@ pub(crate) fn write_mimetype<W: Write + Seek>(out: &mut ZipWriter<W>, bytes: &[u
     Ok(())
 }
 
-pub(super) fn write_text<W: Write + Seek>(
+fn write_deflated<W: Write + Seek>(
     out: &mut ZipWriter<W>,
     name: &str,
-    content: &str,
+    content: &[u8],
 ) -> Result<()> {
     out.start_file(
         name,
@@ -44,7 +44,7 @@ pub(super) fn write_text<W: Write + Seek>(
             .compression_method(CompressionMethod::Deflated)
             .compression_level(Some(3)),
     )?;
-    out.write_all(content.as_bytes())?;
+    out.write_all(content)?;
     Ok(())
 }
 
@@ -95,16 +95,20 @@ fn verify_raw<R: Read>(file: ZipFile<'_, R>) -> Result<()> {
 
 /// Preserve the archive order, other than EPUB's mandatory first stored mimetype.
 /// The callback supplies only changed content; other members are copied compressed and verified
-/// in the caller-owned temporary file before publication.
-pub(super) fn rewrite(
+/// in the caller-owned temporary file before publication. Without a given mimetype, keep the
+/// member as it is, or absent.
+pub(super) fn rewrite<T: AsRef<[u8]>>(
     zip: &mut Archive,
     destination: &Path,
-    mut replacement: impl FnMut(&mut Archive, &str) -> Result<Option<String>>,
-    extra: Option<(&str, &str)>,
+    media_type: Option<&[u8]>,
+    mut replacement: impl FnMut(&mut Archive, &str) -> Result<Option<T>>,
+    extra: &[(&str, &[u8])],
 ) -> Result<()> {
     let mut out = ZipWriter::new(BufWriter::new(File::create(destination)?));
     let mimetype = zip.index_for_name("mimetype");
-    if mimetype.is_some() {
+    if let Some(media_type) = media_type {
+        write_mimetype(&mut out, media_type)?;
+    } else if mimetype.is_some() {
         write_mimetype(&mut out, &read(zip, "mimetype")?)?;
     }
     let mut unchanged = Vec::new();
@@ -124,15 +128,15 @@ pub(super) fn rewrite(
                     .compression_level(Some(3))
             };
             out.start_file(&href, config)?;
-            out.write_all(content.as_bytes())?;
+            out.write_all(content.as_ref())?;
         } else {
             ensure!(!file.encrypted(), "Encrypted EPUB member: {href}");
             out.raw_copy_file(file)?;
             unchanged.push(href);
         }
     }
-    if let Some((name, content)) = extra {
-        write_text(&mut out, name, content)?;
+    for (name, content) in extra {
+        write_deflated(&mut out, name, content)?;
     }
     out.finish()?.flush()?;
     if !unchanged.is_empty() {

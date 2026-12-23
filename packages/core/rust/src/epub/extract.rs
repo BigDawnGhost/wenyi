@@ -45,13 +45,13 @@ fn block(name: &str) -> bool {
     ) || heading(name)
 }
 
-fn candidate(name: &str) -> bool {
+pub(super) fn candidate(name: &str) -> bool {
     name == "div" || block(name)
 }
-fn heading(name: &str) -> bool {
+pub(super) fn heading(name: &str) -> bool {
     matches!(name, "h1" | "h2" | "h3" | "h4" | "h5" | "h6")
 }
-fn atomic(name: &str) -> bool {
+pub(super) fn atomic(name: &str) -> bool {
     matches!(
         name,
         "audio"

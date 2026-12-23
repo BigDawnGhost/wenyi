@@ -8,6 +8,7 @@ a book, use the user guides rather than the source-development setup.
 | Task | Documentation |
 | --- | --- |
 | Understand packages, dependencies and storage ports | [Architecture](architecture.md) |
+| Design copy-on-write edits and agent handoff | [Versioned workspaces](versioned-workspaces.md) |
 | Change checkpoints, recovery, language policies or prompts | [Pipeline contracts](pipeline.md) |
 | Run or change the API, workers and Web host | [Web development](web.md) |
 | Run or change the native app and local engine | [Desktop development](desktop.md) |

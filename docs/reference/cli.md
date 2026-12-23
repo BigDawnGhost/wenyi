@@ -14,13 +14,15 @@ for the installed version's syntax.
 
 | Command | Arguments / options | Role |
 |---|---|---|
-| `parse` | `INPUT` | Parse and list source chapters; no model calls. |
+| `info` | `--json` | CLI and Core versions and the matching Python executable (`null` for a bundled binary). |
+| `skill install` | `--into DIR` | Install or update `wenyi-editor` offline. Files changed locally are never overwritten; the command then writes nothing. |
+| `parse` | `INPUT [--json]` | Cache the source parse. JSON includes source digest, split strategy and chapters with their paragraph and character counts. |
 | `prepare` | `INPUT` | Preparation only; may call models. |
 | `translate` | `INPUT`, [translation options](../guide/cli.md#translation-options) | Full workflow or one chapter; repeat to resume. |
 | `review` | `INPUT`, `--autofix/--no-autofix` | Whole-book Review with optional override of publication. |
 | `assemble` | `INPUT`, [export options](../guide/cli.md#export) | Export saved translations; no model calls. |
-| `status` | `INPUT` | Chapter progress and glossary statistics. |
-| `inspect-run` | `INPUT`, `--verbose` | Saved failures, retries, timing, and usage. |
+| `status` | `INPUT [--json]` | Chapter progress and glossary statistics. JSON also includes the latest available Review summary. |
+| `inspect-run` | `INPUT [--json] [--verbose]` | Saved failures, retries, timing and usage. Tracebacks require `--verbose`. |
 | `glossary list` | `INPUT` | Established terms and status. |
 | `glossary conflicts` | `INPUT` | Unresolved terminology conflicts. |
 | `glossary resolve` | `INPUT SOURCE TARGET` | Resolve an existing term. |
@@ -33,6 +35,15 @@ Root options are `--config/-c PATH` (default `config.yaml`),
 `--version`, and `--help`.
 The retired `report` command is unavailable; use `status`, `inspect-run`, glossary
 commands, and Review results instead.
+
+With `--json`, `parse`, `status` and `inspect-run` report a failure as `{"error": "..."}` on
+standard output with a nonzero exit code; messages for people go to standard error. Usage
+errors and a missing configuration file stop earlier and leave standard output empty.
+
+Use the CLI for the built-in workflow. For custom corrections, see
+[editing units with the SDK](../sdk/manual/editing.md). `wenyi info --json` identifies
+the interpreter for that installation. A bundled executable is not a Python interpreter;
+install a matching `wenyi-core` separately in that case.
 
 ## Model commands
 
