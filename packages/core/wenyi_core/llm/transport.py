@@ -52,6 +52,7 @@ class ProviderAdapter(ABC):
     default_api_key_env: str | None = None
     requires_api_key = False
     requires_base_url = True
+    supports_streaming = False
     protocol_version = 1
     connection_options: type[BaseModel] = ConnectionOptions
     thinking_control: ThinkingControl | None = None
@@ -74,6 +75,8 @@ class ProviderAdapter(ABC):
         cls.connection_options.model_validate(cfg.model_extra or {})
         if cls.requires_base_url and not (cfg.base_url or cls.default_base_url):
             raise ValueError(f"Provider {cfg.kind} requires base_url")
+        if cfg.stream and not cls.supports_streaming:
+            raise ValueError(f"Provider {cfg.kind} does not support stream")
 
     def validate_credentials(self) -> None:
         if self._credentials is not None:

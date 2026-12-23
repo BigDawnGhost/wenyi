@@ -13,6 +13,7 @@ wy.Model(
     timeout=None,
     max_retries=None,
     max_concurrency=None,
+    stream=None,
     thinking=None,
     options=[],
     fallback=None,
@@ -28,12 +29,13 @@ wy.Model(
 | `timeout` | Seconds to wait for a reply; 600 by default |
 | `max_retries` | How often a temporary failure is repeated; 4 by default |
 | `max_concurrency` | The largest number of simultaneous requests |
+| `stream` | `True` receives the reply piece by piece. Use it if a gateway cuts off long requests, for example with HTTP 524. Not available for `gemini`. |
 | `thinking` | `"off"`, or an effort such as `"low"` or `"high"`. What exists depends on the provider. |
 | `options` | Sent along with every request, such as `{"temperature": 0.3}` |
 | `fallback` | Another name or `Model`, for the case that this one keeps failing |
 
-With `call`, the arguments `api_key`, `base_url`, `timeout`, `thinking` and `options` have no
-effect and are refused: these things happen inside your function.
+With `call`, the arguments `api_key`, `base_url`, `timeout`, `stream`, `thinking` and `options`
+have no effect and are refused: these things happen inside your function.
 
 ## Reply
 

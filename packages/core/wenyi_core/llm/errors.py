@@ -9,6 +9,7 @@ from typing import Any
 from .json_parser import JsonParseError
 from .retrying import (
     EmptyResponseError,
+    InterruptedStreamError,
     TruncatedResponseError,
     error_status_code,
     retry_reason,
@@ -52,6 +53,11 @@ _HTTP_FAILURES = {
 _RESPONSE_FAILURES = (
     (TruncatedResponseError, "truncated_response", "The provider response was truncated."),
     (EmptyResponseError, "empty_response", "The provider returned no usable text."),
+    (
+        InterruptedStreamError,
+        "connection_failed",
+        "The provider ended the stream before the response was complete.",
+    ),
     (JsonParseError, "invalid_json", "The provider response was not valid JSON."),
     (json.JSONDecodeError, "invalid_json", "The provider response was not valid JSON."),
 )

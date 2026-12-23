@@ -150,6 +150,7 @@ Presets do not query the remote service for capabilities.
 | `llm.providers.<id>.max_retries` | `4` additional transport attempts; integer ≥ 0. |
 | `llm.providers.<id>.max_concurrency` | Unset/unlimited; positive integer if supplied. |
 | `llm.providers.<id>.quota_group` | Unset; otherwise reference a configured quota group. |
+| `llm.providers.<id>.stream` | `false`; `true` receives replies as a stream. Every kind except `gemini` and `fake`. |
 | `llm.models.<connection/model>` | `{}` registers the model with provider defaults. |
 | `llm.models.<connection/model>.max_output_tokens` | Unset; positive integer if supplied. |
 | `llm.models.<connection/model>.options` | `{}`; adapter-specific fields below. |
@@ -263,6 +264,13 @@ HTTP 408/409/429, 5xx responses, and empty responses are retryable; ordinary 4xx
 errors are not. Retry waiting releases the connection slot and responds to
 cancellation. Output-structure retries are controlled separately by the pipeline.
 
+Set `stream: true` on a connection whose gateway cuts off long requests, for example
+with HTTP 524 from Cloudflare. Text then arrives while the model writes, so the
+gateway does not see an idle request; `timeout` limits the wait for each piece rather
+than for the whole reply. The endpoint must support streaming and
+`stream_options.include_usage`, which reports token usage. A stream that ends before
+the model has finished is retried like a lost connection.
+
 MinerU PDF parsing is independent of these connections and uses
 `MINERU_API_KEY` in CLI/Web. Desktop checks that environment variable first,
 then its manual credential; see [Desktop credentials](../guide/desktop.md).
@@ -358,7 +366,7 @@ Changing translation, analysis, or synopsis models preserves completed work and
 uses new routes for pending calls. Matching Review identities can reuse or resume
 results; changing a relevant model, endpoint, inference option, or protocol starts
 a new Review. Unrelated routes, credential rotation, connection renaming, and
-concurrency changes do not by themselves invalidate it.
+concurrency or streaming changes do not by themselves invalidate it.
 Unfinished Autofix inference planning requires its original routes; already
 indexed publication can finish from saved candidates.
 

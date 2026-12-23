@@ -32,6 +32,7 @@ class Model:
     exception of your HTTP library pass, or raise ``ConnectionError``.
 
     ``api_key`` defaults to the provider's environment variable. ``timeout`` is in seconds.
+    ``stream=True`` receives replies piece by piece, for gateways that cut off long waits.
     ``thinking`` is ``"off"`` or an effort such as ``"low"`` or ``"high"``; what exists depends
     on the provider. ``options`` are sent along with every request, such as
     ``{"temperature": 0.3}``. ``fallback`` answers when this model keeps failing.
@@ -45,6 +46,7 @@ class Model:
     timeout: float | None = None
     max_retries: int | None = None
     max_concurrency: int | None = None
+    stream: bool | None = None
     thinking: str | None = None
     options: Mapping[str, Any] = field(default_factory=dict)
     fallback: Model | str | None = None
@@ -55,7 +57,7 @@ class Model:
         if self.call is not None:
             unused = [
                 name
-                for name in ("api_key", "base_url", "timeout", "thinking", "options")
+                for name in ("api_key", "base_url", "timeout", "stream", "thinking", "options")
                 if getattr(self, name) not in (None, {})
             ]
             if unused:
@@ -128,7 +130,7 @@ class _Connections:
             )
         options: dict[str, Any] = {}
         settings: dict[str, Any] = {"kind": provider}
-        for key in ("base_url", "timeout", "max_retries", "max_concurrency"):
+        for key in ("base_url", "timeout", "max_retries", "max_concurrency", "stream"):
             if (value := getattr(model, key)) is not None:
                 settings[key] = value
         if model.call is not None:
