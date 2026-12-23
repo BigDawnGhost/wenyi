@@ -2706,6 +2706,7 @@ dependencies = [
     { name = "pydantic" },
     { name = "pypdf" },
     { name = "pyyaml" },
+    { name = "regex" },
     { name = "tenacity" },
     { name = "tiktoken" },
 ]
@@ -2725,6 +2726,7 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.7" },
     { name = "pypdf", specifier = ">=6.14.2" },
     { name = "pyyaml", specifier = ">=6.0" },
+    { name = "regex", specifier = ">=2024.11.6" },
     { name = "tenacity", specifier = ">=8.2" },
     { name = "tiktoken", specifier = ">=0.14.0" },
 ]

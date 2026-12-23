@@ -9,6 +9,7 @@ requires-python = ">=3.10"
 dependencies = [
     "openai>=1.40",
     "pydantic>=2.7",
+    "regex>=2024.11.6",
     "pyyaml>=6.0",
     "tenacity>=8.2",
     "beautifulsoup4>=4.12",

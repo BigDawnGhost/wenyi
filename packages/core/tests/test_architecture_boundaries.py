@@ -852,8 +852,9 @@ def test_engine_is_independent_of_formats_and_the_book_workflow():
 
 
 def test_builtin_formats_do_not_need_the_book_workflow():
-    used = _modules_after("from wenyi_core import read, write")
+    used = _modules_after("from wenyi_core import read, write, Epub, TocEntry")
     assert "wenyi_core.formats.documents" in used
+    assert "wenyi_core.formats.edit.epub" in used
     assert not {module for module in used if _matches(module, ("wenyi_core.pipeline",))}
 
 
@@ -879,7 +880,8 @@ def test_the_engine_loads_no_document_parser_and_costs_nothing_until_used():
     used = _modules_after(
         "import wenyi_core as wy;"
         "[getattr(wy, name) for name in wy.__all__ if name not in "
-        "('read', 'write', 'book_title', 'PdfBridge', 'BookExport', 'BookResult', 'BookWorkflow')]"
+        "('read', 'write', 'book_title', 'PdfBridge', 'BookExport', 'BookResult', 'BookWorkflow',"
+        " 'BookWorkspace', 'Epub', 'TocEntry')]"
     )
     assert "wenyi_core.steps.translator" in used
     unwanted = ("lxml", "bs4", "pypdf", "wenyi_core.pipeline", "wenyi_core.formats")

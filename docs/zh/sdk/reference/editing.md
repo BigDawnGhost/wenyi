@@ -1,0 +1,101 @@
+# 编辑与版本
+
+完整示例见[编辑内容](../manual/editing.md)。所有名称都来自 `import wenyi_core as wy`。
+读取和编辑单元不需要模型。
+
+## Editor
+
+```python
+wy.Editor(units)
+editor.search(query, side="source", pattern=False, ignore_case=False, normalize=False)
+editor.context(unit, before=1, after=1)
+editor.concordance(source="", target="", target_not="")
+editor.edit()
+edits.replace(match, value)
+edits.update(unit, target=...)
+edits.preview()
+edits.apply()
+text.replace_range(start, end, value)
+```
+
+`editor.units` 是 `Unit` 元组。`search` 逐个返回 `Match`，带有 `unit`、`index`、`side`、
+`start`、`end`、`text`、`before` 和 `after`。默认按字面查询，`pattern=True` 启用正则。
+`normalize=True` 在 NFKC 文本上查找，偏移仍对应原始 `RichText.text`。正则表达式按原样执行。
+匹配不能为空。`context` 包含指定的单元或下标。`concordance` 返回同时满足所有字面条件的单元，
+待译单元不匹配任何译文条件。
+
+`edit()` 返回 `Edits`。`replace` 接收本编辑器的命中对象和字面替换文字。`update` 按单元或
+下标设置完整译文。`preview` 校验并返回 `TextChange` 记录（`index`、`side`、`start`、
+`end`、`expected`、`value`）；`apply` 返回新单元，原单元不变。偏移为半开区间。
+重叠、修改占位符、区间边界无法确定时会报错。`RichText.replace_range` 对单个区间使用同样的规则。
+不要把改动过原文的单元传入 `wy.write`。
+
+## Epub
+
+```python
+wy.Epub.open(path, state_dir=None)
+epub.editor()
+epub.nodes(resource)
+epub.edit(changes=None)
+wy.TocEntry(title, destination, fragment="", children=())
+epub.verify(against=None)
+wy.Epub.compare(before, after)
+epub.export(output)
+```
+
+`state_dir=None` 只保留临时历史。`spine` 中每页提供 `href`、`units`、`headings`、`anchors`、
+`incoming` 和 `outgoing`。`toc` 按前序列出第一棵非空阅读器目录，`navigation` 包含所有目录。
+`links` 和 `issues` 提供事实，不判断落点是否符合编辑意图。编辑器分别保留 `title`、
+`page-title`、`navigation` 和 `metadata` 的位置，不模拟 CSS 渲染。
+
+将当前视图的原文侧 `Edits` 传给 `edit`。目录操作为 `plan.toc.insert(title, destination,
+parent=None, index=None)`、`update(entry, title=..., destination=...)`、
+`move(entry, parent=..., index=None)`、`remove(entry, subtree=False)` 和接受嵌套
+`TocEntry` 的 `replace(entries)`。目标可以是页面、自带锚点的单元，或解码后的容器路径加可选片段。
+局部操作要求各目录层级和目标一致；只有整树替换能新建缺失目录。
+底层 `plan.set_field(resource, node, field, expected=..., value=...)` 支持 `text`、
+`tail`、`href` 和 `src`。OPF 和目录的字段修改不能与树操作混在同一批。
+`verify` 比对临时生成或指定文件的全部解压成员并重新解析，需核对 `verified`、
+`unexpected_members` 和 `remaining_issues`。
+
+## BookWorkspace
+
+```python
+wy.BookWorkspace.create(source, name=..., config="config.yaml")
+wy.BookWorkspace.open(source, workspace_id, config="config.yaml", revision=None)
+wy.BookWorkspace.list_workspaces(source, config="config.yaml")
+workspace.editor()
+workspace.edit(changes=None)
+workspace.fork(name)
+workspace.discard()
+workspace.export(output, mono=True, bilingual=False)
+workspace.run(stage, allow_model=False, chapter=None, until_chapter=None, autofix=False)
+workspace.runs()
+workspace.report()
+workspace.publish(only=None, confirm=None)
+workspace.publications()
+workspace.undo(publication_id, confirm=None)
+wy.BookWorkspace.recover(source, config="config.yaml")
+```
+
+面向本地 CLI 项目，不是 `wy.Project`、Web 或 Desktop。用 `id` 和 `revision` 继续工作。
+`editor()` 合并续段，只能提交译文侧的修改。`title_groups` 提供已保存的链接和落点。
+`glossary` 是独立的 `Glossary` 副本。持久化修改用 `plan.glossary.add(source, target, **fields)`、
+`update(source, **fields)` 和 `delete(source)`。`review` 为 `None` 或带 `summary`、`issues`、
+`unresolved` 的快照。逐项核对 `unit`、`reasons`、`snapshot_target` 和 `current_target`。
+`plan.resolve(issue, decision=..., reason=...)` 记录 `accepted`、`dismissed` 或 `deferred`，
+不自动改译文。`plan.decide(topic, decision, reason=..., exceptions=(), evidence=())`
+用位置 ID 记录依据。`decisions` 留在工作副本内，不进入模型提示词或正式项目。
+
+`run` 须显式传入 `allow_model=True` 才运行 `translate` 或全书 `review`，只有审校可以请求
+Autofix。`runs` 包含中断尝试；`report` 读取流程版本或版本零保存的原审校结果。
+`publish` 和 `undo` 默认只预览。得到明确批准后，保持选择不变，把返回的 `approval` 作为
+`confirm` 再次调用。遇到冲突不要自动换新确认值重试。`recover` 只完成中断前已批准的发布。
+
+## 共用的版本操作
+
+两种适配器都接受自身编辑器生成的 `Edits`。跨字段或跨切片修改须等长，不能修改合成的换行。
+先核对 `plan.preview()`，再用 `plan.commit(summary)` 获得新的固定视图。
+`plan.to_json()` 和 `book.load_plan(data)` 交换确定的操作，不保存查询。
+`book.handoff()` 包含私人书籍内容，不是备份。`history()` 列出历史，`at(n)` 读取旧版本，
+`diff()` 与版本零比较，`restore(n)` 追加恢复记录。导出不覆盖已有文件，以返回的路径或路径元组为准。

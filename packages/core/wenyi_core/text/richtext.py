@@ -104,6 +104,25 @@ class RichText:
         """Readable text: styles are dropped and string-valued objects appear literally."""
         return self.render()
 
+    def replace_range(self, start: int, end: int, value: str) -> RichText:
+        """Replace literal text at original character offsets, retaining item keys and data."""
+        if not 0 <= start < end <= len(self.text):
+            raise ValueError("Expected a nonempty range inside the text")
+        if OBJECT_CHAR in self.text[start:end] or OBJECT_CHAR in value:
+            raise ValueError("A text edit cannot insert or replace a placeholder")
+        delta = len(value) - (end - start)
+        spans = []
+        for span in self.spans:
+            if not delta or span.end <= start:
+                spans.append(span)
+            elif span.start >= end:
+                spans.append(replace(span, start=span.start + delta, end=span.end + delta))
+            elif span.start <= start and span.end >= end and span.end + delta > span.start:
+                spans.append(replace(span, end=span.end + delta))
+            else:
+                raise ValueError("Replacement would erase or ambiguously move a span boundary")
+        return replace(self, text=self.text[:start] + value + self.text[end:], spans=tuple(spans))
+
     @property
     def items(self) -> tuple[Placeholder | Span, ...]:
         """Every item positioned in this text, placeholders first."""

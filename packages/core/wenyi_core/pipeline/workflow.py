@@ -17,6 +17,7 @@ from wenyi_core import Engine, ModelStep, Unit
 from wenyi_core.config import Config, OutputConfig, PipelineConfig
 from wenyi_core.events import ProgressFn
 from wenyi_core.llm.configuration import LLMConfig
+from wenyi_core.storage import Storage
 
 from .customization import BookCustomization
 from .orchestrator import Orchestrator
@@ -144,6 +145,11 @@ class BookWorkflow:
             allow_glossary_notes=True,
             customization=self._customization,
         )
+
+
+def _private_runner(config: Config, storage: Storage) -> Orchestrator:
+    """Bind the same pipeline to an isolated project rather than the official files."""
+    return Orchestrator(config, storage=storage, allow_glossary_notes=True)
 
 
 def _output(destination: str | PathLike[str]) -> tuple[str, str]:

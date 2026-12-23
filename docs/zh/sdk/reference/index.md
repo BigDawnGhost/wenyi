@@ -23,6 +23,7 @@ import wenyi_core as wy
 | [文本与单元](text.md) | `Unit`、`RichText`、`TextRun`、`RichTextBuilder`、`Span`、`Placeholder`、`protect`、`split_text`、`sample_text`、`join_text`、`chapter_texts`、`OBJECT_CHAR` |
 | [术语](glossary.md) | `Glossary`、`Term` |
 | [读写文件](documents.md) | `read`、`write`、`PdfBridge`、`book_title` |
+| [编辑与版本](editing.md) | `Editor`、`Edits`、`Match`、`TextChange`、`Epub`、`TocEntry`、`BookWorkspace` |
 | [内置流程](workflow.md) | `BookWorkflow`、`BookExport`、`BookResult` |
 | [错误](errors.md) | `TranslationError`、`ReviewOutputError`、`PrecisionError`、`TitleOutputError` |
 | [步骤](steps.md) | `ModelStep`、`Translator`、`PrecisionTranslator`、`Aligner`、`Polisher`、`Reviewer`、`EvidenceReviewer`、`Reviser`、`TermExtractor`、`TermNotes`、`Analyst`、`detect_language`、`Draft`、`PrecisionInputs`、`ProvisionalPatch`、`ReviewFixerProtocolError`、`NoteWindow`、`TranslatedSegmentEvidence` |

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from contextlib import closing
+
 import typer
 from rich.table import Table
 
@@ -32,8 +34,7 @@ def register_glossary_commands(app: typer.Typer, context: ContextAccessor) -> No
         if not store.exists():
             console.print("[yellow]No progress found. Run prepare or translate first.[/]")
             raise typer.Exit(1)
-        g = GlossaryStore(store.glossary_path)
-        try:
+        with store.state_lock(), closing(GlossaryStore(store.glossary_path)) as g:
             table = Table("Source", "Translation", "Type", "Status")
             # all_terms() preserves insertion order for prompt prefix caching.
             # Sort only this display by type/source; preserve the shared data order.
@@ -44,9 +45,7 @@ def register_glossary_commands(app: typer.Typer, context: ContextAccessor) -> No
                     f"{term.type}{'/' + term.gender if term.gender else ''}",
                     term.status,
                 )
-            console.print(table)
-        finally:
-            g.close()
+        console.print(table)
 
     @glossary_app.command("conflicts")
     def glossary_conflicts(
@@ -61,20 +60,17 @@ def register_glossary_commands(app: typer.Typer, context: ContextAccessor) -> No
         if not store.exists():
             console.print("[yellow]No progress found. Run translate or prepare first.[/]")
             raise typer.Exit(1)
-        glossary = GlossaryStore(store.glossary_path)
-        try:
+        with store.state_lock(), closing(GlossaryStore(store.glossary_path)) as glossary:
             conflicts = glossary.open_conflicts()
-            if not conflicts:
-                console.print("No unresolved glossary conflicts.")
-                return
-            for conflict in conflicts:
-                console.print(
-                    f"  {conflict['source']}: existing “{conflict['existing_target']}” vs "
-                    f"proposed “{conflict['proposed_target']}”"
-                    f"(chapter {conflict['chapter']})"
-                )
-        finally:
-            glossary.close()
+        if not conflicts:
+            console.print("No unresolved glossary conflicts.")
+            return
+        for conflict in conflicts:
+            console.print(
+                f"  {conflict['source']}: existing “{conflict['existing_target']}” vs "
+                f"proposed “{conflict['proposed_target']}”"
+                f"(chapter {conflict['chapter']})"
+            )
 
     @glossary_app.command("resolve")
     def glossary_resolve(
@@ -94,11 +90,12 @@ def register_glossary_commands(app: typer.Typer, context: ContextAccessor) -> No
         if not store.exists():
             console.print("[yellow]No progress found. Run translate or prepare first.[/]")
             raise typer.Exit(1)
-        glossary = GlossaryStore(store.glossary_path)
-        try:
+        with (
+            store.lock(),
+            store.state_lock(),
+            closing(GlossaryStore(store.glossary_path)) as glossary,
+        ):
             if not resolver.resolve(glossary, source, target):
                 console.print(f"[red]Term does not exist: {source}[/]")
                 raise typer.Exit(1)
             console.print(f"Resolved {source} → {target}")
-        finally:
-            glossary.close()

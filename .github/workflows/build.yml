@@ -129,6 +129,7 @@ jobs:
           --collect-all wenyi_core --collect-all tiktoken --collect-all tiktoken_ext
           --collect-all google.genai
           --collect-data wenyi_core.i18n
+          --collect-data wenyi_cli
           --collect-data latex2mathml
           --copy-metadata wenyi-core --copy-metadata wenyi-cli
           --workpath build/pyinstaller --specpath build/pyinstaller-spec

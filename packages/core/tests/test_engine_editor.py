@@ -1,0 +1,100 @@
+"""The same editor must work without a format, a project, or a model."""
+
+import pytest
+import wenyi_core as wy
+from docx import Document
+
+from tests.engine_books import write_book
+
+
+def test_one_correction_across_formats(tmp_path):
+    text = "没有个性的人，一个性欲者。"
+    epub = write_book(tmp_path / "book.epub", {"1.xhtml": f"<p>{text}</p>"}, {})
+    doc = Document()
+    doc.add_paragraph(text)
+    doc.save(tmp_path / "book.docx")
+    txt = tmp_path / "book.txt"
+    txt.write_text(text, encoding="utf-8")
+
+    def correct(units):
+        editor = wy.Editor(units)
+        edits = editor.edit()
+        for hit in editor.search("个性"):
+            if not hit.after.startswith("欲者"):
+                edits.replace(hit, "特性")
+        assert len(edits.preview()) == 1
+        return edits.apply()
+
+    for units in (
+        wy.read(epub),
+        wy.read(tmp_path / "book.docx"),
+        wy.read(txt),
+        [wy.Unit(text, object(), id="line")],
+    ):
+        result = correct(units)
+        i = next(i for i, unit in enumerate(units) if unit.text.text == text)
+        assert result[i].text.text == "没有特性的人，一个性欲者。"
+        assert result[i].meta is units[i].meta
+        assert units[i].text.text == text
+
+
+def test_paired_text_pending_empty_and_duplicate_units():
+    units = [
+        wy.Unit("Dämon", target=None),
+        wy.Unit("Dämon", target=""),
+        wy.Unit("Dämon", target="魔鬼与魔鬼"),
+    ]
+    editor = wy.Editor(units)
+    assert list(editor.concordance(source="Dämon", target_not="恶魔")) == units[1:]
+    first, second = editor.search("魔鬼", side="target")
+    assert first.unit is units[-1] and second.start == 3
+    assert editor.context(first.unit, before=1, after=0) == tuple(units[1:])
+    edits = editor.edit()
+    edits.replace(first, "恶魔")
+    edits.update(units[0], target="恶魔")
+    result = edits.apply()
+    assert [str(u.target) for u in result] == ["恶魔", "", "恶魔与魔鬼"]
+    assert units[0].target is None
+    with pytest.raises(ValueError, match="another"):
+        wy.Editor(units).edit().replace(first, "恶魔")
+    edits.replace(first, "重复")
+    with pytest.raises(ValueError, match="overlap"):
+        edits.preview()
+
+
+def test_unhashable_metadata_and_repeated_references_use_positions():
+    repeated = wy.Unit("same", {"private": []})
+    distinct = wy.Unit("same", {"private": []})
+    editor = wy.Editor([repeated, distinct, repeated])
+    edits = editor.edit()
+    with pytest.raises(ValueError, match="position"):
+        edits.update(repeated, target="ambiguous")
+    edits.update(distinct, target="different")
+    edits.update(2, target="last")
+    first, second, third = edits.apply()
+    assert first is repeated
+    assert str(second.target) == "different" and str(third.target) == "last"
+
+
+def test_ranges_keep_rich_text_and_reject_unsafe_changes():
+    text = wy.RichText("a bc d\ufffc", (wy.Placeholder("X"),), (wy.Span(2, 4, "bold"),))
+    editor = wy.Editor([wy.Unit(text)])
+    edits = editor.edit()
+    for hit in editor.search("a|bc", pattern=True):
+        edits.replace(hit, hit.text * 2)
+    updated = edits.apply()[0].text
+    assert updated.text == "aa bcbc d\ufffc"
+    assert updated.spans == (wy.Span(3, 7, "bold", text.spans[0].key),)
+    assert updated.placeholders == text.placeholders
+    with pytest.raises(ValueError, match="placeholder"):
+        text.replace_range(5, 7, "new")
+    with pytest.raises(ValueError, match="span"):
+        text.replace_range(0, 3, "new text")
+
+
+def test_original_offsets_in_normalized_search():
+    editor = wy.Editor([wy.Unit("ＡＢＣ Cafe\u0301")])
+    hit = next(editor.search("café", normalize=True, ignore_case=True))
+    assert (hit.start, hit.end, hit.text) == (4, 9, "Cafe\u0301")
+    with pytest.raises(ValueError, match="empty"):
+        list(editor.search("^", pattern=True))

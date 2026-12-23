@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+import sys
+from importlib.metadata import version
 from typing import Any
 
 import typer
@@ -76,6 +79,19 @@ def describe_last_failure(source: str, config_path: str) -> str | None:
 
 def register_inspection_commands(app: typer.Typer, context: ContextAccessor) -> None:
     @app.command(rich_help_panel="State and output")
+    def info(as_json: bool = typer.Option(False, "--json")) -> None:
+        """Locate the Python interpreter and SDK used by this installation."""
+        data = {
+            "version": version("wenyi-cli"),
+            "core_version": version("wenyi-core"),
+            "python_executable": None if getattr(sys, "frozen", False) else sys.executable,
+        }
+        if as_json:
+            typer.echo(json.dumps(data, ensure_ascii=False))
+        else:
+            typer.echo("\n".join(f"{key}: {value}" for key, value in data.items()))
+
+    @app.command(rich_help_panel="State and output")
     def language_policy(
         source: str | None = typer.Option(
             None, "--source", help="Resolved source language for preview"
@@ -121,6 +137,7 @@ def register_inspection_commands(app: typer.Typer, context: ContextAccessor) -> 
     @app.command(rich_help_panel="State and output")
     def status(
         input: str = typer.Argument(..., help="Source file with existing translation state"),
+        as_json: bool = typer.Option(False, "--json"),
     ) -> None:
         """Show chapter progress and glossary statistics."""
         console = context().console
@@ -131,7 +148,32 @@ def register_inspection_commands(app: typer.Typer, context: ContextAccessor) -> 
         if not store.exists():
             console.print("[yellow]No progress found. Run prepare or translate first.[/]")
             raise typer.Exit(1)
-        m = store.load_manifest()
+        with store.state_lock():
+            m = store.load_manifest()
+            g = GlossaryStore(store.glossary_path)
+            try:
+                stats = g.stats()
+            finally:
+                g.close()
+        if as_json:
+            review = store.load_latest_review_result()
+            data = {
+                **{
+                    key: m.get(key)
+                    for key in ("title", "fmt", "source_lang", "target_lang", "source_sha256")
+                },
+                "chapters": [
+                    {key: c[key] for key in ("index", "title", "status")} for c in m["chapters"]
+                ],
+                "glossary": stats,
+                "review": {
+                    key: review.get(key) for key in ("review_id", "status", "summary", "autofix")
+                }
+                if review
+                else None,
+            }
+            typer.echo(json.dumps(data, ensure_ascii=False))
+            return
         console.print(f"“{m['title']}”({m['fmt']})  {m['source_lang']}→{m['target_lang']}")
         table = Table("", "#", "Chapter", "Translation")
         for c in m["chapters"]:
@@ -143,15 +185,14 @@ def register_inspection_commands(app: typer.Typer, context: ContextAccessor) -> 
                 c["status"],
             )
         console.print(table)
-        g = GlossaryStore(store.glossary_path)
-        console.print("Glossary: ", g.stats())
-        g.close()
+        console.print("Glossary: ", stats)
         presentation.print_timing(console, load_timing(store.run_dir))
 
     @app.command(rich_help_panel="State and output")
     def inspect_run(
         input: str = typer.Argument(..., help="Source file with existing translation state"),
         verbose: bool = typer.Option(False, "--verbose", help="Include the last failure traceback"),
+        as_json: bool = typer.Option(False, "--json"),
     ) -> None:
         """Summarize one run: failures, retries, timing and token usage, read-only."""
         console = context().console
@@ -162,6 +203,11 @@ def register_inspection_commands(app: typer.Typer, context: ContextAccessor) -> 
             raise typer.Exit(1)
 
         report = build_report(store)
+        if as_json:
+            if not verbose and report["last_failure"]:
+                report["last_failure"].pop("traceback", None)
+            typer.echo(json.dumps(report, ensure_ascii=False))
+            return
         console.print(f"Run: [bold]{report['run_dir']}[/]")
         console.print(
             f"  Events {report['events']}  Failures {report['failures']}  "

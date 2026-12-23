@@ -1,4 +1,4 @@
-"""Verify the license materials in release artifacts, plus Core's native module and data."""
+"""Verify release licenses, Core's native module and data, and the CLI editor skill."""
 
 from __future__ import annotations
 
@@ -31,6 +31,14 @@ def verify_licenses(
             raise ValueError(f"{package}: incorrect contents of {name}")
 
 
+def verify_editor_skill(read: Callable[[str], bytes]) -> None:
+    skill = ROOT / ".agents/skills/wenyi-editor"
+    for path in (skill / "SKILL.md", *sorted(skill.glob("references/*.md"))):
+        name = "wenyi_cli/" + path.relative_to(skill).as_posix()
+        if read(name) != path.read_bytes():
+            raise ValueError(f"wenyi-cli: incorrect contents of {name}")
+
+
 def verify_sdist(path: Path, package: str) -> None:
     with tarfile.open(path, "r:gz") as archive:
         prefix = path.name.removesuffix(".tar.gz")
@@ -44,6 +52,8 @@ def verify_sdist(path: Path, package: str) -> None:
                 return stream.read()
 
         verify_licenses(package, read("PKG-INFO"), read, ROOT)
+        if package == "wenyi-cli":
+            verify_editor_skill(read)
 
 
 def verify_wheel(wheel: Path, package: str) -> None:
@@ -63,6 +73,8 @@ def verify_wheel(wheel: Path, package: str) -> None:
             lambda n: archive.read(f"{directory}/licenses/{n}"),
             ROOT,
         )
+        if package == "wenyi-cli":
+            verify_editor_skill(archive.read)
         if package != "wenyi-core":
             return
         if not expected or not expected <= members:

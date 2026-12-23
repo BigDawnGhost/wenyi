@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from enum import Enum
 from pathlib import Path
 from zipfile import BadZipFile
@@ -53,6 +54,9 @@ def register_workflows_commands(app: typer.Typer, context: ContextAccessor) -> N
     @app.command(rich_help_panel="Main workflow")
     def parse(
         input_path: str = typer.Argument(..., help="Source book to parse without AI"),
+        as_json: bool = typer.Option(
+            False, "--json", help="Print a machine-readable chapter inventory"
+        ),
     ) -> None:
         """Parse source chapters and list the contents without AI initialization."""
         from rich.table import Table
@@ -70,6 +74,30 @@ def register_workflows_commands(app: typer.Typer, context: ContextAccessor) -> N
             try:
                 with store.lock():
                     document = parse_document(store, input_path, config, expected_sha256=digest)
+                if as_json:
+                    typer.echo(
+                        json.dumps(
+                            {
+                                "source_sha256": digest,
+                                "state_dir": store.run_dir,
+                                "title": document.title,
+                                "format": document.fmt,
+                                "split_strategy": document.meta.get("epub_split_strategy"),
+                                "chapters": [
+                                    {
+                                        "index": c.index,
+                                        "title": c.title,
+                                        "href": c.href,
+                                        "paragraphs": len(c.text_segments),
+                                        "toc_entry_id": c.meta.get("toc_entry_id"),
+                                    }
+                                    for c in document.chapters
+                                ],
+                            },
+                            ensure_ascii=False,
+                        )
+                    )
+                    return
                 table = Table("Chapter", "Title", "Paragraphs")
                 for chapter in document.chapters:
                     table.add_row(

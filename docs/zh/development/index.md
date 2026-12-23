@@ -7,6 +7,7 @@
 | 任务 | 文档 |
 | --- | --- |
 | 理解包、依赖和存储端口 | [架构与模块边界](architecture.md) |
+| 设计写时复制编辑与 Agent 交接 | [版本化工作副本](versioned-workspaces.md) |
 | 修改检查点、恢复、语言策略或提示词 | [流程开发契约](pipeline.md) |
 | 启动或修改 API、worker 和 Web 宿主 | [Web 开发](web.md) |
 | 启动或修改原生应用与本地引擎 | [Desktop 开发](desktop.md) |

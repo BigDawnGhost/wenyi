@@ -461,8 +461,18 @@ def test_shorter_samples_run_in_the_order_of_their_page(run, monkeypatch, reques
     project = engine.open("samples.wenyi", "story.txt")
     [batch] = project.pending("translate")
     batch.save(engine.translate(batch))
-    if page == "index.md":
+    if page in {"index.md", "manual/editing.md"}:
         write_book(Path("book.epub"))
+    if page == "manual/editing.md":
+        from wenyi_core.formats.ingest.segmenter import load_document
+        from wenyi_core.storage.file import FileStorage
+        from wenyi_core.storage.run_store import translation_run_dir
+
+        Path("config.yaml").write_text("language: {source: en, target: zh}\nllm: {preset: fake}\n")
+        document = load_document("story.txt", "en", "zh")
+        store = FileStorage(translation_run_dir("state", document.title, "zh"))
+        store.init_from_document(document)
+        store.close()
     variables: dict[str, Any] = {
         "wy": wy,
         "engine": engine,
@@ -482,6 +492,9 @@ def test_shorter_samples_run_in_the_order_of_their_page(run, monkeypatch, reques
         assert Path("paper.zh.pdf").is_file()
     if page == "index.md":
         assert "译Second." in member(Path("book.zh.epub"), "2.xhtml")
+    if page == "manual/editing.md":
+        assert "Opening" in member(Path("repaired.epub"), "1.xhtml")
+        assert "爱丽丝走了。" in read("preview.txt")
     if page == "manual/formats.md":
         assert variables["line"] == 'See <a href="map.html">the map</a><br>before you go.'
     if page == "manual/prompts.md":
@@ -537,6 +550,9 @@ OWNERS = {
     "batch": wy.Batch,
     "builder": wy.RichTextBuilder,
     "checker": wy.EvidenceReviewer,
+    "editor": wy.Editor,
+    "edits": wy.Edits,
+    "epub": wy.Epub,
     "engine": wy.Engine,
     "export": wy.BookExport,
     "extractor": wy.TermExtractor,
@@ -550,6 +566,7 @@ OWNERS = {
     "step": wy.ModelStep,
     "text": wy.RichText,
     "workflow": wy.BookWorkflow,
+    "workspace": wy.BookWorkspace,
 }
 
 
