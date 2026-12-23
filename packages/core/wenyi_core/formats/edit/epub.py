@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -17,11 +18,23 @@ XmlField = tuple[int, Literal["text", "tail"]]
 
 @dataclass(frozen=True)
 class Binding:
-    """A unit and the XML fields its text is made of; breaks and objects have no field."""
+    """A unit and the XML fields its text is made of. Breaks, objects and readings have none."""
 
     unit: Unit
     fields: tuple[tuple[XmlField | None, str], ...]
     anchor: str | None
+
+
+def _objects(row: dict[str, Any]) -> Iterator[Placeholder]:
+    """Describe every object character in order, including one the book itself contains."""
+    known = iter(row["objects"])
+    for node, _, value in row["pieces"]:
+        if node is None and value == OBJECT_CHAR:
+            item = next(known)
+            data = {key: item[key] for key in ("kind", "href") if key in item}
+            yield Placeholder(data, item["hint"], note=item["note"])
+        else:
+            yield from (Placeholder() for _ in range(value.count(OBJECT_CHAR)))
 
 
 def _binding(row: dict[str, Any]) -> Binding:
@@ -30,7 +43,7 @@ def _binding(row: dict[str, Any]) -> Binding:
     if row["tag"] in ("h1", "h2", "h3", "h4", "h5", "h6"):
         meta["level"] = int(row["tag"][1])
     unit = Unit(
-        RichText(text, tuple(Placeholder() for _ in range(text.count(OBJECT_CHAR)))),
+        RichText(text, tuple(_objects(row)), readings=row["readings"]),
         meta,
         id=row["id"],
         group=row["resource"],

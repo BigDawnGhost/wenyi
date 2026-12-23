@@ -96,6 +96,7 @@ class SourcePlan(_Record):
     base_revision: _Number
     base_digest: str
     summary: _Text
+    allow_body: bool = False
     operations: list[SourceEdit] = Field(min_length=1)
 
     @model_validator(mode="after")

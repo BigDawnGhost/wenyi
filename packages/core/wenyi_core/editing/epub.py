@@ -172,12 +172,22 @@ class Epub:
             if row["toc_path"] == path
         )
 
+    @cached_property
+    def _owners(self) -> dict[tuple[str, int, str], Unit]:
+        return {
+            (binding.unit.group, *key): binding.unit
+            for binding in self._data["bindings"]
+            for key, _ in binding.fields
+            if key is not None
+        }
+
     def nodes(self, resource: str) -> list[dict]:
         """Detached XML field evidence for a specific member, including text tails."""
         return self._source.inspect(self.revision, resource)["nodes"]
 
-    def edit(self, changes: Edits | None = None) -> EpubEdits:
-        result = EpubEdits(self)
+    def edit(self, changes: Edits | None = None, *, allow_body: bool = False) -> EpubEdits:
+        """Prepare a batch. Prose and notes stay as published unless ``allow_body`` is set."""
+        result = EpubEdits(self, allow_body=allow_body)
         if changes is not None:
             groups = defaultdict(list)
             for change in changes.for_editor(self.editor()):
@@ -188,6 +198,7 @@ class Epub:
             for index, ranges in groups.items():
                 binding: Binding = self._data["bindings"][index]
                 with problems.at(index, binding.unit):
+                    result._check(binding.unit)
                     for (node, attr), before, value in split_changes(binding.fields, ranges):
                         result.set_field(
                             binding.unit.group, node, attr, expected=before, value=value
@@ -244,7 +255,16 @@ class Epub:
                 k: deepcopy(data[k]) for k in ("opf", "resources", "spine", "navigation", "issues")
             },
             "units": [
-                {"id": u.id, "role": u.role, "text": u.text.text, "meta": dict(u.meta)}
+                {
+                    "id": u.id,
+                    "role": u.role,
+                    "text": u.text.text,
+                    "objects": [
+                        {**(item.data or {}), "hint": item.hint, "note": item.note}
+                        for item in u.text.placeholders
+                    ],
+                    "meta": dict(u.meta),
+                }
                 for u in self.editor().units
             ],
             "links": deepcopy(data["links"]),
@@ -346,12 +366,36 @@ class NavigationEdits:
 
 
 class EpubEdits:
-    def __init__(self, book: Epub, plan: models.SourcePlan | None = None):
+    def __init__(
+        self, book: Epub, plan: models.SourcePlan | None = None, *, allow_body: bool = False
+    ):
         self._book = book
         self._base = book._source.fingerprint(book.revision)
         self._summary = plan.summary if plan else "Edit EPUB"
-        self._operations = list(plan.operations) if plan else []
+        self._allow_body = plan.allow_body if plan else allow_body
+        self._operations: list[models.SourceEdit] = []
         self.toc = NavigationEdits(book)
+        for operation in plan.operations if plan else ():
+            self._add(operation)
+
+    def _check(self, unit: Unit | None) -> None:
+        """Text outside every unit, such as pronunciation, is part of the prose too."""
+        if not self._allow_body and (unit is None or unit.role in ("body", "note")):
+            raise ValueError(
+                "Prose and notes are protected. To revise them on purpose, "
+                "use edit(..., allow_body=True)"
+            )
+
+    def _add(self, edit: models.SourceEdit) -> None:
+        if isinstance(edit, models.ResourceEdit) and edit.field in ("text", "tail"):
+            unit = self._book._owners.get((edit.resource, edit.node, edit.field))
+            try:
+                self._check(unit)
+            except ValueError as error:
+                raise ValueError(
+                    f"{error} [{edit.resource}, node {edit.node}: {edit.expected!r}]"
+                ) from None
+        self._operations.append(edit)
 
     def set_field(
         self,
@@ -362,7 +406,7 @@ class EpubEdits:
         expected: str,
         value: str,
     ) -> None:
-        self._operations.append(
+        self._add(
             models.ResourceEdit(
                 resource=resource, node=node, field=field, expected=expected, value=value
             )
@@ -378,6 +422,7 @@ class EpubEdits:
             base_revision=self._book.revision,
             base_digest=self._base,
             summary=self._summary if summary is None else summary,
+            allow_body=self._allow_body,
             operations=operations,
         )
 

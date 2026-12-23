@@ -100,6 +100,42 @@ def test_original_offsets_in_normalized_search():
         list(editor.search("^", pattern=True))
 
 
+def test_readings_do_not_interrupt_words_and_never_enter_a_translation():
+    text = wy.RichText("小鳥遊〘たかなし〙先輩と東京〘とうきょう〙へ。", readings=True)
+    editor = wy.Editor([wy.Unit(text, target="小鸟游前辈去东京。")])
+
+    def found(query, **options):
+        return [hit.text for hit in editor.search(query, **options)]
+
+    assert found("小鳥遊先輩") == ["小鳥遊〘たかなし〙先輩"]
+    assert found("東京") == ["東京"]
+    [hit] = editor.search("先輩")
+    assert text.text[: hit.start] == hit.before == "小鳥遊〘たかなし〙"
+    # A reading can be found by itself, but a match of its word is not reported twice.
+    assert found("たかなし") == ["たかなし"]
+    assert found("ﾄｳ", normalize=True) == [] and found("とうきょう", normalize=True) == [
+        "とうきょう"
+    ]
+    assert found(r"\w+", pattern=True) == ["小鳥遊〘たかなし〙先輩と東京〘とうきょう〙へ"]
+    assert found("〘たか") == ["〘たか"]
+    assert len(list(editor.concordance(source="小鳥遊先輩", target="小鸟游"))) == 1
+    assert len(list(editor.concordance(source="たかなし"))) == 1
+    literal = wy.Editor([wy.Unit("a〘b〙c", target="甲")])
+    assert not list(literal.search("ac"))
+
+    edits = editor.edit()
+    edits.replace(next(editor.search("东京", side="target")), "东京〘とうきょう〙")
+    with pytest.raises(ValueError, match="printed as it is.*unit 0"):
+        edits.preview()
+    edits = editor.edit()
+    edits.update(0, target="小鸟游〘たかなし〙前辈去东京。")
+    with pytest.raises(ValueError, match="Leave it out"):
+        edits.apply()
+    edits = literal.edit()
+    edits.update(0, target="甲〘乙〙")  # Without readings these brackets are punctuation.
+    assert str(edits.apply()[0].target) == "甲〘乙〙"
+
+
 def test_complete_translations_place_objects_in_source_order():
     source = wy.RichText(
         "a\ufffcb\ufffc", (wy.Placeholder({"kind": "img"}), wy.Placeholder("1", note=True))

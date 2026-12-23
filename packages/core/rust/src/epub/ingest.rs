@@ -654,10 +654,8 @@ fn locate_boundaries(
     (String::new(), BTreeMap::new())
 }
 
-pub fn ingest(path: &Path, source_lang: &str, target_lang: &str) -> Result<Vec<u8>> {
-    let mut zip = open(path)?;
-    let package = package(&mut zip)?;
-    let mut toc = toc_entries(&mut zip, &package.toc_paths)?;
+/// Read every page: those of the spine come first, then other declared ones that may hold notes.
+fn pages(zip: &mut Archive, package: &Package) -> Result<(Vec<Spec>, usize, Vec<Resource>)> {
     let spine_paths: HashSet<_> = package.spine.iter().map(|s| s.href.as_str()).collect();
     let mut specs: Vec<_> = package
         .spine
@@ -683,9 +681,9 @@ pub fn ingest(path: &Path, source_lang: &str, target_lang: &str) -> Result<Vec<u
     );
     let inputs = specs
         .iter()
-        .map(|spec| Ok((spec, read(&mut zip, &spec.href)?)))
+        .map(|spec| Ok((spec, read(zip, &spec.href)?)))
         .collect::<Result<Vec<_>>>()?;
-    let mut resources = ordered_map(inputs, |(spec, bytes)| {
+    let resources = ordered_map(inputs, |(spec, bytes)| {
         annotate(
             &decode(&bytes),
             spec.index,
@@ -694,6 +692,70 @@ pub fn ingest(path: &Path, source_lang: &str, target_lang: &str) -> Result<Vec<u
             package.toc_paths.contains(&spec.href),
         )
     });
+    Ok((specs, spine, resources))
+}
+
+/// A printed mark that leads to a note or back from it, with the text of the note.
+pub(super) struct Mark {
+    pub relation: String,
+    pub note: String,
+}
+
+/// The marks of each page, by the link as written and the printed text without spaces.
+pub(super) type Marks = HashMap<String, HashMap<(String, String), Mark>>;
+
+/// Find note marks by the rules of translation, which books rarely declare.
+pub(super) fn marks(zip: &mut Archive, package: &Package) -> Result<Marks> {
+    let (specs, spine, resources) = pages(zip, package)?;
+    let indices: Vec<_> = resources
+        .iter()
+        .map(|r| FragmentIndex::new(&r.dom))
+        .collect();
+    let (contexts, updates) = contexts(&resources, spine, &specs, &indices);
+    let updates: HashSet<_> = updates.into_iter().collect();
+    let mut found = Marks::new();
+    for (ri, resource) in resources[..spine].iter().enumerate() {
+        for (si, segment) in resource.segments.iter().enumerate() {
+            let items = segment.meta["epub_annotations"]["items"].as_array();
+            for (ii, item) in items.into_iter().flatten().enumerate() {
+                let field = |name: &str| item[name].as_str().unwrap_or("");
+                if field("mode") != "point" || field("relation") == OBJECT {
+                    continue;
+                }
+                let relation = if updates.contains(&(ri, si, ii)) {
+                    "noteref"
+                } else {
+                    field("relation")
+                };
+                let blocks = contexts["contexts"][field("target_key")]["source_blocks"].as_array();
+                let note = blocks
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .collect::<Vec<_>>();
+                found
+                    .entry(segment.resource_href.clone())
+                    .or_default()
+                    .entry((field("raw_href").to_owned(), compact(field("marker_text"))))
+                    .or_insert_with(|| Mark {
+                        relation: relation.to_owned(),
+                        note: note.join("\n\n"),
+                    });
+            }
+        }
+    }
+    Ok(found)
+}
+
+pub(super) fn compact(text: &str) -> String {
+    text.split_whitespace().collect()
+}
+
+pub fn ingest(path: &Path, source_lang: &str, target_lang: &str) -> Result<Vec<u8>> {
+    let mut zip = open(path)?;
+    let package = package(&mut zip)?;
+    let mut toc = toc_entries(&mut zip, &package.toc_paths)?;
+    let (specs, spine, mut resources) = pages(&mut zip, &package)?;
     let indices: Vec<_> = resources
         .iter()
         .map(|r| FragmentIndex::new(&r.dom))

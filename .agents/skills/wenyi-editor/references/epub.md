@@ -13,6 +13,7 @@ Record `book.source_sha256` and `book.revision`. `book.at(n)` pins a historical 
    `page.outgoing`. `page.units` contains the same units as `book.editor()`. Inline
    elements can split a word. Prefer [content edits](glossary.md) for label changes.
    Translation extraction may deduplicate labels; do not use it for exact source edits.
+   Body text and notes are for reading: `book.edit(changes)` refuses to change them.
 3. For structure, start `plan = book.edit()` or include a content batch with
    `book.edit(changes)`. Do not edit OPF or navigation XML fields in the same revision
    as tree operations. Each tree operation is projected to all declared directories.

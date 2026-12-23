@@ -51,6 +51,9 @@ assert revised.verify(output)["verified"]
 改阅读器目录用 `plan.toc`，不要对链接地址做文本替换。新的源文件需要匹配的新项目状态。
 这个适配器不意味着其他格式也支持无损改写原文件。
 
+**原书的正文和注文默认不动**。目录、标题、链接和书名等信息可以修，但 `book.edit(changes)`
+会拒绝修改正文。只有确实要修订正文时才传 `allow_body=True`，例如手头只有一本译好的 EPUB。
+
 ## 校改已保存的译文
 
 使用已初始化的**本地 CLI 项目**，工作目录、原始输入和配置与翻译时一致。
@@ -73,6 +76,8 @@ print(revised.id, revised.revision, revised.export("preview.txt"))
 ```
 
 这里的内容只允许改译文。改术语不会自动改正文。文本中的 `￼`（U+FFFC）代表图片、公式或脚注，
-用 `update` 重写整段时，在译文的相应位置按顺序各写一个。`revised.publish()` 预览写回正式项目的提案，
+用 `update` 重写整段时，在译文的相应位置按顺序各写一个。它代表什么，看 `unit.text.placeholders`
+中对应项的 `hint`，脚注的 `hint` 就是注文。日文词后面的 `〘たかなし〙` 是印在字上方的读音，
+检索时会跳过，不要写进译文。`revised.publish()` 预览写回正式项目的提案，
 不是保存私有版本。单独确认实际修改后才能传入 `confirm`。恢复、冲突和中断处理见
 [编辑与版本](../reference/editing.md)。

@@ -1,7 +1,9 @@
 # Select content, not file nodes
 
-Start with one pinned `editor`. Use `side="source"` for standalone sources and
-`side="target"` for saved translations. Search the other side for evidence, not as
+Start with one pinned `editor`. Use `side="target"` for saved translations. A standalone
+EPUB has only `side="source"`. If it is a finished edition whose prose the user asked to
+revise, bind the changes with `book.edit(changes, allow_body=True)`; a book still to be
+translated keeps its prose. Search the other side for evidence, not as
 a substitute for a missing translation. `None` is pending, `""` is saved.
 
 ```python

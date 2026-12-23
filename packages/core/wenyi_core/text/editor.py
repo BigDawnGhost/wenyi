@@ -13,6 +13,7 @@ from typing import Literal
 import regex
 
 from .richtext import OBJECT_CHAR, RichText
+from .ruby import RUBY_MARK_LEFT, reading_spans, strip_ruby_markers
 from .units import Unit, unit_list
 
 Side = Literal["source", "target"]
@@ -106,6 +107,15 @@ def _rewritten(unit: Unit, value: str) -> RichText:
     return RichText(value, objects, tuple(replace(s, start=0, end=len(value)) for s in whole))
 
 
+def _refuse_readings(changes: list[TextChange]) -> None:
+    for change in changes:
+        if strip_ruby_markers(change.value) != change.value:
+            raise ValueError(
+                "〘…〙 shows how the source is pronounced and would be printed as it is. "
+                f"Leave it out of the translation: {change.value!r}"
+            )
+
+
 def _normalized(text: str) -> tuple[str, dict[int, int]]:
     parts = []
     size = 0
@@ -116,6 +126,43 @@ def _normalized(text: str) -> tuple[str, dict[int, int]]:
         size += len(part)
         boundaries[size] = cluster.end()
     return "".join(parts), boundaries
+
+
+def _hits(
+    matcher: regex.Pattern[str], subject: str, normalize: bool, start: int = 0, stop: int = 0
+) -> Iterator[tuple[int, int]]:
+    """Match a text without its first ``start`` and last ``stop`` characters."""
+    boundaries = None
+    if normalize and not unicodedata.is_normalized("NFKC", subject):
+        subject, boundaries = _normalized(subject)
+    for hit in matcher.finditer(subject, start, len(subject) - stop, timeout=0.25):
+        first, last = hit.span()
+        if first >= last:
+            raise ValueError("Search patterns must not match empty text")
+        if boundaries is None:
+            yield first, last
+        elif first in boundaries and last in boundaries:
+            yield boundaries[first], boundaries[last]
+
+
+def _hits_with_readings(
+    matcher: regex.Pattern[str], text: str, normalize: bool
+) -> list[tuple[int, int]]:
+    """Match the words as if nothing were printed above them, then the readings alone."""
+    readings = reading_spans(text)
+    kept = []
+    end = 0
+    for start, stop in (*readings, (len(text), len(text))):
+        kept += range(end, start)
+        end = stop
+    words = "".join(text[i] for i in kept)
+    hits = [(kept[a], kept[b - 1] + 1) for a, b in _hits(matcher, words, normalize)]
+    for start, stop in readings:
+        # A match of the word itself, or of a passage around it, already covers its reading.
+        if not any(a < start <= b for a, b in hits):
+            inner = _hits(matcher, text[start:stop], normalize, 1, 1)
+            hits += [(start + a, start + b) for a, b in inner]
+    return sorted(hits)
 
 
 @dataclass(frozen=True, eq=False, init=False)
@@ -162,7 +209,10 @@ class Editor:
     ) -> Iterator[Unit]:
         """Select literal co-occurrences, not inferred word alignments."""
         for unit in self.units:
-            if source not in unit.text.text:
+            text = unit.text.text
+            if source not in text and not (
+                unit.text.readings and source in strip_ruby_markers(text)
+            ):
                 continue
             if target or target_not:
                 if unit.target is None or target not in unit.target.text:
@@ -180,7 +230,11 @@ class Editor:
         ignore_case: bool = False,
         normalize: bool = False,
     ) -> Iterator[Match]:
-        """Yield original offsets, even for normalized searches. Never substitute a missing target."""
+        """Yield original offsets, even for normalized searches. Never substitute a missing target.
+
+        Pronunciation printed above a word does not interrupt it, and can be found by itself. A
+        query that contains its bracket ``〘`` reads the text exactly as it is stored.
+        """
         if side not in ("source", "target") or not query:
             raise ValueError("Choose source or target and provide nonempty search text")
         if not pattern:
@@ -195,19 +249,10 @@ class Editor:
             original = unit.text if side == "source" else unit.target
             if original is None:
                 continue
-            subject = original.text
-            boundaries = None
-            if normalize and not unicodedata.is_normalized("NFKC", subject):
-                subject, boundaries = _normalized(subject)
+            aside = original.readings and RUBY_MARK_LEFT not in query
+            find = _hits_with_readings if aside else _hits
             try:
-                for hit in matcher.finditer(subject, timeout=0.25):
-                    start, end = hit.span()
-                    if start >= end:
-                        raise ValueError("Search patterns must not match empty text")
-                    if boundaries is not None:
-                        if start not in boundaries or end not in boundaries:
-                            continue
-                        start, end = boundaries[start], boundaries[end]
+                for start, end in find(matcher, original.text, normalize):
                     yield Match(unit, index, side, start, end, self)
             except TimeoutError:
                 raise ValueError("Search pattern timed out; simplify it") from None
@@ -255,6 +300,8 @@ class Edits:
         for (index, side), changes in groups.items():
             unit = units[index]
             with problems.at(index, unit):
+                if side == "target" and unit.text.readings:
+                    _refuse_readings(changes)
                 if side == "target" and index in self._complete:
                     if len(changes) != 1:
                         raise ValueError("Edits overlap in the same unit")

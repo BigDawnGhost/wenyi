@@ -20,7 +20,9 @@ text.replace_range(start, end, value)
 
 `editor.units` 是 `Unit` 元组。`search` 逐个返回 `Match`，带有 `unit`、`index`、`side`、
 `start`、`end`、`text`、`before` 和 `after`。默认按字面查询，`pattern=True` 启用正则。
-`normalize=True` 在 NFKC 文本上查找，偏移仍对应原始 `RichText.text`。正则表达式按原样执行。
+`normalize=True` 在 NFKC 文本上查找，偏移仍对应原始 `RichText.text`。
+读音（`text.readings` 为真时的 `〘…〙`）不会打断词语：查询可以跨过它，也可以单独命中读音；
+查询中含有 `〘` 时，按存储的原样查找。正则表达式按原样执行。
 匹配不能为空。`context` 包含指定的单元或下标。`concordance` 返回同时满足所有字面条件的单元，
 待译单元不匹配任何译文条件。
 
@@ -28,7 +30,7 @@ text.replace_range(start, end, value)
 下标设置完整译文，原文中每个占位对象用一个 `￼`（U+FFFC，即 `wy.OBJECT_CHAR`）表示，
 顺序与原文一致（重写已有译文时与原译文一致）。图片和公式不能省略，脚注可以省略，省略后位置待定。`preview` 校验并返回 `TextChange` 记录（`index`、`side`、`start`、
 `end`、`expected`、`value`）；`apply` 返回新单元，原单元不变。偏移为半开区间。
-重叠、替换占位符、区间边界无法确定时会报错，一次列出所有出错的单元。`RichText.replace_range` 对单个区间使用同样的规则。
+重叠、替换占位符、区间边界无法确定、把读音抄进译文时会报错，一次列出所有出错的单元。`RichText.replace_range` 对单个区间使用同样的规则。
 不要把改动过原文的单元传入 `wy.write`。
 
 ## Epub
@@ -37,7 +39,7 @@ text.replace_range(start, end, value)
 wy.Epub.open(path, state_dir=None)
 epub.editor()
 epub.nodes(resource)
-epub.edit(changes=None)
+epub.edit(changes=None, allow_body=False)
 wy.TocEntry(title, destination, fragment="", children=())
 epub.verify(against=None)
 wy.Epub.compare(before, after)
@@ -48,8 +50,10 @@ epub.export(output)
 `incoming` 和 `outgoing`。`toc` 按前序列出第一棵非空阅读器目录，`navigation` 包含所有目录。
 `links` 和 `issues` 提供事实，不判断落点是否符合编辑意图。编辑器分别保留 `title`、
 `page-title`、`navigation` 和 `metadata` 的位置，不模拟 CSS 渲染。
+读音、脚注和对象的写法与 [`read`](documents.md) 一致：占位符的 `hint` 是注文，或对象的原始标记。
 
-将当前视图的原文侧 `Edits` 传给 `edit`。目录操作为 `plan.toc.insert(title, destination,
+将当前视图的原文侧 `Edits` 传给 `edit`。角色为 `body` 或 `note` 的文字，以及不属于任何单元的文字，
+没有 `allow_body=True` 时拒绝修改；计划会记录这一选择。目录操作为 `plan.toc.insert(title, destination,
 parent=None, index=None)`、`update(entry, title=..., destination=...)`、
 `move(entry, parent=..., index=None)`、`remove(entry, subtree=False)` 和接受嵌套
 `TocEntry` 的 `replace(entries)`。目标可以是页面、自带锚点的单元，或解码后的容器路径加可选片段。

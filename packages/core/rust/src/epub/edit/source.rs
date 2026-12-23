@@ -366,6 +366,13 @@ impl<'a> Tree<'a> {
             .map_or("", |(prefix, _)| &name[..prefix.len() + 1])
     }
 
+    /// An element as written, with everything inside it.
+    pub fn markup(&self, node: Node<'_, '_>) -> String {
+        let mut out = String::new();
+        unmask_entities(&self.text[node.range()], &mut out);
+        out
+    }
+
     /// The qualified name as written.
     pub fn tag(&self, node: Node<'_, '_>) -> &'a str {
         self.text[node.range().start + 1..]

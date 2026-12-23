@@ -101,6 +101,12 @@ becomes UTF-8. A changed source binds a new digest. Reusing translations
 requires explicit migration. After Review, edit the project's translated titles and text so
 subsequent exports retain them.
 
+The prose and notes of a source stay as published. `Epub.edit` refuses them, however the
+change arrives, unless the plan states `allow_body`; that is for revising a finished edition,
+not for preparing a translation. Text outside every unit, such as ruby, counts as prose.
+Inspection shows readings, note marks and objects the way the translation reader does and
+takes note marks from it, so agents see one notation and no second set of rules.
+
 Source inspection includes page titles and navigation. Field edits target direct text,
 tails or existing links of parseable XML nodes. The engine binds base entry IDs to
 one tree and projects it relative to each NAV and NCX. Incremental edits require matching

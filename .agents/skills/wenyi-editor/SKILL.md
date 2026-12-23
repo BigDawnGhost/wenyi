@@ -22,6 +22,11 @@ structure and enforces safe edits. You decide whether navigation, hierarchy and 
 serve this edition. A valid link can lead to the wrong chapter, and different labels
 can be correct. Preserve intentional choices. No edits is a valid outcome.
 
+**Leave the source prose alone.** Before translation, repair only contents, headings,
+links and metadata. Report a suspected misprint instead of correcting it. Put wording
+changes in the translation. `allow_body=True` is for a user who asked to revise the text
+of a finished EPUB, never a way around a refusal.
+
 ## Read only the references needed for the task
 
 - For any structural assessment, repair or title edit, first read

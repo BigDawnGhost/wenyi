@@ -1,7 +1,7 @@
 //! Report the structure, links and text fields of an archive without keeping any tree.
 
 use std::{
-    collections::{BTreeSet, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     io::{Read, Seek, SeekFrom},
     path::Path,
 };
@@ -19,7 +19,7 @@ use crate::epub::{
     archive::{open, read, Archive},
     dom::strip,
     extract::{atomic, candidate, heading},
-    ingest::{package, toc_entries, Toc},
+    ingest::{compact, marks, package, toc_entries, Mark, Marks, Package, Toc},
     links::resolve,
     workers::ordered_map,
 };
@@ -56,16 +56,21 @@ pub(super) fn open_checked(path: &Path) -> Result<Archive> {
 }
 
 pub(super) fn index(zip: &mut Archive) -> Result<Index> {
-    let package = package(zip)?;
-    let mut members = IndexSet::from([package.opf.clone()]);
-    members.extend(package.toc_paths.iter().cloned());
-    members.extend(package.manifest);
-    Ok(Index {
-        opf: package.opf,
-        spine: package.spine.into_iter().map(|spec| spec.href).collect(),
-        toc: package.toc_paths,
-        members,
-    })
+    Ok(Index::new(package(zip)?))
+}
+
+impl Index {
+    fn new(package: Package) -> Self {
+        let mut members = IndexSet::from([package.opf.clone()]);
+        members.extend(package.toc_paths.iter().cloned());
+        members.extend(package.manifest);
+        Self {
+            opf: package.opf,
+            spine: package.spine.into_iter().map(|spec| spec.href).collect(),
+            toc: package.toc_paths,
+            members,
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -116,8 +121,42 @@ struct Binding {
     tag: String,
     anchor: Option<String>,
     role: &'static str,
-    /// Without a node, a break or object that no edit may change.
+    #[serde(flatten)]
+    run: Run,
+}
+
+/// Text as a reader sees it. A piece without a node is protected: no edit may change it.
+#[derive(Default, Serialize)]
+struct Run {
     pieces: Vec<(Option<usize>, Option<&'static str>, String)>,
+    /// What each object character among the protected pieces stands for.
+    objects: Vec<Object>,
+    /// Whether `〘…〙` in this text is pronunciation printed above the word before it.
+    readings: bool,
+}
+
+#[derive(Serialize)]
+struct Object {
+    kind: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    href: Option<String>,
+    hint: String,
+    note: bool,
+}
+
+impl Run {
+    fn text(&mut self, node: usize, field: &'static str, text: &str) {
+        self.pieces.push((Some(node), Some(field), text.to_owned()));
+    }
+
+    fn protected(&mut self, text: &str) {
+        self.pieces.push((None, None, text.to_owned()));
+    }
+
+    fn object(&mut self, object: Object) {
+        self.protected(OBJECT_CHAR);
+        self.objects.push(object);
+    }
 }
 
 #[derive(Serialize)]
@@ -158,7 +197,13 @@ pub(super) fn anchors<'a>(node: Node<'a, '_>) -> impl Iterator<Item = &'a str> {
 
 pub(super) fn report(path: &Path, content: bool) -> Result<Vec<u8>> {
     let mut zip = open_checked(path)?;
-    let index = index(&mut zip)?;
+    let package = package(&mut zip)?;
+    let marks = if content {
+        Some(marks(&mut zip, &package)?)
+    } else {
+        None
+    };
+    let index = Index::new(package);
     let mut sources = Vec::new();
     // Spine first, then what only the manifest or the navigation declares.
     let order: IndexSet<&String> = index.spine.iter().chain(&index.members).collect();
@@ -170,7 +215,8 @@ pub(super) fn report(path: &Path, content: bool) -> Result<Vec<u8>> {
         sources.push((name, data));
     }
     let members = ordered_map(sources, |(name, data)| {
-        let member = match data.map(|data| member(name, &data, *name == index.opf, content)) {
+        let member = match data.map(|data| member(name, &data, *name == index.opf, marks.as_ref()))
+        {
             Some(Ok(member)) => member,
             missing_or_invalid => Member {
                 issues: vec![Issue::new(
@@ -219,11 +265,11 @@ pub(super) fn report(path: &Path, content: bool) -> Result<Vec<u8>> {
         toc_paths: index.toc,
         navigation,
         issues,
-        content: content.then_some(found),
+        content: marks.is_some().then_some(found),
     })?)
 }
 
-fn member(resource: &str, data: &[u8], opf: bool, content: bool) -> Result<Member> {
+fn member(resource: &str, data: &[u8], opf: bool, marks: Option<&Marks>) -> Result<Member> {
     let source = Source::read(resource, data)?;
     let tree = source.parse()?;
     let mut found = Member::default();
@@ -249,7 +295,7 @@ fn member(resource: &str, data: &[u8], opf: bool, content: bool) -> Result<Membe
             }
             let target = resolve(resource, raw);
             let tag = local(element);
-            let label = if !content {
+            let label = if marks.is_none() {
                 None
             } else if tag == "a" {
                 Some(strip(&full_text(element)).to_owned())
@@ -274,8 +320,8 @@ fn member(resource: &str, data: &[u8], opf: bool, content: bool) -> Result<Membe
             });
         }
     }
-    if content {
-        found.bindings = bindings(resource, &tree, opf);
+    if let Some(marks) = marks {
+        found.bindings = bindings(resource, &tree, opf, marks);
         if opf {
             for element in children(tree.root(), "metadata").flat_map(|n| n.children()) {
                 let name = local(element);
@@ -292,10 +338,11 @@ fn member(resource: &str, data: &[u8], opf: bool, content: bool) -> Result<Membe
 }
 
 /// Split on structural elements, not inline markup. Never join text across objects.
-fn bindings(resource: &str, tree: &Tree<'_>, opf: bool) -> Vec<Binding> {
+fn bindings(resource: &str, tree: &Tree<'_>, opf: bool, marks: &Marks) -> Vec<Binding> {
     let mut walk = Walk {
         resource,
         tree,
+        marks: marks.get(resource),
         found: Vec::new(),
     };
     let root = tree.root();
@@ -335,20 +382,19 @@ fn bindings(resource: &str, tree: &Tree<'_>, opf: bool) -> Vec<Binding> {
 struct Walk<'a, 'i> {
     resource: &'a str,
     tree: &'a Tree<'i>,
+    marks: Option<&'a HashMap<(String, String), Mark>>,
     found: Vec<Binding>,
 }
-
-type Pieces = Vec<(Option<usize>, Option<&'static str>, String)>;
 
 impl<'i> Walk<'_, 'i> {
     // The parser bounds the depth of the tree, and with it this recursion.
     fn element(&mut self, element: Node<'_, 'i>, role: &'static str) {
-        let mut pieces = Vec::new();
-        self.inline(element, element, role, &mut pieces);
-        self.flush(element, role, &mut pieces);
+        let mut run = Run::default();
+        self.inline(element, element, role, &mut run);
+        self.flush(element, role, &mut run);
     }
 
-    fn bind(&mut self, element: Node<'_, 'i>, role: &'static str, key: &str, pieces: Pieces) {
+    fn bind(&mut self, element: Node<'_, 'i>, role: &'static str, key: &str, run: Run) {
         self.found.push(Binding {
             id: format!("{}:{key}", self.resource),
             resource: self.resource.to_owned(),
@@ -356,18 +402,18 @@ impl<'i> Walk<'_, 'i> {
             tag: local(element).into_owned(),
             anchor: attr(element, "id").map(str::to_owned),
             role,
-            pieces,
+            run,
         });
     }
 
-    fn flush(&mut self, element: Node<'_, 'i>, role: &'static str, pieces: &mut Pieces) {
-        let pieces = std::mem::take(pieces);
-        let first = pieces.iter().find_map(|(node, field, text)| {
+    fn flush(&mut self, element: Node<'_, 'i>, role: &'static str, run: &mut Run) {
+        let run = std::mem::take(run);
+        let first = run.pieces.iter().find_map(|(node, field, text)| {
             let (node, field) = ((*node)?, (*field)?);
             (!strip(text).is_empty()).then(|| format!("{node}:{field}"))
         });
         if let Some(key) = first {
-            self.bind(element, role, &key, pieces);
+            self.bind(element, role, &key, run);
         }
     }
 
@@ -376,44 +422,88 @@ impl<'i> Walk<'_, 'i> {
         owner: Node<'_, 'i>,
         parent: Node<'_, 'i>,
         role: &'static str,
-        pieces: &mut Pieces,
+        run: &mut Run,
     ) {
         let index = self.tree.index(parent);
         if let Some(text) = leading(parent) {
-            pieces.push((Some(index), Some("text"), text.to_owned()));
+            run.text(index, "text", text);
         }
         for (order, child) in parent.children().filter(|n| !n.is_text()).enumerate() {
             if !child.is_element() {
                 // Comments and unresolved entities have no stable element index.
-                self.flush(owner, role, pieces);
+                self.flush(owner, role, run);
                 if let Some(text) = tail(child).filter(|text| !strip(text).is_empty()) {
-                    let key = format!("{index}:comment:{order}");
-                    self.bind(owner, role, &key, vec![(None, None, text.to_owned())]);
+                    let mut fixed = Run::default();
+                    fixed.protected(text);
+                    self.bind(owner, role, &format!("{index}:comment:{order}"), fixed);
                 }
                 continue;
             }
             let name = local(child);
             if name == "br" {
-                pieces.push((None, None, "\n".to_owned()));
+                run.protected("\n");
             } else if atomic(&name)
-                || matches!(
-                    name.as_ref(),
-                    "script" | "style" | "template" | "noscript" | "rt" | "rp"
-                )
+                || matches!(name.as_ref(), "script" | "style" | "template" | "noscript")
                 || attr(child, "hidden").is_some()
                 || attr(child, "aria-hidden") == Some("true")
             {
-                pieces.push((None, None, OBJECT_CHAR.to_owned()));
+                run.object(Object {
+                    kind: name.into_owned(),
+                    href: None,
+                    hint: self.tree.markup(child),
+                    note: false,
+                });
             } else if container(&name) {
-                self.flush(owner, role, pieces);
+                self.flush(owner, role, run);
                 self.element(child, inherited(child, &name, role));
-            } else {
-                self.inline(owner, child, role, pieces);
+            } else if let Some((href, mark)) = self.mark(child) {
+                run.object(Object {
+                    kind: mark.relation.clone(),
+                    href: Some(href.to_owned()),
+                    hint: mark.note.clone(),
+                    note: true,
+                });
+            } else if name == "ruby" {
+                self.ruby(owner, child, role, run);
+            } else if !matches!(name.as_ref(), "rt" | "rp") {
+                self.inline(owner, child, role, run);
             }
             if let Some(text) = tail(child) {
-                pieces.push((Some(self.tree.index(child)), Some("tail"), text.to_owned()));
+                run.text(self.tree.index(child), "tail", text);
             }
         }
+    }
+
+    /// Show a word before its whole reading, the way translation reads it.
+    fn ruby(&mut self, owner: Node<'_, 'i>, ruby: Node<'_, 'i>, role: &'static str, run: &mut Run) {
+        let start = run.pieces.len();
+        self.inline(owner, ruby, role, run);
+        let reading: String = ruby
+            .descendants()
+            .filter(|n| n.is_element() && local(*n) == "rt")
+            .map(full_text)
+            .collect();
+        let reading = reading.split_whitespace().collect::<Vec<_>>().join(" ");
+        let based = run
+            .pieces
+            .get(start..)
+            .is_some_and(|word| word.iter().any(|(_, _, text)| !strip(text).is_empty()));
+        if based && !reading.is_empty() {
+            run.protected(&format!("〘{reading}〙"));
+            run.readings = true;
+        }
+    }
+
+    /// An element that prints nothing but a note mark.
+    fn mark<'n>(&self, element: Node<'n, 'i>) -> Option<(&'n str, &Mark)> {
+        let marks = self.marks?;
+        let mut links = element
+            .descendants()
+            .filter(|n| n.is_element() && local(*n) == "a")
+            .filter_map(|n| attr(n, "href"));
+        let href = links.next().filter(|_| links.next().is_none())?;
+        let mark = marks.get(&(href.to_owned(), compact(&full_text(element))))?;
+        Some((href, mark))
     }
 }
 

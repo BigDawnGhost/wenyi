@@ -55,6 +55,11 @@ and real link destinations before editing structure. Use `plan.toc` for reader
 navigation, not text substitution on hrefs. A new source needs matching new project
 state. This adapter does not promise lossless source rewriting for other formats.
 
+**The prose and the notes of a source stay as published.** Contents, headings, links and
+metadata can be repaired, but `book.edit(changes)` refuses body text. Pass
+`allow_body=True` only to revise it on purpose, for example in a finished translation
+that you have only as an EPUB.
+
 ## Correct a saved translation
 
 Use an initialized **local CLI** project, the same working directory, original input
@@ -78,7 +83,10 @@ print(revised.id, revised.revision, revised.export("preview.txt"))
 
 Only targets are writable here. A term change never implicitly rewrites prose.
 A `￼` (U+FFFC) in a text stands for an image, a formula or a note. When `update`
-rewrites a whole paragraph, write one where each belongs, in order.
+rewrites a whole paragraph, write one where each belongs, in order. What it stands for is
+the `hint` of the matching item in `unit.text.placeholders`: for a note, its text. A
+`〘たかなし〙` after a Japanese word is the pronunciation printed above it. Searches skip
+it, and it does not belong in a translation.
 Use `revised.publish()` to inspect a proposed merge, not to save a private revision.
 Approve the exact changes separately before supplying `confirm`. See
 [editing and revisions](../reference/editing.md) for restore, conflicts and recovery.

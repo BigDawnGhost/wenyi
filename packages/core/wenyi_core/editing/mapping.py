@@ -25,7 +25,7 @@ def split_changes(
                 continue
             if key is None:
                 raise ValueError(
-                    f"Cannot change a protected field or line break: {change.expected!r}"
+                    f"Cannot change a line break, object or reading: {change.expected!r}"
                 )
             value = change.value
             if start != change.start or end != change.end:

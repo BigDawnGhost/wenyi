@@ -21,7 +21,9 @@ text.replace_range(start, end, value)
 `editor.units` is a tuple of `Unit` values. `search` yields `Match` objects with
 `unit`, `index`, `side`, `start`, `end`, `text`, `before` and `after`. A query is
 literal unless `pattern=True`. `normalize=True` matches NFKC text; offsets still
-index the original `RichText.text`. Regex patterns are applied as written. A match
+index the original `RichText.text`. Pronunciation (`〘…〙` where `text.readings` is true)
+does not interrupt a word: a query matches across it, or finds a reading by itself. A query
+that contains `〘` reads the text as stored. Regex patterns are applied as written. A match
 cannot be empty. `context` includes the specified unit or index. `concordance` yields
 units matching all supplied literal filters; a pending target never matches a target filter.
 
@@ -32,8 +34,8 @@ the translation being rewritten. An image or formula is required; a note may be 
 which leaves its position open. `preview` validates and returns
 `TextChange` records (`index`, `side`, `start`, `end`, `expected`, `value`); `apply`
 returns new units without changing the originals. Offsets are half-open. Overlaps,
-replaced placeholders and ambiguous span boundaries fail, with every such unit named in
-one error. `RichText.replace_range`
+replaced placeholders, ambiguous span boundaries and readings copied into a translation
+fail, with every such unit named in one error. `RichText.replace_range`
 uses the same rules for a single range. Do not pass changed source units to `wy.write`.
 
 ## Epub
@@ -42,7 +44,7 @@ uses the same rules for a single range. Do not pass changed source units to `wy.
 wy.Epub.open(path, state_dir=None)
 epub.editor()
 epub.nodes(resource)
-epub.edit(changes=None)
+epub.edit(changes=None, allow_body=False)
 wy.TocEntry(title, destination, fragment="", children=())
 epub.verify(against=None)
 wy.Epub.compare(before, after)
@@ -54,8 +56,12 @@ epub.export(output)
 tree in preorder. `navigation` includes all trees. `links` and `issues` report facts,
 not whether a destination is editorially correct. The editor includes independent
 `title`, `page-title`, `navigation` and `metadata` locations. It does not render CSS.
+Readings, notes and objects appear as [`read`](documents.md) shows them: the `hint` of a
+placeholder holds the text of a note or the markup of an object.
 
-Pass source-side `Edits` from this exact view to `edit`. Use `plan.toc.insert(title,
+Pass source-side `Edits` from this exact view to `edit`. Text with the role `body` or `note`,
+and text outside every unit, is refused without `allow_body=True`; the plan records that
+choice. Use `plan.toc.insert(title,
 destination, parent=None, index=None)`, `update(entry, title=..., destination=...)`,
 `move(entry, parent=..., index=None)`, `remove(entry, subtree=False)` or
 `replace(entries)` with nested `TocEntry` values. Use a page, anchored unit or decoded

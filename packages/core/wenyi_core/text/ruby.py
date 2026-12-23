@@ -21,6 +21,11 @@ def strip_ruby_markers(text: str) -> str:
     return _RUBY_MARK_RE.sub("", text)
 
 
+def reading_spans(text: str) -> list[tuple[int, int]]:
+    """Locate every pronunciation hint, including its brackets."""
+    return [match.span() for match in _RUBY_MARK_RE.finditer(text)]
+
+
 def present_readings(
     text: str, references: list[dict[str, str]], show: Callable[[str], str]
 ) -> tuple[str, list[dict[str, str]]]:

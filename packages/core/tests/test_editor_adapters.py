@@ -37,7 +37,9 @@ def test_seventy_hits_two_exceptions_and_a_reversible_export(tmp_path):
         if not hit.after.startswith(("欲者", "喜独处")):
             edits.replace(hit, "特性")
     assert len(edits.preview()) == 68
-    plan = book.edit(edits)
+    with pytest.raises(ValueError, match="allow_body.*谈论个性(.*\n)+.*and 56 more units"):
+        book.edit(edits)
+    plan = book.edit(edits, allow_body=True)
     assert any(op["field"] == "tail" for op in plan.preview()["operations"])
     assert len(book.history()) == 1
     revised = book.load_plan(plan.to_json()).commit("Names")
@@ -72,16 +74,84 @@ def test_same_text_has_independent_locations_and_ambiguous_writes_stop(tmp_path)
     unsafe = book.editor().edit()
     unsafe.replace(paragraph, "Much longer")
     with pytest.raises(ValueError, match="markup"):
-        book.edit(unsafe)
+        book.edit(unsafe, allow_body=True)
     unsafe = book.editor().edit()
     unsafe.replace(next(book.editor().search("First\nLast")), "First Last")
     with pytest.raises(ValueError, match="line break"):
-        book.edit(unsafe)
+        book.edit(unsafe, allow_body=True)
     changes = book.editor().edit()
     changes.replace(heading, "First")
     result = book.edit(changes).commit()
     assert [hit.unit.role for hit in result.editor().search("One")] == ["body", "navigation"]
     assert not (tmp_path / "state").exists()
+
+
+RUBY = (
+    "「<ruby>小鳥遊<rt>たかなし</rt></ruby>先輩、<ruby>東<rt>とう</rt>京<rt>きょう</rt></ruby>へ」"
+)
+JAPANESE = (
+    '<h1 id="h">灯台<sup><a href="#n1">1</a></sup></h1>'
+    f'<p>{RUBY}<a epub:type="noteref" href="b.xhtml#n2">*</a></p>'
+    '<p>式<img src="i.png" alt="E=mc2"/>だ。</p>'
+    '<aside epub:type="footnote" id="n1"><p>題の注。</p></aside>'
+)
+
+
+def test_a_source_shows_readings_notes_and_objects_like_a_translation_does(tmp_path):
+    pages = {"a.xhtml": JAPANESE, "b.xhtml": '<p id="n2"><a href="a.xhtml#h">*</a> 地名。</p>'}
+    path = write_book(tmp_path / "ja.epub", pages, {"a.xhtml": "灯台"})
+    book = wy.Epub.open(path)
+    heading, line, formula, *_ = [u for u in book.editor().units if u.role in ("title", "body")]
+    read = {unit.text.text: unit.text for unit in wy.read(path)}
+    assert line.text.text == "「小鳥遊〘たかなし〙先輩、東京〘とうきょう〙へ」\ufffc"
+    for unit in (heading, line, formula):
+        other = read[unit.text.text]
+        assert unit.text.readings == other.readings
+        assert [(p.data, p.note) for p in unit.text.placeholders] == [
+            (p.data, p.note) for p in other.placeholders
+        ]
+    assert [heading.text.placeholders[0].hint, line.text.placeholders[0].hint] == [
+        "題の注。",
+        "地名。",
+    ]
+    assert formula.text.placeholders[0].hint == '<img src="i.png" alt="E=mc2"/>'
+    [shared] = [u for u in book.handoff()["units"] if u["id"] == heading.id]
+    assert shared["objects"] == [
+        {"kind": "noteref", "href": "#n1", "hint": "題の注。", "note": True}
+    ]
+    # Pronunciation and note marks do not get in the way of a change next to them.
+    changes = book.editor().edit()
+    changes.replace(next(book.editor().search("先輩")), "さん")
+    page = member(
+        book.edit(changes, allow_body=True).commit().export(tmp_path / "o.epub"), "a.xhtml"
+    )
+    assert page.count(RUBY.replace("先輩", "さん")) == 1
+    changes = book.editor().edit()
+    changes.replace(next(book.editor().search("東京へ")), "京都へ")
+    with pytest.raises(ValueError, match="across markup.*東京〘とうきょう〙へ"):
+        book.edit(changes, allow_body=True)
+
+
+def test_prose_and_notes_change_only_on_purpose(tmp_path):
+    path = write_book(tmp_path / "ja.epub", {"a.xhtml": JAPANESE}, {"a.xhtml": "灯台"})
+    book = wy.Epub.open(path)
+    changes = book.editor().edit()
+    for hit in book.editor().search("灯台"):
+        changes.replace(hit, "燈台")
+    plan = book.edit(changes)  # The heading and its label.
+    [link] = [row for row in book.links if row.type == "noteref"]
+    plan.set_field("a.xhtml", link.node, "href", expected=link.raw_href, value="a.xhtml#n1")
+    assert len(plan.preview()["changes"]) == 3
+    nodes = {row["text"]: row["node"] for row in book.nodes("a.xhtml")}
+    for text in ("たかなし", "題の注。", "小鳥遊"):
+        with pytest.raises(ValueError, match=f"allow_body.*a.xhtml, node .*{text}"):
+            plan.set_field("a.xhtml", nodes[text], "text", expected=text, value="x")
+    allowed = book.edit(allow_body=True)
+    allowed.set_field("a.xhtml", nodes["たかなし"], "text", expected="たかなし", value="ことり")
+    data = json.loads(allowed.to_json())
+    assert book.load_plan(json.dumps(data)).preview()["changes"][0]["after"] == "ことり"
+    with pytest.raises(ValueError, match="allow_body"):
+        book.load_plan(json.dumps(data | {"allow_body": False}))
 
 
 def test_two_independent_revision_ones_do_not_share_plans(tmp_path):
@@ -486,7 +556,7 @@ def test_previews_share_change_rows_and_reject_empty_plans(tmp_path, finished):
     book = wy.Epub.open(path)
     changes = book.editor().edit()
     changes.replace(next(book.editor().search("Second")), "Third")
-    plan = book.edit(changes)
+    plan = book.edit(changes, allow_body=True)
     [change] = plan.preview()["changes"]
     assert (change["before"], change["after"]) == ("Second.", "Third.")
     revised = plan.commit()
@@ -512,7 +582,7 @@ def test_every_unsafe_location_is_named_at_once(tmp_path):
     for hit in book.editor().search("name"):
         changes.replace(hit, "title")
     with pytest.raises(ValueError) as error:
-        book.edit(changes)
+        book.edit(changes, allow_body=True)
     first, second = str(error.value).splitlines()
     assert "'name'" in first and "A name." in first and "c.xhtml:" in first
     assert "Our name." in second
