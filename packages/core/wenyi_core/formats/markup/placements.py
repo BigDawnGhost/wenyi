@@ -24,6 +24,7 @@ class PlacementRecord:
     def __init__(self, segment: Segment) -> None:
         styles = segment.meta.get("docx_styles")
         self._styles = isinstance(styles, dict)
+        self._pdf = "pdf_annotations" in segment.meta
         self._record = styles if isinstance(styles, dict) else annotation_metadata(segment)
         raw = self._record.get("items") if self._record is not None else None
         items = [item for item in raw if isinstance(item, dict)] if isinstance(raw, list) else []
@@ -31,6 +32,44 @@ class PlacementRecord:
         self.items: list[dict[str, Any]] = (
             [item for item in items if needs_alignment(item)] if self._styles else items
         )
+
+    @property
+    def keeps_markers(self) -> bool:
+        """The PDF bridge reads objects from the stored text; other formats store it clean."""
+        return bool(
+            self._pdf and not self._styles and any(item.get("protected") for item in self.items)
+        )
+
+    def statuses(self) -> dict[str, str]:
+        """Say how each item was last placed, whether or not the text changed since."""
+        rows = (self._record or {}).get("placements")
+        return {
+            row["id"]: str(row.get("status"))
+            for row in (rows if isinstance(rows, list) else [])
+            if isinstance(row, dict) and "id" in row
+        }
+
+    def positions(self, target: str) -> list[dict[str, Any]]:
+        """Return the rows aligned to exactly this text. A fallback is not a known position."""
+        record = self._record or {}
+        rows = record.get("placements")
+        if not isinstance(rows, list) or record.get("target_digest") != target_digest(target):
+            return []
+        modes = {item["id"]: item["mode"] for item in self.items}
+
+        def known(row: Any) -> bool:
+            if not isinstance(row, dict) or row.get("status") != "aligned":
+                return False
+            start, end = row.get("target_start"), row.get("target_end")
+            return (
+                type(start) is int
+                and type(end) is int
+                and 0 <= start <= end <= len(target)
+                and (start == end) == (modes.get(row.get("id")) == "point")
+                and row.get("id") in modes
+            )
+
+        return [row for row in rows if known(row)]
 
     def settle(
         self,

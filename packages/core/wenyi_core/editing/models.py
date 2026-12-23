@@ -8,6 +8,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Discriminator, Field, Tag, model_validator
 
 WORKSPACE_ID = r"^[0-9a-f]{32}$"
+EMPTY_PLAN = "This plan has no changes. Add an edit before previewing, saving or committing it."
 _Text = Annotated[str, Field(pattern=r"\S")]
 _Number = Annotated[int, Field(ge=0)]
 
@@ -136,10 +137,20 @@ class TermEdit(_Record):
         return self
 
 
+class Placement(_Record):
+    """Offsets in the paragraph's joined translation, without object markers."""
+
+    id: _Text
+    start: _Number
+    end: _Number
+
+
 class TargetEdit(_Record):
     op: Literal["segment.update", "title.update"]
     id: str
     target: str
+    # Known positions of the whole paragraph's items. Without them, objects need their markers.
+    placements: list[Placement] | None = None
 
     @model_validator(mode="after")
     def check_location(self) -> TargetEdit:
@@ -148,6 +159,8 @@ class TargetEdit(_Record):
                 raise ValueError("Expected a segment ID")
         elif not self.id.startswith(("chapter:", "toc:")) or not self.target.strip():
             raise ValueError("Expected a title ID and a non-empty translation")
+        elif self.placements is not None:
+            raise ValueError("A title has no positioned items")
         return self
 
 
@@ -203,6 +216,8 @@ class Revision(_Record):
     summary: _Text
     baseline: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")] | None = None
     review_snapshot: str | None = None
+    parent: Annotated[str, Field(pattern=WORKSPACE_ID)] | None = None
+    parent_revision: _Number | None = None
     restore: _Number | None = None
     operations: list[Edit] = Field(default_factory=list)
     result: str | None = None
@@ -213,6 +228,10 @@ class Revision(_Record):
     def check_kind(self) -> Revision:
         if (self.revision == 0) != (self.baseline is not None):
             raise ValueError("Only revision zero must reference a baseline")
+        if (self.parent is None) != (self.parent_revision is None) or (
+            self.parent is not None and self.revision
+        ):
+            raise ValueError("Only revision zero names the revision it was forked from")
         kinds = (
             self.baseline is not None,
             self.restore is not None,

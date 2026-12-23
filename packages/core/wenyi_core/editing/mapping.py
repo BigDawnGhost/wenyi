@@ -24,11 +24,16 @@ def split_changes(
             if start >= end:
                 continue
             if key is None:
-                raise ValueError("Cannot change a protected field or line break")
+                raise ValueError(
+                    f"Cannot change a protected field or line break: {change.expected!r}"
+                )
             value = change.value
             if start != change.start or end != change.end:
                 if len(value) != change.end - change.start:
-                    raise ValueError("Ambiguous replacement across markup or segment boundaries")
+                    raise ValueError(
+                        "Ambiguous replacement across markup or segment boundaries: "
+                        f"{change.expected!r}"
+                    )
                 value = value[start - change.start : end - change.start]
             result = result[: start - offset] + value + result[end - offset :]
         if key is not None and result != original:

@@ -66,7 +66,11 @@ prose implicitly. Render previews from one pinned revision without live chapters
 Review evidence but evaluate cache identity against actual content and policy.
 
 Publication needs separate approval bound to the workspace revision and reviewed official
-revision. Compare baseline, current official and proposed values. Accept one-sided or
+revision. Compare the last common value, current official and proposed values. The common
+value of a location starts at the original baseline and moves only when this workspace
+publishes that location or has the publication undone. For terms it moves field by field.
+Revision zero of a fork records its parent and revision: publications up to that revision
+count for the fork too, and changes the parent had not published remain proposals. Accept one-sided or
 identical edits once, otherwise report conflicts. Never splice competing sentences.
 Flag dependencies such as prose based on an older name even without a field collision.
 Recheck identity and dependencies at publication. Across JSON and SQLite, persist a
@@ -116,7 +120,11 @@ labels. Verify monolingual and bilingual backfill and repeated exports.
 [content editing boundary](architecture.md#content-editing). Matches belong to one
 editor instance and use original character offsets. `formats/edit/text.py` binds
 units to XML `text` and `tail` fields; `editing/units.py` maps saved slices using
-the same paragraph boundaries as the document adapter. `editing/mapping.py` refuses
+the same paragraph boundaries as the document adapter. Saved positions of objects, notes
+and ranges become placeholders and spans of the target, so an edit elsewhere in the
+paragraph shifts them. Plans state the resulting offsets; replay never guesses. An object
+may not lose its position. A note, link or style may, and the preview reports it. Stored
+text carries object markers only where the PDF bridge reads them. `editing/mapping.py` refuses
 edits across protected breaks or length changes across fields. Persist exact field
 or target replacements so replay never re-runs a pattern. An EPUB plan binds the
 original digest, revision and effective member references, not just a local number.

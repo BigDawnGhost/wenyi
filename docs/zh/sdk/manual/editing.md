@@ -40,7 +40,7 @@ hit = next(h for h in editor.search("One") if h.unit.role == "title")
 changes = editor.edit()
 changes.replace(hit, "Opening")
 plan = book.edit(changes)
-print(plan.preview()["operations"])
+print(plan.preview()["changes"])
 revised = plan.commit("Rename the body heading")
 output = revised.export("repaired.epub")
 assert revised.verify(output)["verified"]
@@ -72,6 +72,7 @@ revised = plan.commit("Check Alice")
 print(revised.id, revised.revision, revised.export("preview.txt"))
 ```
 
-这里的内容只允许改译文。改术语不会自动改正文。`revised.publish()` 预览写回正式项目的提案，
+这里的内容只允许改译文。改术语不会自动改正文。文本中的 `￼`（U+FFFC）代表图片、公式或脚注，
+用 `update` 重写整段时，在译文的相应位置按顺序各写一个。`revised.publish()` 预览写回正式项目的提案，
 不是保存私有版本。单独确认实际修改后才能传入 `confirm`。恢复、冲突和中断处理见
 [编辑与版本](../reference/editing.md)。

@@ -42,6 +42,34 @@ def _topology(nodes: list) -> list[tuple]:
     return [(el.tag, len(el)) for el in nodes]
 
 
+def edit_changes(before: str, after: str, validation: dict) -> list[dict]:
+    """List what an edit changes, with ``id``, ``before`` and ``after`` in every row.
+
+    Adding, moving or removing contents entries renumbers the XML nodes of a directory. Such
+    a directory is one row holding its entries instead of unrelated field differences.
+    """
+    report = compare_epub(before, after)
+    rebuilt = {*report["structural_members"], *report["added"]}
+
+    def entries(path: str, key: str) -> list[dict]:
+        return [
+            {"title": row["title"], "destination": row["target_key"], "depth": row["depth"]}
+            for row in validation.get(key, ())
+            if row["toc_path"] == path
+        ]
+
+    return report["changes"] + [
+        {
+            "id": path,
+            "resource": path,
+            "before": entries(path, "navigation_before"),
+            "after": entries(path, "navigation"),
+        }
+        for path in dict.fromkeys(row["toc_path"] for row in validation.get("navigation", ()))
+        if path in rebuilt
+    ]
+
+
 def compare_epub(before: str, after: str) -> dict:
     old = inspect_epub(before)
     new = inspect_epub(after)
@@ -79,6 +107,7 @@ def compare_epub(before: str, after: str) -> dict:
                         continue
                     changes.append(
                         {
+                            "id": f"{name}:{index}:{field}",
                             "resource": name,
                             "node": index,
                             "field": field,

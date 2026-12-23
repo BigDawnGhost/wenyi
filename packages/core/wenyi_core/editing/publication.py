@@ -36,33 +36,79 @@ def _images(before: Book, after: Book) -> dict:
     return images
 
 
+def _overlay(book: Book, record: dict, side: str) -> Book:
+    """Replace the published parts of a book with their content before or after."""
+    for key, pair in record["images"].items():
+        image = pair[side]
+        if key == "terms":
+            book.terms = {t["source"]: GlossaryTerm(**t) for t in image}
+        elif key == "manifest":
+            book.manifest = image
+        else:
+            chapter = Chapter.model_validate(image)
+            book.chapters[chapter.index] = chapter
+    return book
+
+
 def _reverse(live: Book, record: dict) -> tuple[Book, Book]:
     """Undo only the published delta, preserving later edits to unrelated locations."""
-    base, proposal = deepcopy(live), deepcopy(live)
-    for key, pair in record["images"].items():
-        for book, image in ((base, pair["after"]), (proposal, pair["before"])):
-            if key == "terms":
-                book.terms = {t["source"]: GlossaryTerm(**t) for t in image}
-            elif key == "manifest":
-                book.manifest = image
-            else:
-                chapter = Chapter.model_validate(image)
-                book.chapters[chapter.index] = chapter
-    return base, proposal
+    return _overlay(deepcopy(live), record, "after"), _overlay(deepcopy(live), record, "before")
+
+
+def _exchanged(store: WorkspaceStorage, project: Workspaces, workspace: str) -> dict[str, object]:
+    """Return every location as the workspace and the project last had it in common.
+
+    That is the original baseline until the workspace, or the revision it was forked from,
+    publishes a location or has that publication undone. Everything else stays where it was,
+    so an edit somebody else made in the meantime still conflicts.
+    """
+    lineage = project.lineage(workspace)
+    baseline = project.read(lineage[-1][0], 0)
+    baseline.require_book()
+    cells = baseline.cells()
+    shared = dict(lineage)
+    records = _records(store)
+    by_id = dict(records)
+    for _, record in records:
+        origin = record
+        while origin["undo"] is not None:
+            origin = by_id.get(origin["undo"]) or store.publication(origin["undo"])
+        if origin["revision"] > shared.get(origin["workspace"], -1):
+            continue
+        before, after = (_overlay(Book({}), record, side).cells() for side in ("before", "after"))
+        for key in dict.fromkeys([*before, *after]):
+            old, new = before.get(key), after.get(key)
+            if old == new:
+                continue
+            known = cells.get(key)
+            if (
+                key.startswith("term:")
+                and isinstance(old, dict)
+                and isinstance(new, dict)
+                and isinstance(known, dict)
+            ):
+                # The project's own changes to other fields of the term were not exchanged.
+                new = {**known, **{f: value for f, value in new.items() if value != old[f]}}
+            cells[key] = new  # None keeps the place, so that previews list rows in one order.
+    return cells
+
+
+def _terms(cells: dict[str, object]) -> dict[str, object]:
+    return {k: value for k, value in cells.items() if k.startswith("term:") and value is not None}
 
 
 def _merge(
-    base: Book, live: Book, proposal: Book, selected: set[str], *, reversing: bool
+    old: dict[str, object], live: Book, proposal: Book, selected: set[str], *, reversing: bool
 ) -> tuple[Book, dict]:
-    base.require_book()
-    old, current, new = base.cells(), live.cells(), proposal.cells()
+    current, new = live.cells(), proposal.cells()
     merged = deepcopy(live)
     titles = merged.titles()
     segments = {segment_id(ci, s.index): s for ci, s in merged.segments()}
     changes, conflicts, warnings = [], [], []
     changed = [k for k in dict.fromkeys([*old, *new]) if old.get(k) != new.get(k)]
-    if selected - set(changed):
-        raise ValueError("Selection contains an unknown or unchanged location")
+    # A selected location may already be published; there is nothing left to do for it.
+    if unknown := selected - {*old, *current, *new}:
+        raise ValueError(f"Selection contains unknown locations: {', '.join(sorted(unknown))}")
     if any(key.startswith("status:") for key in selected):
         raise ValueError("Chapter completion requires a full merge")
     for key in changed:
@@ -146,7 +192,7 @@ def _merge(
         merged.terms = {
             k: merged.terms[k] for k in proposal.terms if k in merged.terms
         } | merged.terms
-    if any(row["id"].startswith("segment:") for row in changes) and base.terms != live.terms:
+    if any(row["id"].startswith("segment:") for row in changes) and _terms(old) != _terms(current):
         warnings.append({"reason": "glossary_changed_since_branch"})
     for ci, chapter in merged.chapters.items():
         if (
@@ -158,16 +204,22 @@ def _merge(
     return merged, {"changes": changes, "conflicts": conflicts, "warnings": warnings}
 
 
+def _records(store: WorkspaceStorage) -> list[tuple[str, dict]]:
+    """Load the complete publications, oldest first."""
+    names = [
+        key.removeprefix(PUBLICATIONS).removesuffix(".json")
+        for key in store.list_artifacts(PUBLICATIONS)
+        if key.endswith(".json")
+    ]
+    records = [(name, store.publication(name)) for name in names]
+    return sorted(records, key=lambda item: item[1]["created_at"])
+
+
 def publications(store: WorkspaceStorage) -> list[dict]:
-    records = []
-    for key in store.list_artifacts(PUBLICATIONS):
-        if key.endswith(".json"):
-            publication = key.removeprefix(PUBLICATIONS).removesuffix(".json")
-            record = store.publication(publication)
-            records.append(
-                {"publication": publication, **{k: v for k, v in record.items() if k != "images"}}
-            )
-    return sorted(records, key=lambda item: item["created_at"])
+    return [
+        {"publication": publication, **{k: v for k, v in record.items() if k != "images"}}
+        for publication, record in _records(store)
+    ]
 
 
 def publish(
@@ -195,12 +247,13 @@ def publish(
             record = store.publication(undo)
             if record["source_sha256"] != project.identity["source_sha256"]:
                 raise ValueError("Publication belongs to another book")
-            base, proposal = _reverse(live, record)
+            published, proposal = _reverse(live, record)
+            base = published.cells()
         else:
             if workspace is None or expected_head is None:
                 raise ValueError("A workspace and expected head are required")
             project.check_head(workspace, expected_head)
-            base = project.read(workspace, 0)
+            base = _exchanged(store, project, workspace)
             proposal = project.read(workspace, expected_head)
         merged, result = _merge(base, live, proposal, set(only), reversing=undo is not None)
         images = _images(live, merged)

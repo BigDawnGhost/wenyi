@@ -16,7 +16,7 @@ Record `book.source_sha256` and `book.revision`. `book.at(n)` pins a historical 
 3. For structure, start `plan = book.edit()` or include a content batch with
    `book.edit(changes)`. Do not edit OPF or navigation XML fields in the same revision
    as tree operations. Each tree operation is projected to all declared directories.
-4. Check `plan.preview()` for chapters, remaining issues and navigation before/after.
+4. Check `plan.preview()` for `changes`, chapters, remaining issues and navigation before/after.
    On authorization, `new = plan.commit("Describe the change")`, inspect `new.diff(book)`,
    then `output = new.export(destination)`. Verify `new.verify(output)` and follow
    the changed links in the actual export. Compare number of chapters, notes, styles

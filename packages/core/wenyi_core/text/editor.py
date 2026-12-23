@@ -5,6 +5,7 @@ from __future__ import annotations
 import unicodedata
 from collections import defaultdict
 from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from functools import cached_property
 from typing import Literal
@@ -15,6 +16,7 @@ from .richtext import OBJECT_CHAR, RichText
 from .units import Unit, unit_list
 
 Side = Literal["source", "target"]
+_SHOWN = 10
 
 
 @dataclass(frozen=True)
@@ -53,6 +55,55 @@ class TextChange:
     end: int
     expected: str | None
     value: str
+
+
+class Problems:
+    """Check a whole batch before failing, so that one error names every unsafe location."""
+
+    def __init__(self) -> None:
+        self._found: list[str] = []
+
+    @contextmanager
+    def at(self, index: int, unit: Unit) -> Iterator[None]:
+        try:
+            yield
+        except ValueError as error:
+            name = f"{index} ({unit.id})" if unit.id else str(index)
+            text = unit.text.text
+            excerpt = text if len(text) <= 60 else text[:59] + "…"
+            self._found.append(f"{error} [unit {name}: {excerpt!r}]")
+
+    def check(self) -> None:
+        if not self._found:
+            return
+        lines = self._found[:_SHOWN]
+        if hidden := len(self._found) - len(lines):
+            lines.append(f"... and {hidden} more units")
+        raise ValueError("\n".join(lines))
+
+
+def _rewritten(unit: Unit, value: str) -> RichText:
+    """Tie a complete new translation to the objects it must keep and their paragraph's links."""
+    current = unit.target if unit.target is not None and unit.target.text else None
+    base = unit.text if current is None else current
+    count = value.count(OBJECT_CHAR)
+    choices = [
+        base.placeholders,
+        unit.text.placeholders,
+        # The position of a note may be left open, that of a formula or an image may not.
+        tuple(item for item in unit.text.placeholders if not item.note),
+    ]
+    if current is None:
+        choices.append(())
+    objects = next((items for items in choices if len(items) == count), None)
+    if objects is None:
+        expected = " or ".join(str(n) for n in sorted({len(items) for items in choices}))
+        raise ValueError(
+            f"Expected {expected} placeholder characters (U+FFFC), one for each object in "
+            f"order, but the translation has {count}"
+        )
+    whole = [s for s in base.spans if value and (s.start, s.end) == (0, len(base.text))]
+    return RichText(value, objects, tuple(replace(s, start=0, end=len(value)) for s in whole))
 
 
 def _normalized(text: str) -> tuple[str, dict[int, int]]:
@@ -171,6 +222,7 @@ class Edits:
     def __init__(self, editor: Editor):
         self._editor = editor
         self._changes: list[TextChange] = []
+        self._complete: set[int] = set()  # Units whose whole translation is assigned.
 
     def replace(self, match: Match, value: str) -> None:
         if match._editor is not self._editor or self._editor.units[match.index] is not match.unit:
@@ -180,11 +232,15 @@ class Edits:
         )
 
     def update(self, unit: Unit | int, *, target: str) -> None:
-        """Assign a complete translation, including a first translation or an empty one."""
+        """Assign a complete translation, including a first translation or an empty one.
+
+        Write U+FFFC where each object of the source belongs, in the same order.
+        """
         index = self._editor._index(unit)
         original = self._editor.units[index].target
         before = original.text if original is not None else None
         self._changes.append(TextChange(index, "target", 0, len(before or ""), before, target))
+        self._complete.add(index)
 
     def preview(self) -> tuple[TextChange, ...]:
         self.apply()
@@ -195,16 +251,17 @@ class Edits:
         groups: dict[tuple[int, Side], list[TextChange]] = defaultdict(list)
         for change in self._changes:
             groups[change.index, change.side].append(change)
+        problems = Problems()
         for (index, side), changes in groups.items():
             unit = units[index]
-            text = unit.text if side == "source" else unit.target
-            if text is None or not text.text:
-                if len(changes) != 1:
-                    raise ValueError("Edits overlap at the same empty location")
-                if OBJECT_CHAR in changes[0].value:
-                    raise ValueError("Cannot introduce a placeholder")
-                text = RichText(changes[0].value)
-            else:
+            with problems.at(index, unit):
+                if side == "target" and index in self._complete:
+                    if len(changes) != 1:
+                        raise ValueError("Edits overlap in the same unit")
+                    units[index] = replace(unit, target=_rewritten(unit, changes[0].value))
+                    continue
+                text = unit.text if side == "source" else unit.target
+                assert text is not None  # Only update() writes where there is nothing to match.
                 # Work backwards so positions always refer to the unedited input.
                 boundary = len(text.text)
                 for change in sorted(changes, key=lambda c: c.start, reverse=True):
@@ -212,11 +269,15 @@ class Edits:
                         raise ValueError("Edits overlap in the same unit")
                     if change.expected != text.text[change.start : change.end]:
                         raise ValueError("Stale text range")
-                    text = text.replace_range(change.start, change.end, change.value)
+                    try:
+                        text = text.replace_range(change.start, change.end, change.value)
+                    except ValueError as error:
+                        raise ValueError(f"{error}: {change.expected!r}") from None
                     boundary = change.start
-            units[index] = (
-                replace(unit, text=text) if side == "source" else replace(unit, target=text)
-            )
+                units[index] = (
+                    replace(unit, text=text) if side == "source" else replace(unit, target=text)
+                )
+        problems.check()
         return units
 
     def for_editor(self, editor: Editor) -> tuple[TextChange, ...]:

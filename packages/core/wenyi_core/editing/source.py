@@ -20,7 +20,7 @@ from ..formats.edit.epub import (
     render_epub,
     validate_epub,
 )
-from ..formats.edit.verification import compare_epub, unexpected_members
+from ..formats.edit.verification import compare_epub, edit_changes, unexpected_members
 from ..storage.file import FileStorage
 from .models import SourcePlan
 from .snapshot import digest, load_object, save_object
@@ -166,7 +166,13 @@ class SourceRevisions:
             changed = patch_members(original, operations)
             with self._edition(members | changed) as candidate:
                 validation = validate_epub(original, candidate, preview_toc=edits_toc)
-        result = {"dry_run": dry_run, "operations": operations, **validation}
+                changes = edit_changes(original, candidate, validation)
+        result = {
+            "dry_run": dry_run,
+            "changes": changes,
+            "operations": operations,
+            **validation,
+        }
         if not dry_run:
             result.update(
                 self._append(

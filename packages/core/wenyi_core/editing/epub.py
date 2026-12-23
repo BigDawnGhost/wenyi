@@ -12,7 +12,7 @@ from typing import Literal
 
 from ..formats.edit.text import Binding
 from ..formats.edit.verification import compare_epub
-from ..text.editor import Editor, Edits
+from ..text.editor import Editor, Edits, Problems
 from ..text.units import Unit
 from . import models
 from .mapping import split_changes
@@ -184,10 +184,15 @@ class Epub:
                 if change.side != "source":
                     raise ValueError("Standalone EPUBs have no separate translation side")
                 groups[change.index].append(change)
+            problems = Problems()
             for index, ranges in groups.items():
                 binding: Binding = self._data["bindings"][index]
-                for (node, attr), before, value in split_changes(binding.fields, ranges):
-                    result.set_field(binding.unit.group, node, attr, expected=before, value=value)
+                with problems.at(index, binding.unit):
+                    for (node, attr), before, value in split_changes(binding.fields, ranges):
+                        result.set_field(
+                            binding.unit.group, node, attr, expected=before, value=value
+                        )
+            problems.check()
         return result
 
     def load_plan(self, data: str | bytes) -> EpubEdits:
@@ -365,6 +370,8 @@ class EpubEdits:
 
     def _plan(self, summary: str | None) -> models.SourcePlan:
         operations = [*self._operations, *self.toc._edits]
+        if not operations:
+            raise ValueError(models.EMPTY_PLAN)
         return models.SourcePlan(
             version=1,
             source_sha256=self._book.source_sha256,

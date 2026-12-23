@@ -98,3 +98,39 @@ def test_original_offsets_in_normalized_search():
     assert (hit.start, hit.end, hit.text) == (4, 9, "Cafe\u0301")
     with pytest.raises(ValueError, match="empty"):
         list(editor.search("^", pattern=True))
+
+
+def test_complete_translations_place_objects_in_source_order():
+    source = wy.RichText(
+        "a\ufffcb\ufffc", (wy.Placeholder({"kind": "img"}), wy.Placeholder("1", note=True))
+    )
+    editor = wy.Editor([wy.Unit(source), wy.Unit(source, target=source)])
+
+    def update(index, target):
+        edits = editor.edit()
+        edits.update(index, target=target)
+        result = edits.apply()[index].target
+        assert result is not None
+        return result
+
+    both = update(0, "\ufffc甲\ufffc乙")
+    assert both.placeholders == source.placeholders and not both.unresolved
+    # One character stands for the object that must be kept; the note stays open.
+    image = update(1, "甲\ufffc")
+    assert image.placeholders == source.placeholders[:1]
+    assert image.unresolved == source.placeholders[1:]
+    assert update(0, "甲").unresolved == source.placeholders
+    with pytest.raises(ValueError, match="Expected 1 or 2 placeholder.*has 0.*unit 1"):
+        update(1, "甲")
+
+
+def test_one_error_lists_every_unit_but_stays_short():
+    text = wy.RichText("ab", (), (wy.Span(0, 1, "bold"),))
+    editor = wy.Editor([wy.Unit(text, id=f"line-{i}") for i in range(12)])
+    edits = editor.edit()
+    for hit in editor.search("ab"):
+        edits.replace(hit, "c")
+    with pytest.raises(ValueError, match="span") as error:
+        edits.preview()
+    lines = str(error.value).splitlines()
+    assert len(lines) == 11 and "line-9" in lines[9] and lines[-1] == "... and 2 more units"

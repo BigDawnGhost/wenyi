@@ -317,6 +317,8 @@ class WorkspaceEdits:
         )
 
     def _plan(self, summary: str | None) -> models.EditPlan:
+        if not self._operations:
+            raise ValueError(models.EMPTY_PLAN)
         return models.EditPlan(
             version=1,
             workspace=self._workspace.id,

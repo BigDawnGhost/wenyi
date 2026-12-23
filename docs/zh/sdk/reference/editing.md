@@ -25,9 +25,10 @@ text.replace_range(start, end, value)
 待译单元不匹配任何译文条件。
 
 `edit()` 返回 `Edits`。`replace` 接收本编辑器的命中对象和字面替换文字。`update` 按单元或
-下标设置完整译文。`preview` 校验并返回 `TextChange` 记录（`index`、`side`、`start`、
+下标设置完整译文，原文中每个占位对象用一个 `￼`（U+FFFC，即 `wy.OBJECT_CHAR`）表示，
+顺序与原文一致（重写已有译文时与原译文一致）。图片和公式不能省略，脚注可以省略，省略后位置待定。`preview` 校验并返回 `TextChange` 记录（`index`、`side`、`start`、
 `end`、`expected`、`value`）；`apply` 返回新单元，原单元不变。偏移为半开区间。
-重叠、修改占位符、区间边界无法确定时会报错。`RichText.replace_range` 对单个区间使用同样的规则。
+重叠、替换占位符、区间边界无法确定时会报错，一次列出所有出错的单元。`RichText.replace_range` 对单个区间使用同样的规则。
 不要把改动过原文的单元传入 `wy.write`。
 
 ## Epub
@@ -90,12 +91,17 @@ wy.BookWorkspace.recover(source, config="config.yaml")
 `run` 须显式传入 `allow_model=True` 才运行 `translate` 或全书 `review`，只有审校可以请求
 Autofix。`runs` 包含中断尝试；`report` 读取流程版本或版本零保存的原审校结果。
 `publish` 和 `undo` 默认只预览。得到明确批准后，保持选择不变，把返回的 `approval` 作为
-`confirm` 再次调用。遇到冲突不要自动换新确认值重试。`recover` 只完成中断前已批准的发布。
+`confirm` 再次调用。遇到冲突不要自动换新确认值重试。
+同一工作副本可以反复发布，只有在上次发布之后被别人改过的位置才会冲突。`only` 中已发布的位置
+会被跳过。分叉也会发布从原副本继承的未发布修改，因此其预览可能多于 `diff()`。`recover` 只完成中断前已批准的发布。
 
 ## 共用的版本操作
 
 两种适配器都接受自身编辑器生成的 `Edits`。跨字段或跨切片修改须等长，不能修改合成的换行。
-先核对 `plan.preview()`，再用 `plan.commit(summary)` 获得新的固定视图。
+`plan.preview()["changes"]` 的每行都有 `id`、`before` 和 `after`。增删或移动目录项时，
+整份目录合为一行。工作副本预览的 `warnings` 列出因修改而失去位置的脚注、链接和样式
+（`position_not_preserved`）：脚注和链接会移到段尾，样式按比例估计或省略。没有修改的计划会报错。
+先核对预览，再用 `plan.commit(summary)` 获得新的固定视图。
 `plan.to_json()` 和 `book.load_plan(data)` 交换确定的操作，不保存查询。
 `book.handoff()` 包含私人书籍内容，不是备份。`history()` 列出历史，`at(n)` 读取旧版本，
 `diff()` 与版本零比较，`restore(n)` 追加恢复记录。导出不覆盖已有文件，以返回的路径或路径元组为准。

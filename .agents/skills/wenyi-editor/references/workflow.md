@@ -18,7 +18,9 @@ revision zero. Inspect `workspace.history()` and `workspace.decisions` first.
 Use `editor = workspace.editor()` for [content and terms](glossary.md). Prepare one
 batch with `plan = workspace.edit(changes)` or `workspace.edit()` without text edits.
 Use `plan.decide(topic, decision, reason=reason, evidence=[unit.id])` for editorial
-reasoning, not model instructions. Inspect `plan.preview()["changes"]`. After approval
+reasoning, not model instructions. Inspect `plan.preview()["changes"]`
+and `["warnings"]`: `position_not_preserved` names notes, links or styles the edit displaced.
+Prefer precise replacements there, or place the note with `￼`. After approval
 use `new = plan.commit(summary)`. `new.diff()` compares against the frozen baseline.
 On conflict or missing receipt, inspect history and actual content before retrying.
 
@@ -35,7 +37,8 @@ only share it on explicit request. Neither export nor commit publishes to the pr
   Inspect `workspace.runs()` for interrupted attempts and `new.report()` on a workflow
   revision. A retry must use the same input, revision, settings and arguments.
 - `proposal = new.publish()` only previews. Optionally pass `only=[location_id, ...]`.
-  Present changes, warnings and conflicts. Stop on any conflict. Only after the user
+  Present changes, warnings and conflicts. Stop on any conflict: somebody else changed that
+  location since this workspace last published it. Repeated publication is normal. Only after the user
   approves that exact proposal repeat with the same selection and
   `confirm=proposal["approval"]`. Never auto-confirm a changed preview.
 - Inspect `new.publications()`. `new.undo(publication_id)` previews a reversal; the

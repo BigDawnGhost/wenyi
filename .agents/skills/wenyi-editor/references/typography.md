@@ -11,8 +11,9 @@ intentional. A brief page title can be correct. When a line could be an epigraph
 speaker label or running header, compare nearby sections before changing it.
 
 Preserve verse lines, table cells, inline emphasis, captions, ruby and note anchors.
-Keep every protected `〘object:…〙` marker exactly once in its intended context.
+A `￼` (U+FFFC) stands for an image, a formula or a note. Replacing other words keeps it in
+place. When `update` rewrites the whole text, write each one where it belongs, in order.
 Continuation segments can belong to a single logical paragraph. Check neighboring
-slices, do not move markers between slices or invent new segment IDs. Inspect exported
+slices, do not invent new segment IDs. Inspect exported
 placements and note return paths; flag unsupported layout changes instead of flattening
 content to get a match.

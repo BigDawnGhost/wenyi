@@ -11,7 +11,7 @@ from ..errors import ArtifactCorrupt
 from ..storage.protocol import Storage
 from .models import WORKSPACE_ID, EditPlan, Revision, TermEdit
 from .operations import apply_edits
-from .query import differences, segment_info, title_groups
+from .query import differences, position_warnings, segment_info, title_groups
 from .review import capture_review
 from .snapshot import Book, digest, load_object, save_object
 
@@ -36,6 +36,8 @@ class Workspaces:
         with self.store.lock():
             if parent is None and revision is not None:
                 raise ValueError("A fork revision requires a parent workspace")
+            if parent is not None and revision is None:
+                revision = self._head(parent)
             book = self.read(parent, revision) if parent is not None else Book.capture(self.store)
             review = None if parent is not None else self.store.load_latest_review_result()
             if review:
@@ -50,6 +52,8 @@ class Workspaces:
                 summary=name,
                 baseline=ref,
                 review_snapshot=save_object(self.store, review) if review else None,
+                parent=parent,
+                parent_revision=revision,
             )
             saved = self.store.read_artifact(key)
             if saved is None:
@@ -107,6 +111,14 @@ class Workspaces:
 
     def history(self, workspace: str) -> list[dict]:
         return [record.info() for record in self._history(workspace)]
+
+    def lineage(self, workspace: str) -> list[tuple[str, int]]:
+        """List the workspace and those it was forked from, each up to the revision it shares."""
+        result = [(workspace, self._head(workspace))]
+        while (record := self._read_revision(result[-1][0], 0)).parent is not None:
+            assert record.parent_revision is not None
+            result.append((record.parent, record.parent_revision))
+        return result
 
     def _baseline(self, record: Revision, *, terms_only: bool = False) -> Book:
         snapshot = self.store.read_artifact(f"workspace-bases/v1/{record.baseline}.json")
@@ -243,4 +255,5 @@ class Workspaces:
             "head": head if dry_run else record.revision,
             "dry_run": dry_run,
             "changes": changes,
+            "warnings": [] if terms_only else position_warnings(before, after),
         }

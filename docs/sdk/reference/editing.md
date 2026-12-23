@@ -26,10 +26,14 @@ cannot be empty. `context` includes the specified unit or index. `concordance` y
 units matching all supplied literal filters; a pending target never matches a target filter.
 
 `edit()` returns `Edits`. `replace` takes a match from this editor and literal text.
-`update` sets a complete target by unit or index. `preview` validates and returns
+`update` sets a complete target by unit or index. In it, write `￼` (U+FFFC,
+`wy.OBJECT_CHAR`) once for each object of the source, in the same order, or in the order of
+the translation being rewritten. An image or formula is required; a note may be left out,
+which leaves its position open. `preview` validates and returns
 `TextChange` records (`index`, `side`, `start`, `end`, `expected`, `value`); `apply`
 returns new units without changing the originals. Offsets are half-open. Overlaps,
-placeholder changes and ambiguous span boundaries fail. `RichText.replace_range`
+replaced placeholders and ambiguous span boundaries fail, with every such unit named in
+one error. `RichText.replace_range`
 uses the same rules for a single range. Do not pass changed source units to `wy.write`.
 
 ## Epub
@@ -98,13 +102,21 @@ Only Review can request Autofix. `runs` includes interrupted attempts; `report` 
 a workflow revision or the original review at revision zero. `publish` and `undo`
 preview first. Only after explicit approval repeat with the same selection and the
 returned `approval` as `confirm`. Never retry a conflict with a new token automatically.
+A workspace can publish repeatedly: only locations that somebody else changed since its
+last publication conflict. `only` skips locations that are already published. A fork also
+publishes unpublished changes it inherited, so its preview can list more than `diff()`.
 `recover` finishes an already approved publication after interruption.
 
 ## Shared revision operations
 
 Both adapters accept `Edits` from their own editor. Changes crossing fields or saved
-slices must preserve length; synthetic line breaks cannot be edited. Check
-`plan.preview()` before `plan.commit(summary)`, which returns a new pinned view.
+slices must preserve length; synthetic line breaks cannot be edited. Each row
+of `plan.preview()["changes"]` has an `id`, `before` and `after`. A directory whose entries
+were added, moved or removed is one row. The `warnings` of a workspace preview name notes,
+links and styles that the edit left without a known position (`position_not_preserved`):
+notes and links move to the end of the paragraph, styles are estimated or dropped. A plan
+without changes fails. Check the preview before `plan.commit(summary)`, which returns a new
+pinned view.
 `plan.to_json()` and `book.load_plan(data)` exchange exact operations, not queries.
 `book.handoff()` includes private content, not a backup. `history()` lists revisions,
 `at(n)` reads one, `diff()` compares to zero and `restore(n)` appends a restore.

@@ -119,3 +119,98 @@ def test_approval_binds_both_versions_and_allows_selection(editing):
     publish(store, project, confirm=selected["approval"], only=only, **args)
     assert store.load_chapter(5) == chapter
     assert [t.source for t in store.all_terms()] == ["Ada", "Ben"]
+
+
+def edit(project, workspace, head, *operations):
+    plan = {"version": 1, "summary": "Edit", "workspace": workspace, "base_revision": head}
+    project.apply(EditPlan.model_validate({**plan, "operations": list(operations)}), dry_run=False)
+    return {"workspace": workspace, "expected_head": head + 1}
+
+
+def confirm(store, project, **args):
+    preview = publish(store, project, **args)
+    assert not preview["conflicts"]
+    return publish(store, project, confirm=preview["approval"], **args)
+
+
+def retarget(target, segment=7):
+    return {"op": "segment.update", "id": f"segment:5:{segment}", "target": target}
+
+
+def test_a_workspace_can_publish_the_same_location_repeatedly(editing):
+    store, project, workspace = editing
+    only = ("segment:5:7",)
+    confirm(store, project, workspace=workspace, expected_head=1, only=only)
+    args = edit(project, workspace, 1, retarget("Second"))
+    preview = publish(store, project, **args)
+    assert not preview["conflicts"]
+    # What the first publication left out is still waiting.
+    assert {row["id"] for row in preview["changes"]} == {"segment:5:7", "term:Ada", "chapter:5"}
+    assert not any(row["reason"].startswith("glossary") for row in preview["warnings"])
+    confirm(store, project, **args)
+    assert store.load_chapter(5).segments[0].target == "Second"
+    assert not publish(store, project, only=only, **args)["changes"]
+    with pytest.raises(ValueError, match="unknown locations: segment:5:99"):
+        publish(store, project, only=("segment:5:99",), **args)
+    # Going back to an earlier revision is an edit like any other.
+    project.restore(workspace, 0, expected_head=2, dry_run=False)
+    confirm(store, project, workspace=workspace, expected_head=3)
+    assert store.load_chapter(5).segments[0].target == "A"
+
+
+def test_somebody_elses_later_edit_still_conflicts(editing):
+    store, project, workspace = editing
+    confirm(store, project, workspace=workspace, expected_head=1)
+    chapter = store.load_chapter(5)
+    chapter.segments[0].target = "User edit"
+    store.save_chapter(chapter)
+    # Leaving the location alone does not bring the published text back.
+    args = edit(project, workspace, 1, retarget("Other", 9))
+    assert [row["id"] for row in publish(store, project, **args)["changes"]] == ["segment:5:9"]
+    args = edit(project, workspace, 2, retarget("Mine"))
+    [conflict] = publish(store, project, **args)["conflicts"]
+    assert conflict["before"] == "User edit" and conflict["after"] == "Mine"
+
+
+def test_undo_moves_the_common_version_back(editing):
+    store, project, workspace = editing
+    first = confirm(store, project, workspace=workspace, expected_head=1)
+    undone = confirm(store, project, undo=first["publication"])
+    args = edit(project, workspace, 1, retarget("Second"))
+    assert not publish(store, project, **args)["conflicts"]
+    confirm(store, project, undo=undone["publication"])
+    assert store.load_chapter(5).segments[0].target == ""
+    confirm(store, project, **args)
+    assert store.load_chapter(5).segments[0].target == "Second"
+
+
+def test_a_fork_publishes_what_it_inherited(editing):
+    store, project, workspace = editing
+    fork = project.create("Fork", parent=workspace, revision=1)["workspace"]
+    inherited = publish(store, project, workspace=fork, expected_head=0)
+    assert (
+        inherited["changes"]
+        == publish(store, project, workspace=workspace, expected_head=1)["changes"]
+    )
+    # Publishing the shared revision counts for both; a later one of the parent does not.
+    confirm(store, project, workspace=workspace, expected_head=1)
+    assert not publish(store, project, workspace=fork, expected_head=0)["changes"]
+    args = edit(project, fork, 0, retarget("Fork"))
+    assert not publish(store, project, **args)["conflicts"]
+    confirm(store, project, **edit(project, workspace, 1, retarget("Parent")))
+    [conflict] = publish(store, project, **args)["conflicts"]
+    assert conflict["before"] == "Parent" and conflict["after"] == "Fork"
+
+
+def test_republishing_a_term_keeps_the_projects_other_fields(editing):
+    store, project, workspace = editing
+    rename = {"op": "glossary.update", "source": "Ben", "target": "Second"}
+    args = edit(project, workspace, 1, rename)
+    with store.lock():
+        store._replace_terms([{**vars(t), "note": "Official"} for t in store.all_terms()])
+    only = ("term:Ben",)
+    confirm(store, project, only=only, **args)
+    args = edit(project, workspace, 2, {**rename, "target": "Third"})
+    confirm(store, project, only=only, **args)
+    [ben] = [term for term in store.all_terms() if term.source == "Ben"]
+    assert (ben.target, ben.note) == ("Third", "Official")

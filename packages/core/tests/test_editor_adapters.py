@@ -1,6 +1,7 @@
 """Public API checks for exact source edits and pinned translation workspaces."""
 
 import json
+import re
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -11,7 +12,7 @@ from wenyi_core.models.document import Chapter, Document, Segment
 from wenyi_core.storage.run_store import translation_run_dir
 from wenyi_core.storage.workspace import WorkspaceStorage
 
-from tests.engine_books import member, write_book
+from tests.engine_books import BookModel, member, write_book
 
 
 def test_seventy_hits_two_exceptions_and_a_reversible_export(tmp_path):
@@ -272,3 +273,205 @@ def test_saved_epub_uses_explicit_title_bindings_in_both_editions(tmp_path, monk
         assert "chapter.xhtml#c" in member(output, "index.xhtml")
         assert "First paragraph." in member(output, "chapter.xhtml")
     assert revised.at(0).title_groups == book.title_groups
+
+
+OBJECT = wy.OBJECT_CHAR
+
+
+@pytest.fixture
+def finished(tmp_path, monkeypatch):
+    """A translated book whose notes, links and formulas already have their positions."""
+    from wenyi_core.config import Config
+    from wenyi_core.pipeline.orchestrator import Orchestrator
+
+    monkeypatch.chdir(tmp_path)
+    Path("config.yaml").write_text(
+        "language: {source: en, target: zh}\nllm: {preset: fake}\n"
+        "pipeline: {review: false, polish: false}\n"
+    )
+    path = write_book(Path("book.epub"))
+    Orchestrator(Config.load("config.yaml"), client=BookModel()).run(str(path))
+    return wy.BookWorkspace.create(path, name="Edit")
+
+
+def retarget(book, find, target):
+    editor = book.editor()
+    changes = editor.edit()
+    changes.update(next(editor.search(find)).unit, target=target)
+    return book.edit(changes)
+
+
+def test_correcting_a_word_keeps_notes_links_and_formulas_in_place(finished):
+    editor = finished.editor()
+    changes = editor.edit()
+    for word in ("saw", "positive", "whole"):
+        changes.replace(next(editor.search(word, side="target")), word.upper())
+    plan = finished.edit(changes)
+    preview = plan.preview()
+    assert len(preview["changes"]) == 3 and not preview["warnings"]
+    revised = finished.load_plan(plan.to_json()).commit()
+    page = member(revised.export("out.epub")[0], "1.xhtml")
+    assert '译She SAW <a epub:type="noteref" href="2.xhtml#n1">1</a>it.' in page
+    assert "译Let <math" in page and '</math>be <a href="2.xhtml">the second page</a> POSI' in page
+    assert '<a href="2.xhtml">译WHOLE link</a>' in page
+    # The committed revision can be edited again without losing them.
+    again = retarget(revised, "Let", f"设{OBJECT}为正数。")
+    warnings = again.preview()["warnings"]
+    assert [(w["id"], w["reason"]) for w in warnings] == [("segment:0:2", "position_not_preserved")]
+    page = member(again.commit().export("again.epub")[0], "1.xhtml")
+    assert "设<math" in page and "</math>为正数。" in page
+
+
+def test_rewriting_must_place_objects_but_may_leave_a_note_open(finished):
+    with pytest.raises(ValueError, match=r"U\+FFFC.*segment:0:2"):
+        retarget(finished, "Let", "设其为正数。")
+    placed = retarget(finished, "She saw", f"她看见{OBJECT}了。")
+    assert not placed.preview()["warnings"]
+    page = member(placed.commit("Placed").export("placed.epub")[0], "1.xhtml")
+    assert '她看见<a epub:type="noteref" href="2.xhtml#n1">1</a>了。' in page
+    left_open = retarget(finished.fork("Open"), "She saw", "她看见了。")
+    assert left_open.preview()["warnings"] == [
+        {"id": "segment:0:1", "reason": "position_not_preserved", "items": ["1"]}
+    ]
+    page = member(left_open.commit().export("open.epub")[0], "1.xhtml")
+    assert '她看见了。<a epub:type="noteref"' in page
+
+
+def test_first_translation_places_objects_by_character(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    Path("config.yaml").write_text("language: {source: en, target: zh}\nllm: {preset: fake}\n")
+    path = write_book(
+        Path("book.epub"),
+        {"1.xhtml": '<p>Alice saw <img src="i.png" alt="x"/> and left.</p>'},
+        {"1.xhtml": "One"},
+    )
+    document = read_epub(str(path), "en", "zh")
+    store = WorkspaceStorage(translation_run_dir("state", document.title, "zh"))
+    store.init_from_document(document)
+    store.close()
+    book = wy.BookWorkspace.create(path, name="First")
+    assert next(book.editor().search("Alice")).unit.text.text == f"Alice saw {OBJECT}and left."
+    with pytest.raises(ValueError, match="Keep every image.*segment:0:0"):
+        retarget(book, "Alice", "爱丽丝看见后离开了。").preview()
+    with pytest.raises(ValueError, match="Expected 0 or 1 placeholder"):
+        retarget(book, "Alice", f"爱丽丝{OBJECT}看见{OBJECT}。")
+    first = retarget(book, "Alice", f"爱丽丝看见{OBJECT}后离开了。").commit()
+    saved = next(first.editor().search("Alice")).unit.target
+    assert saved and saved.text == f"爱丽丝看见{OBJECT}后离开了。" and not saved.unresolved
+    page = member(first.export("first.epub")[0], "1.xhtml")
+    assert re.search("看见<img[^>]*/>后离开了", page)
+    # The object alone can move, although the words stay the same.
+    moved = retarget(first, "Alice", f"{OBJECT}爱丽丝看见后离开了。").commit()
+    assert re.search("<p><img[^>]*/>爱丽丝看见后", member(moved.export("m.epub")[0], "1.xhtml"))
+
+
+def item(key, start, end, **fields):
+    mode = "point" if start == end else "range"
+    return {"id": key, "mode": mode, "source_start": start, "source_end": end, **fields}
+
+
+def saved_book(*segments):
+    from wenyi_core.editing.snapshot import Book
+
+    return Book(
+        terms={}, manifest={"chapters": []}, chapters={0: Chapter(index=0, segments=list(segments))}
+    )
+
+
+def edited(book, find, value):
+    from wenyi_core.editing.operations import apply_edits
+    from wenyi_core.editing.query import position_warnings
+    from wenyi_core.editing.units import SavedUnits
+
+    content = SavedUnits.from_book(book)
+    changes = content.editor.edit()
+    changes.replace(next(content.editor.search(find, side="target")), value)
+    after = book.branch()
+    apply_edits(after, content.compile(changes))
+    return after, position_warnings(book, after)
+
+
+@pytest.mark.parametrize("pdf", [False, True])
+def test_objects_between_continuations_keep_their_slice_and_storage(pdf):
+    marker = "〘object:f〙"
+    formula = item("f", 4, 4, relation="inline_object", marker=marker, protected=pdf)
+    key = "pdf_annotations" if pdf else "annotations"
+    book = saved_book(
+        Segment(
+            index=0,
+            source="Let ",
+            target=f"设{marker}",
+            meta={key: {"source_length": 16, "items": [formula]}},
+        ),
+        Segment(index=1, source="be positive.", target="为正数。", cont=True),
+    )
+    after, warnings = edited(book, "正数", "正整数")
+    first, second = after.chapters[0].segments
+    # Only the PDF bridge reads objects from the stored text.
+    assert first.target == (f"设{marker}" if pdf else "设")
+    assert second.target == "为正整数。" and not warnings
+    [row] = first.meta[key]["placements"]
+    assert (row["target_start"], row["target_end"], row["status"]) == (1, 1, "aligned")
+    assert book.chapters[0].segments[0].target == f"设{marker}"
+    # The rebuilt view finds the formula where the first slice ends.
+    after, _ = edited(after, "设", "令")
+    assert after.chapters[0].segments[0].target == (f"令{marker}" if pdf else "令")
+
+
+def test_word_styles_follow_an_edit_and_unsafe_ranges_are_refused():
+    from wenyi_core.text.alignment import target_digest
+
+    row = {"id": "s", "mode": "range", "target_start": 2, "target_end": 4, "status": "aligned"}
+    styles = {
+        "items": [item("s", 4, 8, bold=True)],
+        "placements": [row],
+        "target_digest": target_digest("他是真的好人"),
+    }
+    book = saved_book(
+        Segment(
+            index=0, source="He's real good.", target="他是真的好人", meta={"docx_styles": styles}
+        )
+    )
+    after, warnings = edited(book, "他", "那个人")
+    [moved] = after.chapters[0].segments[0].meta["docx_styles"]["placements"]
+    assert (moved["target_start"], moved["target_end"], moved["bold"]) == (4, 6, True)
+    assert not warnings
+    with pytest.raises(ValueError, match="span boundary: '的好'.*segment:0:0"):
+        edited(book, "的好", "的大好")
+
+
+def test_previews_share_change_rows_and_reject_empty_plans(tmp_path, finished):
+    path = write_book(tmp_path / "source.epub")
+    book = wy.Epub.open(path)
+    changes = book.editor().edit()
+    changes.replace(next(book.editor().search("Second")), "Third")
+    plan = book.edit(changes)
+    [change] = plan.preview()["changes"]
+    assert (change["before"], change["after"]) == ("Second.", "Third.")
+    revised = plan.commit()
+    assert revised.diff(book)["changes"] == [change]
+    toc = revised.edit()
+    toc.toc.insert("Notes", revised.spine[1])
+    [change] = toc.preview()["changes"]
+    assert change["id"] == "nav.xhtml"
+    assert [e["title"] for e in change["after"]][-1] == "Notes"
+    assert len(change["after"]) == len(change["before"]) + 1
+    saved = retarget(finished, "Second", "第二。").preview()["changes"]
+    assert all({"id", "before", "after"} <= row.keys() for row in [change, *saved])
+    for empty in (book.edit(), revised.edit(), finished.edit()):
+        for use in (empty.preview, empty.commit, empty.to_json):
+            with pytest.raises(ValueError, match="^This plan has no changes"):
+                use()
+
+
+def test_every_unsafe_location_is_named_at_once(tmp_path):
+    body = "<p>A <b>na</b>me.</p><p>name</p><p>Our <i>n</i>ame.</p>"
+    book = wy.Epub.open(write_book(tmp_path / "b.epub", {"c.xhtml": body}, {}))
+    changes = book.editor().edit()
+    for hit in book.editor().search("name"):
+        changes.replace(hit, "title")
+    with pytest.raises(ValueError) as error:
+        book.edit(changes)
+    first, second = str(error.value).splitlines()
+    assert "'name'" in first and "A name." in first and "c.xhtml:" in first
+    assert "Our name." in second

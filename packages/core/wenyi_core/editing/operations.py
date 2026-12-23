@@ -2,18 +2,21 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from copy import deepcopy
 from dataclasses import replace
 
+from ..formats.markup.objects import object_anchors
 from ..formats.markup.placements import PlacementRecord
 from ..models.document import SKIP_META_KEY, Segment
 from ..models.glossary import GlossaryTerm
-from .models import Decision, Edit, Resolution, TermEdit
+from ..text.alignment.objects import resolve_objects
+from .models import Decision, Edit, Placement, Resolution, TargetEdit, TermEdit
 from .snapshot import Book, segment_id
 
 
-def apply_edits(book: Book, operations: list[Edit], *, terms_only: bool = False) -> None:
-    targets = {}
+def apply_edits(book: Book, operations: Sequence[Edit], *, terms_only: bool = False) -> None:
+    targets: dict[str, TargetEdit] = {}
     for edit in operations:
         if isinstance(edit, TermEdit):
             _apply_term(book, edit)
@@ -34,7 +37,7 @@ def apply_edits(book: Book, operations: list[Edit], *, terms_only: bool = False)
                 raise ValueError("Unknown issue in this Review snapshot")
             book.decisions[f"review:{edit.review_id}:{edit.issue_id}"] = edit.model_dump()
         else:
-            targets[edit.id] = edit.target
+            targets[edit.id] = edit
     if targets:
         _apply_targets(book, targets)
 
@@ -54,13 +57,13 @@ def _apply_term(book: Book, edit: TermEdit) -> None:
         book.terms[edit.source] = replace(previous, **fields)
 
 
-def _apply_targets(book: Book, pending: dict[str, str]) -> None:
+def _apply_targets(book: Book, pending: dict[str, TargetEdit]) -> None:
     book.require_book()
     if any(key.startswith(("chapter:", "toc:")) for key in pending):
         book.manifest = deepcopy(book.manifest)
         titles = book.titles()
         for key in pending.keys() & titles.keys():
-            titles[key]["title_translated"] = pending.pop(key)
+            titles[key]["title_translated"] = pending.pop(key).target
     affected = {int(key.split(":")[1]) for key in pending if key.startswith("segment:")}
     for ci in affected & book.chapters.keys():
         chapter = book.chapters[ci].model_copy(deep=True)
@@ -72,45 +75,95 @@ def _apply_targets(book: Book, pending: dict[str, str]) -> None:
             groups[-1].append(segment)
         for group in groups:
             touched = False
+            placements = None
+            required = _placed_objects(group)
             for segment in group:
                 key = segment_id(ci, segment.index)
                 if key not in pending:
                     continue
                 if SKIP_META_KEY in segment.meta or not segment.source.strip():
                     raise ValueError(f"Cannot edit excluded segment: {key}")
-                target = pending.pop(key)
-                if target != segment.target:
-                    segment.target = target
+                edit = pending.pop(key)
+                if edit.placements is not None:
+                    placements = (placements or []) + edit.placements
+                if edit.target != segment.target:
+                    segment.target = edit.target
                     touched = True
-            if touched:
-                _place(group)
+            if touched or placements is not None:
+                try:
+                    _place(group, required, placements)
+                except ValueError as error:
+                    raise ValueError(f"{error} ({segment_id(ci, group[0].index)})") from None
     if pending:
         raise ValueError(f"Unknown edit location: {next(iter(pending))}")
 
 
-def _place(group: list[Segment]) -> None:
-    """Manual edits must not reuse stale offsets or invent positions for protected objects."""
-    first = group[0]
+def _resolve(group: list[Segment]):
+    return resolve_objects(
+        [s.target or "" for s in group],
+        object_anchors(PlacementRecord(group[0]).items),
+        "".join(s.source for s in group),
+    )
+
+
+def _placed_objects(group: list[Segment]) -> set[str]:
+    """Objects an edit must keep: all of a first translation's, else those with a position."""
+    objects = {anchor.id for anchor in object_anchors(PlacementRecord(group[0]).items)}
+    if not objects or not any(s.target for s in group):
+        return objects
+    resolved = _resolve(group)
+    placed = {row["id"] for row in resolved.placements}
+    placed |= {row["id"] for row in PlacementRecord(group[0]).positions("".join(resolved.targets))}
+    return objects & placed
+
+
+def _place(group: list[Segment], required: set[str], placements: list[Placement] | None) -> None:
+    """Store only positions the edit states. Never reuse stale offsets or invent new ones."""
+    record = PlacementRecord(group[0])
     source = "".join(s.source for s in group)
-    target = "".join(s.target or "" for s in group)
-    record = PlacementRecord(first)
-    found = []
-    for item in record.items:
-        if item.get("relation") == "inline_object":
-            if target.count(item["marker"]) != 1:
-                raise ValueError("Keep every protected object marker exactly once")
-        elif item.get("mode") == "range" and (item.get("source_start"), item.get("source_end")) == (
-            0,
-            len(source),
+    resolved = _resolve(group)
+    target = "".join(resolved.targets)
+    items = {item["id"]: item for item in record.items}
+    found = {row["id"]: row for row in resolved.placements}
+    carried = set(found)
+    stated = set()
+    for order, row in enumerate(placements or ()):
+        point = items.get(row.id, {}).get("mode") == "point"
+        if (
+            row.id not in items
+            or row.id in stated
+            or not row.start <= row.end <= len(target)
+            or point != (row.start == row.end)
         ):
-            found.append(
-                {
-                    "id": item["id"],
-                    "mode": "range",
-                    "status": "aligned",
-                    "method": "whole_segment",
-                    "target_start": 0,
-                    "target_end": len(target),
-                }
-            )
-    record.settle(source, target, found)
+            raise ValueError(f"Invalid position for {row.id}")
+        stated.add(row.id)
+        found[row.id] = {
+            "id": row.id,
+            "mode": items[row.id]["mode"],
+            "target_start": row.start,
+            "target_end": row.end,
+            "target_order": order,
+            "status": "aligned",
+            "method": "edited",
+        }
+    if required - (carried if record.keeps_markers else found.keys()):
+        raise ValueError(
+            "Keep every image, formula or other object of the paragraph: write U+FFFC (\ufffc) "
+            "once for each, in the order of the source"
+        )
+    for item in record.items:
+        whole = (item.get("source_start"), item.get("source_end")) == (0, len(source))
+        if item.get("mode") == "range" and whole and item["id"] not in found:
+            found[item["id"]] = {
+                "id": item["id"],
+                "mode": "range",
+                "status": "aligned",
+                "method": "whole_segment",
+                "target_start": 0,
+                "target_end": len(target),
+            }
+    if not record.keeps_markers:
+        for segment, text in zip(group, resolved.targets):
+            if segment.target is not None:
+                segment.target = text
+    record.settle(source, target, found.values())

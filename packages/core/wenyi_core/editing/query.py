@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 
+from ..formats.markup.placements import PlacementRecord
 from ..models.contexts import annotation_metadata
 from ..models.document import Segment
 from .snapshot import Book, segment_id
@@ -108,6 +109,39 @@ def differences(before: Book, after: Book) -> list[dict]:
         for key in dict.fromkeys([*old, *new])
         if old.get(key) != new.get(key)
     ]
+
+
+def position_warnings(before: Book, after: Book) -> list[dict]:
+    """Name the notes, links and styles whose position in a paragraph an edit left unknown.
+
+    Notes and links then move to the paragraph's end and styles are estimated or dropped.
+    """
+    warnings = []
+    for ci, chapter in after.chapters.items():
+        previous = before.chapters[ci]
+        if chapter is previous:
+            continue
+        for old, segment in zip(previous.segments, chapter.segments):
+            if segment == old:
+                continue
+            known = PlacementRecord(old).statuses()
+            record = PlacementRecord(segment)
+            statuses = record.statuses()
+            lost = [
+                item.get("marker_text") or item.get("source_text") or item["id"]
+                for item in record.items
+                if statuses.get(item["id"], "aligned") != "aligned"
+                and (old.target is None or known.get(item["id"]) == "aligned")
+            ]
+            if lost:
+                warnings.append(
+                    {
+                        "id": segment_id(ci, segment.index),
+                        "reason": "position_not_preserved",
+                        "items": lost,
+                    }
+                )
+    return warnings
 
 
 def describe(key: str, before, after) -> dict:

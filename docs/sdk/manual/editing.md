@@ -43,7 +43,7 @@ hit = next(h for h in editor.search("One") if h.unit.role == "title")
 changes = editor.edit()
 changes.replace(hit, "Opening")
 plan = book.edit(changes)
-print(plan.preview()["operations"])
+print(plan.preview()["changes"])
 revised = plan.commit("Rename the body heading")
 output = revised.export("repaired.epub")
 assert revised.verify(output)["verified"]
@@ -77,6 +77,8 @@ print(revised.id, revised.revision, revised.export("preview.txt"))
 ```
 
 Only targets are writable here. A term change never implicitly rewrites prose.
+A `￼` (U+FFFC) in a text stands for an image, a formula or a note. When `update`
+rewrites a whole paragraph, write one where each belongs, in order.
 Use `revised.publish()` to inspect a proposed merge, not to save a private revision.
 Approve the exact changes separately before supplying `confirm`. See
 [editing and revisions](../reference/editing.md) for restore, conflicts and recovery.
