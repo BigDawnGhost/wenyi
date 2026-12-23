@@ -10,7 +10,7 @@ from functools import cached_property
 from pathlib import Path
 from typing import Literal
 
-from ..formats.edit.text import Binding
+from ..formats.edit.epub import Binding
 from ..formats.edit.verification import compare_epub
 from ..text.editor import Editor, Edits, Problems
 from ..text.units import Unit

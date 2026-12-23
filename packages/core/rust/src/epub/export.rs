@@ -1387,6 +1387,7 @@ pub(crate) fn append_about(source: &Path, destination: &Path, page: &str) -> Res
     rewrite(
         &mut zip,
         destination,
+        None,
         |zip, href| {
             if href != about.opf {
                 return Ok(None);
@@ -1398,7 +1399,7 @@ pub(crate) fn append_about(source: &Path, destination: &Path, page: &str) -> Res
             about_edits(&text, &doc, &about.href, &mut edits);
             Ok(Some(replace_xml_nodes(&text, edits)))
         },
-        Some((&about.path, page)),
+        &[(&about.path, page.as_bytes())],
     )?;
     Ok(true)
 }
@@ -1435,10 +1436,11 @@ pub fn export(source: &Path, destination: &Path, mut options: Options) -> Result
     let extra = about
         .as_ref()
         .zip(options.about.as_deref())
-        .map(|(about, content)| (about.path.as_str(), content));
+        .map(|(about, content)| (about.path.as_str(), content.as_bytes()));
     rewrite(
         &mut zip,
         destination,
+        None,
         |zip, href| {
             let lower = href.to_ascii_lowercase();
             let is_package = lower.ends_with(".opf")
@@ -1469,7 +1471,7 @@ pub fn export(source: &Path, destination: &Path, mut options: Options) -> Result
             };
             Ok(updated)
         },
-        extra,
+        extra.as_slice(),
     )?;
     Ok(warnings)
 }

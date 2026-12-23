@@ -180,7 +180,7 @@ pub fn book_title(path: &Path, package: &Package) -> String {
         .into_owned()
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Toc {
     pub entry_id: String,
     pub toc_path: String,
@@ -319,91 +319,95 @@ pub fn ncx_points<'a, 'input>(
     points
 }
 
-fn toc_entries(zip: &mut Archive, paths: &[String]) -> Result<Vec<Toc>> {
+pub(super) fn toc_entries(zip: &mut Archive, paths: &[String]) -> Result<Vec<Toc>> {
     let mut out = Vec::new();
     for path in paths {
-        if zip.index_for_name(path).is_none() {
-            continue;
+        if zip.index_for_name(path).is_some() {
+            out.extend(toc_member(path, &read(zip, path)?));
         }
-        let bytes = read(zip, path)?;
-        let lower = path.to_ascii_lowercase();
-        let html = is_html(&lower);
-        let text = if html {
-            decode(&bytes)
-        } else {
-            decode_xml(&bytes)
-        };
-        let doc = if lower.ends_with(".ncx") || text.contains("navMap") || text.contains("<ncx") {
-            xml(&text).ok()
-        } else {
-            None
-        };
-        let ncx = lower.ends_with(".ncx")
-            || doc.as_ref().is_some_and(|doc| {
-                doc.root_element()
-                    .tag_name()
-                    .name()
-                    .eq_ignore_ascii_case("ncx")
-                    || doc.descendants().any(|n| n.has_tag_name("navMap"))
-            });
-        if ncx {
-            if let Some(doc) = doc {
-                out.extend(ncx_points(&doc).into_iter().enumerate().map(
-                    |(idx, (node, depth, parent))| {
-                        let title = node
-                            .children()
-                            .find(|n| n.has_tag_name("navLabel"))
-                            .and_then(|l| l.descendants().find(|n| n.has_tag_name("text")))
-                            .map(|n| {
-                                n.descendants()
-                                    .filter(|n| n.is_text())
-                                    .filter_map(|n| n.text())
-                                    .collect::<String>()
-                            })
-                            .unwrap_or_default();
-                        let href = node
-                            .children()
-                            .find(|n| n.has_tag_name("content"))
-                            .and_then(|n| n.attribute("src"))
-                            .unwrap_or("");
-                        Toc::new(
-                            path,
-                            idx,
-                            node.attribute("id").unwrap_or(""),
-                            parent,
-                            depth,
-                            "ncx",
-                            strip(&title).to_owned(),
-                            href,
-                        )
-                    },
-                ));
-            }
-        } else {
-            // Non-NCX navigation is HTML even when it has an unusual suffix.
-            let text = if html { text } else { decode(&bytes) };
-            let dom = Dom::parse(&text);
-            out.extend(nav_labels(&dom).into_iter().enumerate().map(
-                |(idx, (li, label, depth, parent))| {
+    }
+    Ok(out)
+}
+
+pub(super) fn toc_member(path: &str, bytes: &[u8]) -> Vec<Toc> {
+    let mut out = Vec::new();
+    let lower = path.to_ascii_lowercase();
+    let html = is_html(&lower);
+    let text = if html {
+        decode(bytes)
+    } else {
+        decode_xml(bytes)
+    };
+    let doc = if lower.ends_with(".ncx") || text.contains("navMap") || text.contains("<ncx") {
+        xml(&text).ok()
+    } else {
+        None
+    };
+    let ncx = lower.ends_with(".ncx")
+        || doc.as_ref().is_some_and(|doc| {
+            doc.root_element()
+                .tag_name()
+                .name()
+                .eq_ignore_ascii_case("ncx")
+                || doc.descendants().any(|n| n.has_tag_name("navMap"))
+        });
+    if ncx {
+        if let Some(doc) = doc {
+            out.extend(ncx_points(&doc).into_iter().enumerate().map(
+                |(idx, (node, depth, parent))| {
+                    let title = node
+                        .children()
+                        .find(|n| n.has_tag_name("navLabel"))
+                        .and_then(|l| l.descendants().find(|n| n.has_tag_name("text")))
+                        .map(|n| {
+                            n.descendants()
+                                .filter(|n| n.is_text())
+                                .filter_map(|n| n.text())
+                                .collect::<String>()
+                        })
+                        .unwrap_or_default();
+                    let href = node
+                        .children()
+                        .find(|n| n.has_tag_name("content"))
+                        .and_then(|n| n.attribute("src"))
+                        .unwrap_or("");
                     Toc::new(
                         path,
                         idx,
-                        dom.attr(li, "id").unwrap_or(""),
+                        node.attribute("id").unwrap_or(""),
                         parent,
                         depth,
-                        "nav",
-                        dom.text(label, " ", true),
-                        if dom.name(label) == "a" {
-                            dom.attr(label, "href").unwrap_or("")
-                        } else {
-                            ""
-                        },
+                        "ncx",
+                        strip(&title).to_owned(),
+                        href,
                     )
                 },
             ));
         }
+    } else {
+        // Non-NCX navigation is HTML even when it has an unusual suffix.
+        let text = if html { text } else { decode(bytes) };
+        let dom = Dom::parse(&text);
+        out.extend(nav_labels(&dom).into_iter().enumerate().map(
+            |(idx, (li, label, depth, parent))| {
+                Toc::new(
+                    path,
+                    idx,
+                    dom.attr(li, "id").unwrap_or(""),
+                    parent,
+                    depth,
+                    "nav",
+                    dom.text(label, " ", true),
+                    if dom.name(label) == "a" {
+                        dom.attr(label, "href").unwrap_or("")
+                    } else {
+                        ""
+                    },
+                )
+            },
+        ));
     }
-    Ok(out)
+    out
 }
 
 #[derive(Serialize)]

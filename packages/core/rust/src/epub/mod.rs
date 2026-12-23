@@ -2,6 +2,7 @@
 
 pub(crate) mod archive;
 pub(crate) mod dom;
+pub(crate) mod edit;
 pub(crate) mod export;
 pub(crate) mod extract;
 pub(crate) mod generate;

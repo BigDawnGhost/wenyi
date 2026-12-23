@@ -143,7 +143,7 @@ are relative to the repository root.
 | Whole-book review | `pipeline/review/review_workflow.py` coordinates sessions; `review_checkpoint.py`, `review_rounds.py`, `review_chunks.py`, and `review_results.py` separate recovery, decisions, execution, and result handling. |
 | Autofix | `pipeline/autofix/review_autofix.py` coordinates the separate publication service; `autofix_candidates.py`, `autofix_plan.py`, and `autofix_publish.py` separate candidates, the recoverable index, and writes to formal translations. |
 | Agents | `steps/agents/` implements the prompts and reply protocols behind the [public steps](#engine), the only modules that create agents. `review/` provides shared evidence, types, and run artifacts without depending on pipeline orchestration. |
-| EPUB / HTML | `formats/markup/` defines the annotation and segment state contracts, and its `placements.py` records where annotations and DOCX styles landed in a translation; `models/contexts.py` projects saved annotations into references for a model, and `text/ruby.py` owns the ruby notation. `packages/core/rust/` owns EPUB parsing, template backfill and EPUB 3 package generation. Python HTML handling and cross-format adapters remain in `formats/ingest/` and `formats/assemble/`. |
+| EPUB / HTML | `formats/markup/` defines the annotation and segment state contracts, and its `placements.py` records where annotations and DOCX styles landed in a translation; `models/contexts.py` projects saved annotations into references for a model, and `text/ruby.py` owns the ruby notation. `packages/core/rust/` owns EPUB parsing, template backfill, source edits and EPUB 3 package generation. Python HTML handling and cross-format adapters remain in `formats/ingest/` and `formats/assemble/`. |
 | DOCX | `formats/markup/docx_styles.py` owns pure style policy; DOCX readers and writers own parsing and document emission. |
 | Persistence | Domain services use `storage/protocol.py`. CLI uses `storage/file.py`; Desktop injects `storage/sqlite.py` for each project directory resolved through its catalog's registered library location; Web injects `apps/api/wenyi_api/storage_pg.py` for PostgreSQL state. |
 | Settings reconstruction | `config_rebuild.py` validates saved fields against the current Core schema; `packages/backend/wenyi_backend/config_rebuild.py` applies global/project scope. Each platform owns backup and replacement. |
@@ -287,7 +287,9 @@ policy and prompt-resource rules live in [pipeline development](pipeline.md).
 The crate lives in `packages/core/rust/`. `src/lib.rs` is the PyO3 boundary;
 `src/epub/` contains the engine, with `ingest.rs` and `extract.rs` for reading,
 `export.rs`, `generate.rs` and `html.rs` for writing, and shared modules for the
-archive, DOM, tokenizers, links and worker budget.
+archive, DOM, tokenizers, links and worker budget. `edit/` serves
+[versioned EPUB edits](versioned-workspaces.md#epub-source-and-translation): it inspects a book,
+replaces ranges of the source text and compares two editions.
 
 Core's private PyO3 extension opens the ZIP, reads OPF and NAV/NCX, builds XHTML
 trees, extracts paragraphs and notes, and groups them into logical chapters. The

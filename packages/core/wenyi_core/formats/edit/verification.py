@@ -1,13 +1,19 @@
-"""Compare actual EPUB members, independent of ZIP compression and timestamps."""
+"""Compare actual EPUB members, independent of ZIP compression and timestamps.
+
+The inventory reads both archives with Python's own ZIP implementation, so that a defect of the
+native renderer cannot confirm itself.
+"""
 
 from __future__ import annotations
 
-from collections import Counter
+import json
 from hashlib import sha256
 from zipfile import ZipFile
 
-from .epub import EPUB_MIMETYPE, _nodes, _parse, inspect_epub
-from .links import anchors
+from ..markup import _epub_native
+from .epub import inspect_epub
+
+EPUB_MIMETYPE = b"application/epub+zip"
 
 
 def _inventory(archive: ZipFile) -> dict[str, str]:
@@ -36,10 +42,6 @@ def unexpected_members(source: str, overrides: dict[str, bytes], candidate: str)
         for name in expected.keys() | observed.keys()
         if expected.get(name) != observed.get(name)
     )
-
-
-def _topology(nodes: list) -> list[tuple]:
-    return [(el.tag, len(el)) for el in nodes]
 
 
 def edit_changes(
@@ -75,58 +77,14 @@ def edit_changes(
 def compare_epub(before: str, after: str, reports: tuple[dict, dict] | None = None) -> dict:
     """Compare two archives. Pass their inspection reports when they already exist."""
     old, new = reports or (inspect_epub(before), inspect_epub(after))
-    changes = []
-    structural = []
-    lost = []
-    with ZipFile(before) as left, ZipFile(after) as right:
-        a, b = _inventory(left), _inventory(right)
-        modified = [name for name in a if name in b and a[name] != b[name]]
-        added = sorted(b.keys() - a.keys())
-        removed = sorted(a.keys() - b.keys())
-        for name in (*modified, *removed):
-            if name not in old["resources"]:
-                continue
-            try:
-                first = _nodes(_parse(left.read(name)))
-                second = _nodes(_parse(right.read(name))) if name in b else []
-            except ValueError:
-                structural.append(name)
-                continue
-            missing = Counter(key for el in first for key in anchors(el))
-            missing.subtract(key for el in second for key in anchors(el))
-            lost.extend({"resource": name, "anchor": key} for key in missing.elements())
-            if _topology(first) != _topology(second):
-                structural.append(name)
-                continue
-            for index, (x, y) in enumerate(zip(first, second)):
-                fields = [("text", x.text, y.text), ("tail", x.tail, y.tail)]
-                fields.extend(
-                    ("@" + attr, x.get(attr), y.get(attr))
-                    for attr in sorted(set(x.keys()) | set(y.keys()))
-                )
-                for field, previous, current in fields:
-                    if previous == current:
-                        continue
-                    changes.append(
-                        {
-                            "id": f"{name}:{index}:{field}",
-                            "resource": name,
-                            "node": index,
-                            "field": field,
-                            "before": previous,
-                            "after": current,
-                        }
-                    )
+    members = json.loads(_epub_native.epub_compare(before, after, old["resources"]))
     return {
-        "identical_members": not (added or removed or modified),
-        "added": added,
-        "removed": removed,
-        "modified_members": modified,
+        "identical_members": not any(
+            members[key] for key in ("added", "removed", "modified_members")
+        ),
+        **members,
         "spine_order_changed": old["spine"] != new["spine"],
         "navigation_changed": old["navigation"] != new["navigation"],
-        "anchors_removed": lost,
-        "structural_members": structural,
-        "total": len(changes),
-        "changes": changes,
+        "total": len(members["changes"]),
         "issues": new["issues"],
     }

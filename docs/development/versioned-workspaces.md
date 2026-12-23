@@ -7,7 +7,8 @@ The skill is not a sandbox: programs with local write access can bypass the CLI.
 
 **Current scope:** [SDK workspaces for local CLI projects](../sdk/manual/editing.md) and pre-prepare
 EPUB revisions. `wenyi_core/editing/` owns versions, merging and private workflows,
-`formats/edit/` handles the archive and XML, and `storage/workspace.py` handles local
+`formats/edit/` binds units to the [native EPUB engine](architecture.md#native-epub-engine),
+which reads and writes the archive and XML, and `storage/workspace.py` handles local
 persistence and recovery. Existing direct writes do not automatically become commits.
 Web and Desktop are outside this interface. The CLI ships the repository's `wenyi-editor`
 skill with task-specific references.
@@ -94,18 +95,22 @@ Unresolved term conflicts cannot be silently published.
 
 Before `prepare`, copy on write at the archive member level, replacing only changed XHTML,
 NAV, NCX or OPF members. Check links, anchors, notes, resources and reparsed chapter boundaries
-before delivering a new file. A changed source binds a new digest. Reusing translations
+before delivering a new file. An edit replaces only its own range of a member, so other
+markup, entities and line endings stay as written; an edited member in another encoding
+becomes UTF-8. A changed source binds a new digest. Reusing translations
 requires explicit migration. After Review, edit the project's translated titles and text so
 subsequent exports retain them.
 
 Source inspection includes page titles and navigation. Field edits target direct text,
-tails or existing links of parseable XML nodes. `formats/edit/navigation.py` binds base entry IDs to
+tails or existing links of parseable XML nodes. The engine binds base entry IDs to
 one tree and projects it relative to each NAV and NCX. Incremental edits require matching
 parents and destinations, not equal labels. Moves retain existing nodes; landmarks and page
 lists are not the contents tree. Only explicit replacement can add navigation members and
 OPF registrations when none are declared. New members share the same revision record as
-replacements; restoring an earlier version omits them. Preview and commit both reparse and
-compare links and hierarchy between the inspector and the native reader.
+replacements; restoring an earlier version omits them. Preview and commit both read the edited
+contents back with the parser used for translation and require the intended links and hierarchy.
+`formats/edit/verification.py` checks the delivered file with Python's own ZIP reader, so a
+defect of the native writer cannot confirm itself.
 
 Core joins saved internal destinations, chapter bindings, segment
 anchors and internal links. It does not guess titles by position or infer editorial errors
@@ -120,7 +125,7 @@ labels. Verify monolingual and bilingual backfill and repeated exports.
 
 `text/editor.py` works only on `Unit` and `RichText`, following the
 [content editing boundary](architecture.md#content-editing). Matches belong to one
-editor instance and use original character offsets. `formats/edit/text.py` binds
+editor instance and use original character offsets. `formats/edit/epub.py` binds
 units to XML `text` and `tail` fields; `editing/units.py` maps saved slices using
 the same paragraph boundaries as the document adapter. Saved positions of objects, notes
 and ranges become placeholders and spans of the target, so an edit elsewhere in the
