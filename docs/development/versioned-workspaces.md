@@ -13,6 +13,11 @@ persistence and recovery. Existing direct writes do not automatically become com
 Web and Desktop are outside this interface. The CLI ships the repository's `wenyi-editor`
 skill with task-specific references.
 
+Each fact has one home. The [SDK reference](../sdk/reference/editing.md) owns calls, result
+fields and limits. The skill owns judgment, order and approvals and only names the calls it
+needs. `skill install` adds the reference page to the skill as `references/api.md`, so an
+agent without this repository or a network reads the same text. Change the page, not a copy.
+
 Within `editing/`, `models.py` defines requests and revision records, `snapshot.py` freezes
 content and stable locations, `workspace.py` manages history and replay, `query.py` exposes
 facts and diffs, and `operations.py` applies explicit edits. `source.py`, `execution.py`
@@ -106,6 +111,8 @@ subsequent exports retain them.
 The prose and notes of a source stay as published. `Epub.edit` refuses them, however the
 change arrives, unless the plan states `allow_body`; that is for revising a finished edition,
 not for preparing a translation. Text outside every unit, such as ruby, counts as prose.
+The engine also refuses to redirect a manifest entry whose file exists: its page would leave
+the book without a change of text. An entry whose file is missing may be repaired.
 Inspection shows readings, note marks and objects the way the translation reader does and
 takes note marks from it, so agents see one notation and no second set of rules.
 

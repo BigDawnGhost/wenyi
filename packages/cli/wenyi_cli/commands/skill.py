@@ -1,6 +1,7 @@
 """Install the bundled editor skill without network access or implicit home writes."""
 
 import json
+import re
 from hashlib import sha256
 from importlib.resources import files
 from pathlib import Path
@@ -10,19 +11,32 @@ from wenyi_core.files.publish import PublishError, publish_bytes
 
 # What the last installation wrote, to tell an older release from a local edit.
 _RECEIPT = Path(".wenyi-install.json")
+# The SDK documentation owns this page; the skill carries it instead of repeating it.
+_API = Path("references/api.md")
+_API_PAGE = "docs/sdk/reference/editing.md"
+_DOCS = "https://github.com/BigDawnGhost/wenyi/blob/main/docs/sdk"
 
 
 def _skill_files() -> dict[Path, bytes]:
     resource = files("wenyi_cli")
+    checkout = None
     if not resource.joinpath("SKILL.md").is_file():
-        resource = Path(__file__).resolve().parents[4] / ".agents/skills/wenyi-editor"
+        checkout = Path(__file__).resolve().parents[4]
+        resource = checkout / ".agents/skills/wenyi-editor"
     references = {
         Path("references") / entry.name: entry.read_bytes()
         for entry in resource.joinpath("references").iterdir()
         if entry.is_file() and entry.name.endswith(".md")
     }
-    if not references:
+    if checkout is not None:
+        references[_API] = (checkout / _API_PAGE).read_bytes()
+    if _API not in references:
         raise FileNotFoundError("Missing wenyi-editor references")
+    # Its neighbors in the documentation are not installed with it.
+    page = references[_API].decode("utf-8")
+    page = re.sub(r"\]\(\.\./(?=\w)", f"]({_DOCS}/", page)
+    page = re.sub(r"\]\((?=[\w-]+\.md)", f"]({_DOCS}/reference/", page)
+    references[_API] = page.encode("utf-8")
     # Install the entry point only after its supporting files are in place.
     return {**references, Path("SKILL.md"): resource.joinpath("SKILL.md").read_bytes()}
 

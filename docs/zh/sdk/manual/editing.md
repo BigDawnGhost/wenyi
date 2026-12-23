@@ -75,9 +75,8 @@ revised = plan.commit("Check Alice")
 print(revised.id, revised.revision, revised.export("preview.txt"))
 ```
 
-这里的内容只允许改译文。改术语不会自动改正文。文本中的 `￼`（U+FFFC）代表图片、公式或脚注，
-用 `update` 重写整段时，在译文的相应位置按顺序各写一个。它代表什么，看 `unit.text.placeholders`
-中对应项的 `hint`，脚注的 `hint` 就是注文。日文词后面的 `〘たかなし〙` 是印在字上方的读音，
-检索时会跳过，不要写进译文。`revised.publish()` 预览写回正式项目的提案，
+这里的内容只允许改译文。改术语不会自动改正文。文本中的 `￼` 代表图片、公式或脚注，
+日文词后面的 `〘たかなし〙` 是印在字上方的读音。怎样保留前者、为什么不能把后者写进译文，
+见[参考页](../reference/editing.md#editor)。`revised.publish()` 预览写回正式项目的提案，
 不是保存私有版本。单独确认实际修改后才能传入 `confirm`。恢复、冲突和中断处理见
 [编辑与版本](../reference/editing.md)。

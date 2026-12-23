@@ -16,7 +16,7 @@ for the installed version's syntax.
 |---|---|---|
 | `info` | `--json` | CLI and Core versions and the matching Python executable (`null` for a bundled binary). |
 | `skill install` | `--into DIR` | Install or update `wenyi-editor` offline. Files changed locally are never overwritten; the command then writes nothing. |
-| `parse` | `INPUT [--json]` | Cache the source parse. JSON includes source digest, split strategy and chapters. |
+| `parse` | `INPUT [--json]` | Cache the source parse. JSON includes source digest, split strategy and chapters with their paragraph and character counts. |
 | `prepare` | `INPUT` | Preparation only; may call models. |
 | `translate` | `INPUT`, [translation options](../guide/cli.md#translation-options) | Full workflow or one chapter; repeat to resume. |
 | `review` | `INPUT`, `--autofix/--no-autofix` | Whole-book Review with optional override of publication. |

@@ -90,6 +90,7 @@ def register_workflows_commands(app: typer.Typer, context: ContextAccessor) -> N
                                         "title": c.title,
                                         "href": c.href,
                                         "paragraphs": len(c.text_segments),
+                                        "characters": sum(len(s.source) for s in c.text_segments),
                                         "toc_entry_id": c.meta.get("toc_entry_id"),
                                     }
                                     for c in document.chapters

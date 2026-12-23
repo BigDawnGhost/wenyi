@@ -26,6 +26,18 @@ A dictionary may need a thematic index and alphabetical reading order. A paralle
 edition may intentionally repeat a passage in another language. These are reasons
 to examine the edition, not templates to impose.
 
+## Weigh traces of conversion
+
+Converted files often share some traces. Each needs a judgment, not a cleanup:
+
+- **A page title that is a file name** does not affect the translation. Repair it if the user
+  wants a tidy file.
+- **Pages after the last contents entry**, often advertisements, are translated with the last
+  chapter. Tell the user; pages cannot be removed here.
+- **A page list (`pageList`, `page-map.xml`)** holds the page numbers of the printed book.
+  Keep it.
+- **A page with only a heading** may be an intended part divider. Compare it with the outline.
+
 ## Judge the result from three perspectives
 
 - **Continuous reading:** Text appears in order without accidental gaps or repetition.

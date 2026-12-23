@@ -17,7 +17,7 @@ class CoreDependencyHook(MetadataHookInterface):
 
 
 class EditorSkillHook(BuildHookInterface):
-    """Ship the repository skill in both the sdist and direct wheel builds."""
+    """Ship the repository skill and its API reference in the sdist and direct wheel builds."""
 
     def initialize(self, version, build_data):
         root = Path(self.root)
@@ -28,3 +28,5 @@ class EditorSkillHook(BuildHookInterface):
                 build_data["force_include"][str(path)] = (
                     "wenyi_cli/" + path.relative_to(skill).as_posix()
                 )
+            reference = root.parent.parent / "docs/sdk/reference/editing.md"
+            build_data["force_include"][str(reference)] = "wenyi_cli/references/api.md"

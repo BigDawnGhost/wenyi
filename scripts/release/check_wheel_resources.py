@@ -33,8 +33,12 @@ def verify_licenses(
 
 def verify_editor_skill(read: Callable[[str], bytes]) -> None:
     skill = ROOT / ".agents/skills/wenyi-editor"
-    for path in (skill / "SKILL.md", *sorted(skill.glob("references/*.md"))):
-        name = "wenyi_cli/" + path.relative_to(skill).as_posix()
+    expected = {
+        "wenyi_cli/" + path.relative_to(skill).as_posix(): path
+        for path in (skill / "SKILL.md", *sorted(skill.glob("references/*.md")))
+    }
+    expected["wenyi_cli/references/api.md"] = ROOT / "docs/sdk/reference/editing.md"
+    for name, path in expected.items():
         if read(name) != path.read_bytes():
             raise ValueError(f"wenyi-cli: incorrect contents of {name}")
 

@@ -16,7 +16,7 @@
 |---|---|---|
 | `info` | `--json` | CLI、Core 版本及对应的 Python 解释器路径（独立打包版为 `null`）。 |
 | `skill install` | `--into DIR` | 离线安装或更新 `wenyi-editor`。有文件被本地改过时不覆盖，也不写入任何文件。 |
-| `parse` | `INPUT [--json]` | 缓存原文解析，JSON 含源文件摘要、分章方式和章节清单。 |
+| `parse` | `INPUT [--json]` | 缓存原文解析，JSON 含源文件摘要、分章方式，以及带段落数和字符数的章节清单。 |
 | `prepare` | `INPUT` | 仅准备，可能调用模型。 |
 | `translate` | `INPUT`、[翻译参数](../guide/cli.md#translation-options) | 全流程或单章翻译，重复执行续跑。 |
 | `review` | `INPUT`、`--autofix/--no-autofix` | 全书审校，可覆盖发布设置。 |

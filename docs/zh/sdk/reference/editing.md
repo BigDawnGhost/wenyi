@@ -46,22 +46,56 @@ wy.Epub.compare(before, after)
 epub.export(output)
 ```
 
-`state_dir=None` 只保留临时历史。`spine` 中每页提供 `href`、`units`、`headings`、`anchors`、
-`incoming` 和 `outgoing`。`toc` 按前序列出第一棵非空阅读器目录，`navigation` 包含所有目录。
-`links` 和 `issues` 提供事实，不判断落点是否符合编辑意图。编辑器分别保留 `title`、
-`page-title`、`navigation` 和 `metadata` 的位置，不模拟 CSS 渲染。
-读音、脚注和对象的写法与 [`read`](documents.md) 一致：占位符的 `hint` 是注文，或对象的原始标记。
+`state_dir=None` 只保留临时历史。要在以后继续，请选定一个私有文件夹，下次与同一原书一起传入；
+首次提交时才会创建它。版本 0 就是原书。`resources` 列出可以编辑的成员：先是包文档（OPF），
+然后是目录文件和各页面。`links` 和 `issues` 提供事实，不判断落点是否符合编辑意图。
 
-将当前视图的原文侧 `Edits` 传给 `edit`。角色为 `body` 或 `note` 的文字，以及不属于任何单元的文字，
-没有 `allow_body=True` 时拒绝修改；计划会记录这一选择。目录操作为 `plan.toc.insert(title, destination,
-parent=None, index=None)`、`update(entry, title=..., destination=...)`、
-`move(entry, parent=..., index=None)`、`remove(entry, subtree=False)` 和接受嵌套
-`TocEntry` 的 `replace(entries)`。目标可以是页面、自带锚点的单元，或解码后的容器路径加可选片段。
-局部操作要求各目录层级和目标一致；只有整树替换能新建缺失目录。
-底层 `plan.set_field(resource, node, field, expected=..., value=...)` 支持 `text`、
-`tail`、`href` 和 `src`。OPF 和目录的字段修改不能与树操作混在同一批。
-`verify` 比对临时生成或指定文件的全部解压成员并重新解析，需核对 `verified`、
-`unexpected_members` 和 `remaining_issues`。
+`spine` 中每页提供 `href`、`title`、`units`、`headings`、`anchors`、`incoming` 和 `outgoing`。
+`incoming` 包含 OPF 中的清单条目，所以没有其他链接指向的页面也有一条。`navigation` 包含所有目录的
+条目，`toc` 按前序列出第一棵非空目录。每个条目带有 `id`、`title`、`kind`（`nav` 或 `ncx`）、
+`depth`、`parent_index`、`destination`、`fragment` 和 `page`；落点不在 spine 中时 `page` 为 `None`。
+
+编辑器把不同位置的相同文字分开保留，不模拟 CSS 渲染：
+
+| `role` | 文字 | 能否修改 |
+| --- | --- | --- |
+| `title` | 页面内的 `h1` 到 `h6` 标题 | 能 |
+| `navigation` | 目录、地标和页码表的标签 | 能 |
+| `page-title` | 页面的 `<title>`。Wenyi 分章和给章节命名时都不用它。 | 能 |
+| `metadata` | 书名、人名、简介、主题、出版社和版权信息 | 能 |
+| `body`、`note` | 正文；标明为脚注或尾注的内容 | 需要 `allow_body=True` |
+
+读音、脚注和对象的写法与 [`read`](documents.md) 一致：占位符的 `hint` 是注文，或对象的原始标记，
+`data["kind"]` 说明是哪一种。`wy.read(path)` 还能看到 Wenyi 会翻译的章节及其全文：
+每个单元的 `meta` 写有所属章节。
+
+将当前视图的原文侧 `Edits` 传给 `edit`。受保护的文字，以及不属于任何单元的文字，
+没有 `allow_body=True` 时拒绝修改；计划会记录这一选择。
+
+| 修改目录 | 作用 |
+| --- | --- |
+| `plan.toc.insert(title, destination, parent=None, index=None)` | 在同级条目中从零计数的位置插入，省略位置时放在末尾 |
+| `plan.toc.update(entry, title=..., destination=...)` | 修改标签或落点 |
+| `plan.toc.move(entry, parent=..., index=None)` | 连同子条目一起移动，`parent=None` 表示顶层 |
+| `plan.toc.remove(entry, subtree=False)` | 删除条目，不会删除正文；有子条目时需要 `subtree=True` |
+| `plan.toc.replace(entries)` | 用嵌套的 `TocEntry` 替换**整棵**目录 |
+
+目标可以是页面、自带锚点的单元，或解码后的容器路径加可选的 `fragment`（不带 `#`）。
+每次修改都会写入所有目录文件。除 `replace` 外，各目录的层级和目标必须一致。只有 `replace`
+能新建缺失的目录，但它不保留标签内的标记。
+
+`plan.set_field(resource, node, field, expected=..., value=...)` 修改同一视图的 `nodes(resource)`
+列出的一处 `text`、`tail`、`href` 或 `src`。链接相对于该资源，而且必须指向 EPUB 内的文件。
+OPF 和目录文件的字段修改不能与 `plan.toc` 放在同一版本。
+
+**不支持：** 增加、删除、重排、拆分或合并页面，清空文字，以及修改其他属性、样式或脚本。
+清单条目只有在文件缺失时才能改指向，否则原来的页面会从书中消失。
+
+`plan.preview()` 返回 `changes`、`operations`、与 `issues` 格式相同的 `remaining_issues`，
+以及 Wenyi 对结果的分章 `chapters`（`index`、`title`、`href`）。修改目录时，
+`navigation_before` 和 `navigation` 用上面的字段列出全部条目，其中 `page` 是路径。
+`verify` 将临时生成或指定文件的全部解压成员与此版本比对，并重新解析。它返回 `verified`、
+`unexpected_members`、`remaining_issues`、`chapter_count`、`revision` 和 `source_sha256`。
 
 ## BookWorkspace
 
@@ -87,14 +121,15 @@ wy.BookWorkspace.recover(source, config="config.yaml")
 `editor()` 把分成几片翻译的长段落显示为一个单元，修改方式与普通段落相同：计划按完整的句子
 把新译文分配给各片，并写明每片的文字。只能提交译文侧的修改。`title_groups` 提供已保存的链接和落点。
 `glossary` 是独立的 `Glossary` 副本。持久化修改用 `plan.glossary.add(source, target, **fields)`、
-`update(source, **fields)` 和 `delete(source)`。`review` 为 `None` 或带 `summary`、`issues`、
+`update(source, **fields)` 和 `delete(source)`。`update` 只改传入的字段，`aliases` 会替换整个列表。
+`review` 为 `None` 或带 `summary`、`issues`、
 `unresolved` 的快照。逐项核对 `unit`、`reasons`、`snapshot_target` 和 `current_target`。
 `plan.resolve(issue, decision=..., reason=...)` 记录 `accepted`、`dismissed` 或 `deferred`，
 不自动改译文。`plan.decide(topic, decision, reason=..., exceptions=(), evidence=())`
 用位置 ID 记录依据。`decisions` 留在工作副本内，不进入模型提示词或正式项目。
 
 `run` 须显式传入 `allow_model=True` 才运行 `translate` 或全书 `review`，只有审校可以请求
-Autofix。`runs` 包含中断尝试；`report` 读取流程版本或版本零保存的原审校结果。
+Autofix。用相同的输入、版本、设置和参数再次调用，会接着中断的那次继续。`runs` 包含中断尝试；`report` 读取流程版本或版本零保存的原审校结果。
 `publish` 和 `undo` 默认只预览。得到明确批准后，保持选择不变，把返回的 `approval` 作为
 `confirm` 再次调用。遇到冲突不要自动换新确认值重试。
 同一工作副本可以反复发布，只有在上次发布之后被别人改过的位置才会冲突。`only` 中已发布的位置
@@ -110,4 +145,5 @@ Autofix。`runs` 包含中断尝试；`report` 读取流程版本或版本零保
 先核对预览，再用 `plan.commit(summary)` 获得新的固定视图。
 `plan.to_json()` 和 `book.load_plan(data)` 交换确定的操作，不保存查询。
 `book.handoff()` 包含私人书籍内容，不是备份。`history()` 列出历史，`at(n)` 读取旧版本，
-`diff()` 与版本零比较，`restore(n)` 追加恢复记录。导出不覆盖已有文件，以返回的路径或路径元组为准。
+`diff()` 与版本零比较，`restore(n)` 追加恢复记录。导出不会覆盖文件：
+`book.epub` 已存在时，结果写入 `book (1).epub`。以返回的路径或路径元组为准。

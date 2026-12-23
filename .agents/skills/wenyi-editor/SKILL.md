@@ -14,8 +14,10 @@ Review. PDF parsing may send the file to a service and also needs explicit permi
 
 For custom editing use `import wenyi_core as wy`. `wenyi info --json` identifies the
 matching Python executable. If null (bundled CLI), use a separate matching `wenyi-core`
-installation. Check public signatures, not internal modules. Neither `epub` nor `workspace`
-is a CLI command. Never access Web/Desktop data, internal stores or raw ZIP members.
+installation. The [API reference](references/api.md) lists every call, result and limit; in a
+Wenyi checkout it is `docs/sdk/reference/editing.md`. Read the section you need before the
+first call instead of probing objects or reading internal modules. Neither `epub` nor
+`workspace` is a CLI command. Never access Web/Desktop data, internal stores or raw ZIP members.
 
 **Start with the intended reading experience, not a list of errors.** Wenyi reports
 structure and enforces safe edits. You decide whether navigation, hierarchy and content

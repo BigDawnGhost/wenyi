@@ -51,26 +51,64 @@ wy.Epub.compare(before, after)
 epub.export(output)
 ```
 
-`state_dir=None` keeps temporary history. `spine` pages expose `href`, `units`,
-`headings`, `anchors`, `incoming` and `outgoing`. `toc` is the first nonempty reader
-tree in preorder. `navigation` includes all trees. `links` and `issues` report facts,
-not whether a destination is editorially correct. The editor includes independent
-`title`, `page-title`, `navigation` and `metadata` locations. It does not render CSS.
-Readings, notes and objects appear as [`read`](documents.md) shows them: the `hint` of a
-placeholder holds the text of a note or the markup of an object.
+`state_dir=None` keeps temporary history. To continue later, choose a private folder and
+pass it again with the same original; it appears with the first commit. Revision 0 is the
+original file. `resources` lists the members that can be edited: the package document (OPF)
+first, then contents files and pages. `links` and `issues` report facts, not whether a
+destination is editorially correct.
 
-Pass source-side `Edits` from this exact view to `edit`. Text with the role `body` or `note`,
-and text outside every unit, is refused without `allow_body=True`; the plan records that
-choice. Use `plan.toc.insert(title,
-destination, parent=None, index=None)`, `update(entry, title=..., destination=...)`,
-`move(entry, parent=..., index=None)`, `remove(entry, subtree=False)` or
-`replace(entries)` with nested `TocEntry` values. Use a page, anchored unit or decoded
-archive path and optional fragment. Local operations require matching tree shapes and
-destinations. Only whole-tree replacement can create missing navigation. Low-level
-`plan.set_field(resource, node, field, expected=..., value=...)` supports `text`,
-`tail`, `href` and `src`. Separate OPF or navigation field changes from tree edits.
-`verify` checks the rendered or supplied file's uncompressed members and reparses it;
-inspect `verified`, `unexpected_members` and `remaining_issues`.
+`spine` pages expose `href`, `title`, `units`, `headings`, `anchors`, `incoming` and
+`outgoing`. `incoming` includes the manifest entry in the OPF, so a page that nothing else
+links to has one. `navigation` holds the entries of all contents trees, `toc` the first
+nonempty tree in preorder. An entry has `id`, `title`, `kind` (`nav` or `ncx`), `depth`,
+`parent_index`, `destination`, `fragment` and `page`, which is `None` outside the spine.
+
+The editor keeps equal texts at different places apart and does not render CSS:
+
+| `role` | Text | Editable |
+| --- | --- | --- |
+| `title` | Headings `h1` to `h6` in a page | yes |
+| `navigation` | Labels of contents, landmarks and page lists | yes |
+| `page-title` | `<title>` of a page. Wenyi uses it neither to divide nor to name chapters. | yes |
+| `metadata` | Title, people, description, subjects, publisher and rights of the book | yes |
+| `body`, `note` | Prose; footnotes and endnotes marked as such | only with `allow_body=True` |
+
+Readings, notes and objects appear as [`read`](documents.md) shows them: the `hint` of a
+placeholder holds the text of a note or the markup of an object, and `data["kind"]` says
+which it is. `wy.read(path)` also shows the chapters Wenyi would translate, with their text:
+each unit names its chapter in `meta`.
+
+Pass source-side `Edits` from this exact view to `edit`. Protected text, and text outside
+every unit, is refused without `allow_body=True`; the plan records that choice.
+
+| Change the contents | Effect |
+| --- | --- |
+| `plan.toc.insert(title, destination, parent=None, index=None)` | Adds an entry at a zero-based position among its siblings, or at the end |
+| `plan.toc.update(entry, title=..., destination=...)` | Changes a label or landing |
+| `plan.toc.move(entry, parent=..., index=None)` | Moves an entry with its children; `parent=None` is the top level |
+| `plan.toc.remove(entry, subtree=False)` | Removes an entry, never prose; one with children needs `subtree=True` |
+| `plan.toc.replace(entries)` | Replaces the **entire** tree with nested `TocEntry` values |
+
+A destination is a page, a unit with its own anchor, or a decoded archive path with an
+optional `fragment` without `#`. Each change is written to all contents files. All but
+`replace` require these to agree in shape and destinations. Only `replace` can create missing
+navigation, but it does not keep the markup of labels.
+
+`plan.set_field(resource, node, field, expected=..., value=...)` changes one `text`, `tail`,
+`href` or `src` that `nodes(resource)` of the same view lists. Links are relative to that
+resource and must lead to a file in the EPUB. Changes to fields of the OPF or a contents file
+need a separate revision from `plan.toc`.
+
+**Not supported:** adding, removing, reordering, splitting or joining pages, emptying a text,
+and editing other attributes, styles or scripts. A manifest entry can be redirected only if
+its file is missing, because its page would otherwise leave the book.
+
+`plan.preview()` returns `changes`, `operations`, `remaining_issues` as in `issues`, and
+`chapters` (`index`, `title`, `href`) as Wenyi would divide the result. If the contents
+change, `navigation_before` and `navigation` list all entries with the fields above, with a
+path as `page`. `verify` compares the uncompressed members of the rendered or supplied file
+with this revision and reads it again. It returns `verified`, `unexpected_members`,
+`remaining_issues`, `chapter_count`, `revision` and `source_sha256`.
 
 ## BookWorkspace
 
@@ -98,7 +136,8 @@ Edit it like any other: the plan divides the new text among the slices after who
 sentences and states the text of each. Commit target changes only. `title_groups`
 reports saved links and landings. `glossary` is a detached `Glossary`. Use
 `plan.glossary.add(source, target, **fields)`, `update(source, **fields)` and
-`delete(source)` to persist changes. `review` is `None` or a snapshot with `summary`,
+`delete(source)` to persist changes. `update` changes only the supplied fields; `aliases`
+replaces the whole list. `review` is `None` or a snapshot with `summary`,
 `issues` and `unresolved`. Check each finding's `unit`, `reasons`, `snapshot_target`
 and `current_target`. `plan.resolve(issue, decision=..., reason=...)` records
 `accepted`, `dismissed` or `deferred` without changing a translation. `plan.decide(topic,
@@ -106,7 +145,8 @@ decision, reason=..., exceptions=(), evidence=())` records rationale with locati
 `decisions` stays private, outside model prompts and publication.
 
 `run` requires explicit `allow_model=True` for `translate` or whole-book `review`.
-Only Review can request Autofix. `runs` includes interrupted attempts; `report` reads
+Only Review can request Autofix. Repeating an interrupted call with the same input, revision,
+settings and arguments continues it. `runs` includes interrupted attempts; `report` reads
 a workflow revision or the original review at revision zero. `publish` and `undo`
 preview first. Only after explicit approval repeat with the same selection and the
 returned `approval` as `confirm`. Never retry a conflict with a new token automatically.
@@ -129,4 +169,5 @@ pinned view.
 `plan.to_json()` and `book.load_plan(data)` exchange exact operations, not queries.
 `book.handoff()` includes private content, not a backup. `history()` lists revisions,
 `at(n)` reads one, `diff()` compares to zero and `restore(n)` appends a restore.
-Exports never overwrite existing files. Use the returned path or tuple of paths.
+Exports never overwrite: if `book.epub` exists, the result is `book (1).epub`. Use the
+returned path or tuple of paths.

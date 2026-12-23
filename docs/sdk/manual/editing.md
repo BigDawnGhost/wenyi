@@ -82,11 +82,9 @@ print(revised.id, revised.revision, revised.export("preview.txt"))
 ```
 
 Only targets are writable here. A term change never implicitly rewrites prose.
-A `￼` (U+FFFC) in a text stands for an image, a formula or a note. When `update`
-rewrites a whole paragraph, write one where each belongs, in order. What it stands for is
-the `hint` of the matching item in `unit.text.placeholders`: for a note, its text. A
-`〘たかなし〙` after a Japanese word is the pronunciation printed above it. Searches skip
-it, and it does not belong in a translation.
+A `￼` in a text stands for an image, a formula or a note, and `〘たかなし〙` after a Japanese
+word is the pronunciation printed above it. The [reference](../reference/editing.md#editor)
+explains how to keep the first and why the second does not belong in a translation.
 Use `revised.publish()` to inspect a proposed merge, not to save a private revision.
 Approve the exact changes separately before supplying `confirm`. See
 [editing and revisions](../reference/editing.md) for restore, conflicts and recovery.

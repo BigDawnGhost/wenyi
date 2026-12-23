@@ -21,21 +21,21 @@ Use `plan.decide(topic, decision, reason=reason, evidence=[unit.id])` for editor
 reasoning, not model instructions. Inspect `plan.preview()["changes"]`
 and `["warnings"]`: `position_not_preserved` names notes, links or styles the edit displaced.
 Prefer precise replacements there, or place the note with `￼`. After approval
-use `new = plan.commit(summary)`. `new.diff()` compares against the frozen baseline.
-On conflict or missing receipt, inspect history and actual content before retrying.
+use `new = plan.commit(summary)` and check `new.diff()`. On conflict or missing receipt,
+inspect history and actual content before retrying.
 
 `new.export(destination, bilingual=True)` returns the actual paths of both previews.
-Compare the requested editions. `new.restore(n)` appends an earlier view without
-removing later history or charges. For offline review, `plan.to_json()` records exact
-changes for `workspace.load_plan(data)`. `workspace.handoff()` includes private book text;
-only share it on explicit request. Neither export nor commit publishes to the project.
+Compare the requested editions. `new.restore(n)` does not refund charges. For offline review
+use `plan.to_json()`. Share `workspace.handoff()`, which includes private book text, only on
+explicit request. Neither export nor commit publishes to the project. See the
+[API reference](api.md#bookworkspace) for each call.
 
 ## Separate approvals
 
 - Only after explicit cost approval: `workspace.run("translate", allow_model=True)` or
   `workspace.run("review", allow_model=True)`. Use `autofix=True` only when requested.
-  Inspect `workspace.runs()` for interrupted attempts and `new.report()` on a workflow
-  revision. A retry must use the same input, revision, settings and arguments.
+  Inspect `workspace.runs()` for interrupted attempts before a retry, and `new.report()`
+  on a workflow revision.
 - `proposal = new.publish()` only previews. Optionally pass `only=[location_id, ...]`.
   Present changes, warnings and conflicts. Stop on any conflict: somebody else changed that
   location since this workspace last published it. Repeated publication is normal. Only after the user

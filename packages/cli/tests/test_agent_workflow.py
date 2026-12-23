@@ -1,6 +1,7 @@
 """Supervise the official workflow in the CLI; customize content through the SDK."""
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -35,6 +36,7 @@ def test_cli_supervision_and_sdk_publication(source):
         assert CliRunner().invoke(app, [group, "--help"]).exit_code != 0
     parsed = json.loads(cli("parse", source, "--json"))
     assert parsed["chapters"][0]["paragraphs"] == 1
+    assert parsed["chapters"][0]["characters"] == len("Ada and Ben.")
     with pytest.raises(ValueError, match="No initialized"):
         wy.BookWorkspace.create(source, name="Early")
     cli("prepare", source)
@@ -123,6 +125,25 @@ def test_installed_skill_is_complete_and_never_overwrites(source):
         name = reference.relative_to(root)
         assert name.as_posix() in path.read_text(encoding="utf-8")
         assert (path.parent / name).read_bytes() == reference.read_bytes()
+    # The API reference is the page of the SDK documentation; no second copy is maintained.
+    assert not (root / "references/api.md").exists()
+    page = (path.parent / "references/api.md").read_text(encoding="utf-8")
+    source_page = root.parents[2] / "docs/sdk/reference/editing.md"
+    assert re.sub(r"\]\([^)]*\)", "", page) == re.sub(
+        r"\]\([^)]*\)", "", source_page.read_text(encoding="utf-8")
+    )
+    # Every link in the installed files opens: beside it, or on the web.
+    for file in path.parent.rglob("*.md"):
+        text = file.read_text(encoding="utf-8")
+        for target in re.findall(r"\]\(([^)]*)\)", text):
+            if target.startswith("https://"):
+                assert (root.parents[2] / target.split("/blob/main/")[1].split("#")[0]).is_file()
+                continue
+            name, _, anchor = target.partition("#")
+            linked = file.parent / name if name else file
+            assert linked.is_file(), f"{file.name}: {target}"
+            headings = re.findall(r"^#+ (.*)$", linked.read_text(encoding="utf-8"), re.M)
+            assert not anchor or anchor in {h.lower().replace(" ", "-") for h in headings}
     cli(*args)
     customized = path.parent / references[-1].relative_to(root)
     customized.write_text("custom")

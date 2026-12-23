@@ -11,12 +11,10 @@ intentional. A brief page title can be correct. When a line could be an epigraph
 speaker label or running header, compare nearby sections before changing it.
 
 Preserve verse lines, table cells, inline emphasis, captions, ruby and note anchors.
-A `￼` (U+FFFC) stands for an image, a formula or a note. Replacing other words keeps it in
-place. When `update` rewrites the whole text, write each one where it belongs, in order.
-`unit.text.placeholders` lists them in that order: `hint` holds the text of a note or the
-markup of an object, and `data["kind"]` says which it is.
-When `unit.text.readings` is true, `小鳥遊〘たかなし〙` means that たかなし is printed above
-小鳥遊. Use it to tell names apart. Never copy the brackets into a translation.
+A `￼` stands for an image, a formula or a note. Replacing other words keeps it in place; a
+rewrite must place each one where it belongs. Read its `hint` before deciding where. In
+`小鳥遊〘たかなし〙` the brackets hold the printed pronunciation. Use it to tell names apart,
+never copy it into a translation. The [API reference](api.md#editor) has the exact rules.
 Continuation segments can belong to a single logical paragraph. Check neighboring
 slices, do not invent new segment IDs. Inspect exported
 placements and note return paths; flag unsupported layout changes instead of flattening

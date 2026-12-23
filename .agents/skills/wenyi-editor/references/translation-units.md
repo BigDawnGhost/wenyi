@@ -6,9 +6,13 @@ Wenyi summarize and translate together? A correct answer to one need not answer 
 Ordinary EPUBs use usable top-level TOC destinations for chapter boundaries. Wenyi may
 retain an opening unit before the first destination or fall back to spine resources.
 Nested labels are not necessarily separate chapters. A two-part novel with nested chapters
-may yield two large units despite excellent navigation. Check the actual dry-run chapter
-list or saved chapters. Explain tradeoffs; ask before changing editorial hierarchy to
-influence translation. Do not flatten a valid TOC to meet a numerical target.
+may yield two large units despite excellent navigation. **Look at the actual division before
+discussing hierarchy**: `wy.read(path)` returns every unit Wenyi would translate, with its
+chapter in `unit.meta`, without a model or a project. Pages after the last contents entry,
+such as advertisements, belong to the last chapter there. `wenyi parse INPUT --json` counts
+the paragraphs and characters of each chapter, and a source plan previews its `chapters`.
+Explain tradeoffs; ask before changing editorial hierarchy to influence translation. Do not
+flatten a valid TOC to meet a numerical target.
 
 For initialized projects pin a revision as described in [workflow](workflow.md):
 
