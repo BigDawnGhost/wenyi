@@ -6,8 +6,9 @@ from collections import defaultdict
 from collections.abc import Iterable
 from copy import deepcopy
 from dataclasses import dataclass, field
+from difflib import get_close_matches
 from functools import cached_property
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Literal
 
 from ..formats.edit.epub import Binding
@@ -64,6 +65,24 @@ class NavigationEntry:
     page: Page | None = field(repr=False)
 
 
+def _navigation(rows: Iterable[dict], spine: Iterable[str]) -> list[dict]:
+    """Name directory entries by the fields of ``NavigationEntry``; ``page`` is a path."""
+    pages = set(spine)
+    return [
+        {
+            "id": row["entry_id"],
+            "title": row["title"],
+            "kind": row["kind"],
+            "depth": row["depth"],
+            "parent_index": row["parent_index"],
+            "destination": row["target_key"],
+            "fragment": row["fragment"],
+            "page": row["resource_href"] if row["resource_href"] in pages else None,
+        }
+        for row in rows
+    ]
+
+
 @dataclass(frozen=True)
 class TocEntry:
     """An explicit new entry. Use a page, an anchored unit or a decoded archive path."""
@@ -107,6 +126,23 @@ class Epub:
     def issues(self) -> tuple[dict, ...]:
         return tuple(dict(row) for row in self._data["issues"])
 
+    @property
+    def resources(self) -> tuple[str, ...]:
+        """Paths of every member that can be edited, starting with the package document (OPF)."""
+        return tuple(self._data["resources"])
+
+    def _known(self, resource: str) -> None:
+        if resource in self._data["resources"]:
+            return
+        name = PurePosixPath(resource).name
+        similar = [path for path in self.resources if PurePosixPath(path).name == name]
+        similar = similar or get_close_matches(resource, self.resources)
+        hint = f" Did you mean {' or '.join(map(repr, similar[:3]))}?" if similar else ""
+        raise ValueError(
+            f"{resource!r} is not an editable resource of this EPUB.{hint} "
+            f"Epub.resources lists all {len(self.resources)}"
+        )
+
     @cached_property
     def _editor(self) -> Editor:
         return Editor(binding.unit for binding in self._data["bindings"])
@@ -147,17 +183,8 @@ class Epub:
         """All declared NAV and NCX entries, including different labels for the same opening."""
         pages = {p.href: p for p in self.spine}
         return tuple(
-            NavigationEntry(
-                row["entry_id"],
-                row["title"],
-                row["kind"],
-                row["depth"],
-                row["parent_index"],
-                row["target_key"],
-                row["fragment"],
-                pages.get(row["resource_href"]),
-            )
-            for row in self._data["navigation"]
+            NavigationEntry(**{**row, "page": pages.get(row["page"])})
+            for row in _navigation(self._data["navigation"], pages)
         )
 
     @cached_property
@@ -183,6 +210,7 @@ class Epub:
 
     def nodes(self, resource: str) -> list[dict]:
         """Detached XML field evidence for a specific member, including text tails."""
+        self._known(resource)
         return self._source.inspect(self.revision, resource)["nodes"]
 
     def edit(self, changes: Edits | None = None, *, allow_body: bool = False) -> EpubEdits:
@@ -252,7 +280,8 @@ class Epub:
             "source_sha256": self.source_sha256,
             "revision": self.revision,
             "structure": {
-                k: deepcopy(data[k]) for k in ("opf", "resources", "spine", "navigation", "issues")
+                **{k: deepcopy(data[k]) for k in ("opf", "resources", "spine", "issues")},
+                "navigation": _navigation(data["navigation"], data["spine"]),
             },
             "units": [
                 {
@@ -387,6 +416,8 @@ class EpubEdits:
             )
 
     def _add(self, edit: models.SourceEdit) -> None:
+        if isinstance(edit, models.ResourceEdit):
+            self._book._known(edit.resource)
         if isinstance(edit, models.ResourceEdit) and edit.field in ("text", "tail"):
             unit = self._book._owners.get((edit.resource, edit.node, edit.field))
             try:
@@ -430,7 +461,10 @@ class EpubEdits:
         return self._plan(summary).model_dump_json(exclude_unset=True)
 
     def preview(self) -> dict:
-        return self._book._source.apply(self._plan(None), dry_run=True)
+        result = self._book._source.apply(self._plan(None), dry_run=True)
+        for key in result.keys() & {"navigation_before", "navigation"}:
+            result[key] = _navigation(result[key], self._book._data["spine"])
+        return result
 
     def commit(self, summary: str | None = None) -> Epub:
         result = self._book._source.apply(self._plan(summary), dry_run=False)

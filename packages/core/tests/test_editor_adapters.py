@@ -154,6 +154,65 @@ def test_prose_and_notes_change_only_on_purpose(tmp_path):
         book.load_plan(json.dumps(data | {"allow_body": False}))
 
 
+def test_a_page_cannot_leave_the_book_through_its_manifest_entry(tmp_path):
+    path = write_book(tmp_path / "book.epub")
+    book = wy.Epub.open(path)
+    entries = {row["href"]: row["node"] for row in book.nodes("c.opf") if row["tag"] == "item"}
+    for allow_body in (False, True):
+        plan = book.edit(allow_body=allow_body)
+        plan.set_field("c.opf", entries["2.xhtml"], "href", expected="2.xhtml", value="1.xhtml")
+        with pytest.raises(ValueError, match="2.xhtml.*would leave the book"):
+            plan.preview()
+    # An entry whose file is missing can be repaired, but not with a page declared elsewhere.
+    broken = tmp_path / "broken.epub"
+    with ZipFile(path) as old, ZipFile(broken, "w") as new:
+        for name in old.namelist():
+            new.writestr("Two.xhtml" if name == "2.xhtml" else name, old.read(name))
+    book = wy.Epub.open(broken)
+    assert {"resource": "2.xhtml", "issue": "missing_resource"} in book.issues
+    twice = book.edit()
+    twice.set_field("c.opf", entries["2.xhtml"], "href", expected="2.xhtml", value="1.xhtml")
+    with pytest.raises(ValueError, match="1.xhtml.*already"):
+        twice.preview()
+    plan = book.edit()
+    plan.set_field("c.opf", entries["2.xhtml"], "href", expected="2.xhtml", value="Two.xhtml")
+    links = [row for row in book.links if row.resource_href == "2.xhtml" and row.tag == "a"]
+    for link in links:
+        value = link.raw_href.replace("2.xhtml", "Two.xhtml")
+        plan.set_field(link.resource, link.node, "href", expected=link.raw_href, value=value)
+    repaired = plan.commit("Repair the path")
+    assert [page.href for page in repaired.spine] == ["1.xhtml", "Two.xhtml"]
+    assert not repaired.issues
+
+
+def test_resources_can_be_listed_and_a_wrong_path_names_the_right_one(tmp_path):
+    book = wy.Epub.open(write_book(tmp_path / "book.epub"))
+    assert book.resources == ("c.opf", "nav.xhtml", "1.xhtml", "2.xhtml")
+    wrong = "OEBPS/c.opf.*Did you mean 'c.opf'.*all 4"
+    with pytest.raises(ValueError, match=wrong):
+        book.nodes("OEBPS/c.opf")
+    with pytest.raises(ValueError, match=wrong):
+        book.edit().set_field("OEBPS/c.opf", 1, "text", expected="a", value="b")
+    with pytest.raises(ValueError, match="'i.png'.*all 4"):
+        book.nodes("i.png")
+
+
+def test_a_preview_names_contents_entries_like_the_book_does(tmp_path):
+    book = wy.Epub.open(write_book(tmp_path / "book.epub"))
+    plan = book.edit()
+    plan.toc.update(book.toc[1], title="Return")
+    preview = plan.preview()
+    revised = plan.commit()
+
+    def rows(entries):
+        return [{**vars(entry), "page": entry.page and entry.page.href} for entry in entries]
+
+    assert preview["navigation_before"] == rows(book.navigation)
+    assert preview["navigation"] == rows(revised.navigation)
+    assert revised.handoff()["structure"]["navigation"] == preview["navigation"]
+    assert preview["navigation"][1]["destination"] == "2.xhtml"
+
+
 def test_two_independent_revision_ones_do_not_share_plans(tmp_path):
     path = write_book(tmp_path / "source.epub")
     branches = []

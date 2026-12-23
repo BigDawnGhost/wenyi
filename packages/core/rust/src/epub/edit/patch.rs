@@ -112,7 +112,7 @@ pub(super) fn patch(path: &Path, operations: Vec<Operation>) -> Result<IndexMap<
             "Only declared EPUB text resources can be changed"
         );
         let source = Source::read(&name, &read(&mut zip, &name)?)?;
-        let data = edit_fields(&name, &source, edits, |name| {
+        let data = edit_fields(&name, &source, edits, name == index.opf, |name| {
             zip.index_for_name(name).is_some()
         })?;
         members.insert(name, data);
@@ -124,9 +124,17 @@ fn edit_fields(
     resource: &str,
     source: &Source,
     edits: Vec<FieldEdit>,
+    opf: bool,
     exists: impl Fn(&str) -> bool,
 ) -> Result<Vec<u8>> {
     let tree = source.parse()?;
+    let entry = |node: Node<'_, '_>| opf && local(node) == "item";
+    let mut declared: HashSet<String> = tree
+        .nodes()
+        .filter(|(_, node)| entry(*node))
+        .filter_map(|(_, node)| attribute(node, None, "href"))
+        .map(|href| resolve(resource, href.value()).path)
+        .collect();
     let mut changes: BTreeMap<(usize, Field), (Range<usize>, String)> = BTreeMap::new();
     for edit in edits {
         ensure!(edit.node < tree.len(), "Unknown EPUB node");
@@ -157,6 +165,20 @@ fn edit_fields(
                     !link.external && exists(&link.path),
                     "Replacement links must point inside the EPUB"
                 );
+                if entry(node) {
+                    let file = resolve(resource, &edit.expected).path;
+                    ensure!(
+                        !exists(&file),
+                        "Cannot redirect the manifest entry of {file}: the file would leave the \
+                         book. Only an entry whose file is missing can be repaired"
+                    );
+                    ensure!(
+                        !declared.contains(&link.path),
+                        "Cannot declare {} in the manifest: another entry already does",
+                        link.path
+                    );
+                    declared.insert(link.path);
+                }
             }
         }
         changes.insert(key, (range, edit.value));
