@@ -107,13 +107,25 @@ class Book:
         }
 
     @classmethod
-    def thaw(cls, store: ArtifactStorage, snapshot: dict, *, terms_only: bool = False) -> Book:
+    def thaw(
+        cls,
+        store: ArtifactStorage,
+        snapshot: dict,
+        *,
+        terms_only: bool = False,
+        known: dict[str, Chapter] | None = None,
+    ) -> Book:
+        """Read a frozen book. ``known`` collects its chapters by digest, to be shared."""
         terms: dict[str, GlossaryTerm | None] = {
             item["source"]: GlossaryTerm(**item) for item in snapshot["terms"]
         }
         if terms_only or "manifest" not in snapshot:
             return cls(terms)  # Original glossary-only baseline; never borrow live chapters.
-        chapters = [Chapter.model_validate(load_object(store, ref)) for ref in snapshot["chapters"]]
+        known = {} if known is None else known
+        for ref in snapshot["chapters"]:
+            if ref not in known:
+                known[ref] = Chapter.model_validate(load_object(store, ref))
+        chapters = [known[ref] for ref in snapshot["chapters"]]
         return cls(
             terms,
             load_object(store, snapshot["manifest"]),
@@ -134,6 +146,23 @@ class Book:
             chapters=self.chapters.copy(),
             decisions=self.decisions.copy(),
         )
+
+    def adopt(self, *others: Book) -> None:
+        """Hold the objects of ``others`` where the content is equal.
+
+        What two books share can then be told by identity, without describing it.
+        """
+        for ci, chapter in self.chapters.items():
+            mates = [other.chapters[ci] for other in others if ci in other.chapters]
+            same = next((mate for mate in mates if mate == chapter), None)
+            if same is None:
+                rows = [{s.index: s for s in mate.segments} for mate in mates]
+                segments = [
+                    next((row[s.index] for row in rows if row.get(s.index) == s), s)
+                    for s in chapter.segments
+                ]
+                same = chapter.model_copy(update={"segments": segments})
+            self.chapters[ci] = same
 
     def require_book(self) -> None:
         if not self.manifest:
@@ -158,6 +187,16 @@ class Book:
         differ from it, so its location is listed without an image.
         """
         shared = {id(segment) for _, segment in other.segments()} if other is not None else set()
+        cells = self.facts()
+        for ci, segment in self.segments():
+            key = segment_id(ci, segment.index)
+            if key in cells:
+                raise ValueError("Duplicate segment identity")
+            cells[key] = None if id(segment) in shared else segment.model_dump(mode="json")
+        return cells
+
+    def facts(self) -> dict[str, object]:
+        """Describe every location outside the segments, which are few even in a long book."""
         cells: dict[str, object] = {
             f"term:{key}": asdict(t) for key, t in self.terms.items() if t is not None
         }
@@ -167,9 +206,4 @@ class Book:
             cells[f"status:{row['index']}"] = row.get("status")
         for field_name in ("book_title_translated", "epub_subjects_translated"):
             cells[f"metadata:{field_name}"] = self.manifest.get("meta", {}).get(field_name)
-        for ci, segment in self.segments():
-            key = segment_id(ci, segment.index)
-            if key in cells:
-                raise ValueError("Duplicate segment identity")
-            cells[key] = None if id(segment) in shared else segment.model_dump(mode="json")
         return cells

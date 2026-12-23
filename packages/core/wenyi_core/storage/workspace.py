@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 import time
+from collections import defaultdict
 from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path
@@ -13,7 +14,7 @@ from typing import Iterator
 
 from ..errors import ArtifactCorrupt
 from ..files.atomic_write import sync_directory
-from ..models.document import Chapter
+from ..models.document import Chapter, Segment
 from ..models.glossary import GlossaryTerm
 from .file import FileStorage
 from .locks import exclusive_file_lock
@@ -24,6 +25,15 @@ PUBLICATIONS = "workspace-publications/"
 
 def _checksum(value: dict) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+
+def _outstanding(key: str, current: object, pair: dict) -> bool:
+    """Whether a value is still to be written. Nobody approved replacing a third one."""
+    if current == pair["after"]:
+        return False
+    if current != pair["before"]:
+        raise ArtifactCorrupt(f"Publication conflicts with changed {key}")
+    return True
 
 
 class WorkspaceStorage(FileStorage):
@@ -117,29 +127,50 @@ class WorkspaceStorage(FileStorage):
             raise ArtifactCorrupt("Missing or invalid publication")
         return record
 
+    def _edited(self, ci: int, pairs: dict[int, dict]) -> Chapter | None:
+        """Apply the outstanding images to one chapter; None if all have been written."""
+        chapter = self.load_chapter(ci)
+        if unknown := pairs.keys() - {segment.index for segment in chapter.segments}:
+            raise ArtifactCorrupt(f"Publication names unknown segments of chapter {ci}: {unknown}")
+        rows = {
+            segment.index: Segment.model_validate(pairs[segment.index]["after"])
+            for segment in chapter.segments
+            if segment.index in pairs
+            and _outstanding(
+                f"segment:{ci}:{segment.index}",
+                segment.model_dump(mode="json"),
+                pairs[segment.index],
+            )
+        }
+        if not rows:
+            return None
+        return chapter.model_copy(
+            update={"segments": [rows.get(segment.index, segment) for segment in chapter.segments]}
+        )
+
     def _finish(self, publication: str, record: dict) -> None:
         manifest = self.load_manifest()
         if manifest.get("source_sha256") != record["source_sha256"]:
             raise ArtifactCorrupt("Publication source mismatch")
         remaining = {}
+        segments: dict[int, dict[int, dict]] = defaultdict(dict)
         for key, pair in record["images"].items():
+            if match := re.fullmatch("segment:([0-9]+):([0-9]+)", key):
+                segments[int(match[1])][int(match[2])] = pair
+                continue
             if key == "manifest":
                 current = manifest
             elif key == "terms":
                 current = [asdict(t) for t in self.all_terms()]
-            elif re.fullmatch("chapter:[0-9]+", key):
-                current = self.load_chapter(int(key.split(":")[1])).model_dump(mode="json")
             else:
                 raise ArtifactCorrupt("Invalid publication image")
-            if current == pair["after"]:
-                continue
-            if current != pair["before"]:
-                raise ArtifactCorrupt(f"Publication conflicts with changed {key}")
-            remaining[key] = pair["after"]
-        for key, value in remaining.items():
-            if key.startswith("chapter:"):
-                self.save_chapter(Chapter.model_validate(value))
-        if any(key.startswith("chapter:") for key in remaining):
+            if _outstanding(key, current, pair):
+                remaining[key] = pair["after"]
+        # Check every image before the first write.
+        edited = [chapter for item in segments.items() if (chapter := self._edited(*item))]
+        for chapter in edited:
+            self.save_chapter(chapter)
+        if edited:
             sync_directory(self._run.chapters_dir)
         if "terms" in remaining:
             self._replace_terms(remaining["terms"])

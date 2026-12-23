@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 from ..errors import ArtifactCorrupt
+from ..models.document import Chapter
 from ..storage.protocol import Storage
 from .models import WORKSPACE_ID, EditPlan, Revision, TermEdit
 from .operations import apply_edits
@@ -30,6 +31,9 @@ class Workspaces:
         """``views`` keeps the last revision viewed or committed for later sessions."""
         self.store = store
         self._views = {} if views is None else views
+        # Checked once per session. Saved revisions and content objects never change.
+        self._records: dict[tuple[str, int], Revision] = {}
+        self._chapters: dict[str, Chapter] = {}
         if not store.exists():
             raise ValueError("No initialized project. Run prepare or translate first.")
         manifest = store.load_manifest()
@@ -93,10 +97,12 @@ class Workspaces:
             )
 
     def _read_revision(self, workspace: str, number: int) -> Revision:
-        value = self.store.read_artifact(f"{_ROOT}{workspace}/{number}.json")
-        record = Revision.model_validate(value)
-        if record.workspace != workspace or record.revision != number:
-            raise ArtifactCorrupt("Workspace revision identity mismatch")
+        if (record := self._records.get((workspace, number))) is None:
+            value = self.store.read_artifact(f"{_ROOT}{workspace}/{number}.json")
+            record = Revision.model_validate(value)
+            if record.workspace != workspace or record.revision != number:
+                raise ArtifactCorrupt("Workspace revision identity mismatch")
+            self._records[workspace, number] = record
         return record
 
     def _history(self, workspace: str) -> list[Revision]:
@@ -135,7 +141,7 @@ class Workspaces:
             or digest(snapshot) != record.baseline
         ):
             raise ArtifactCorrupt("Missing or mismatched workspace baseline")
-        return Book.thaw(self.store, snapshot, terms_only=terms_only)
+        return Book.thaw(self.store, snapshot, terms_only=terms_only, known=self._chapters)
 
     def _view(
         self, base: Book, records: list[Revision], number: int, *, terms_only: bool = False
@@ -148,7 +154,10 @@ class Workspaces:
             record = records[number]
             if record.result is not None:
                 book = Book.thaw(
-                    self.store, load_object(self.store, record.result), terms_only=terms_only
+                    self.store,
+                    load_object(self.store, record.result),
+                    terms_only=terms_only,
+                    known=self._chapters,
                 )
                 break
             if record.restore is not None:
@@ -167,6 +176,15 @@ class Workspaces:
         records = self._history(workspace)
         number = records[-1].revision if revision is None else revision
         return self._view(self._baseline(records[0]), records, number)
+
+    def fingerprint(self, book: Book) -> str:
+        """Digest all content, naming chapters this session has read by their known digest."""
+        known = {id(chapter): ref for ref, chapter in self._chapters.items()}
+        chapters = [
+            known.get(id(chapter)) or digest(chapter.model_dump(mode="json"))
+            for chapter in book.chapters.values()
+        ]
+        return digest({"facts": book.facts(), "chapters": chapters})
 
     def view(self, workspace: str, revision: int) -> Book:
         """Share a revision for reading. History is append-only, so it cannot become stale."""

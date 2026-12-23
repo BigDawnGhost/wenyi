@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
 from copy import deepcopy
 from dataclasses import asdict
 from datetime import datetime, timezone
 
-from ..models.document import Chapter, Segment
+from ..models.document import Segment
 from ..models.glossary import GlossaryTerm
 from ..review.run_store import ReviewRunStore
 from ..storage.workspace import PUBLICATIONS, WorkspaceStorage
@@ -15,8 +16,11 @@ from .query import describe
 from .snapshot import Book, digest, segment_id
 from .workspace import Workspaces
 
+_SIDES = ("before", "after")
+
 
 def _images(before: Book, after: Book) -> dict:
+    """Record what a publication changes, down to the segment: a chapter can be most of a book."""
     images = {}
     for key, old, new in [
         ("manifest", before.manifest, after.manifest),
@@ -28,17 +32,19 @@ def _images(before: Book, after: Book) -> dict:
     ]:
         if old != new:
             images[key] = {"before": old, "after": new}
-    for ci, chapter in after.chapters.items():
-        if chapter != before.chapters[ci]:
-            images[f"chapter:{ci}"] = {
-                "before": before.chapters[ci].model_dump(mode="json"),
-                "after": chapter.model_dump(mode="json"),
-            }
+    apart = _apart(before, after)
+    old, new = (_segments(book, apart) for book in (before, after))
+    for key, segment in new.items():
+        images[key] = {
+            "before": old[key].model_dump(mode="json"),
+            "after": segment.model_dump(mode="json"),
+        }
     return images
 
 
 def _overlay(book: Book, record: dict, side: str) -> Book:
     """Replace the published parts of a book with their content before or after."""
+    segments: dict[int, dict[int, Segment]] = defaultdict(dict)
     for key, pair in record["images"].items():
         image = pair[side]
         if key == "terms":
@@ -46,28 +52,67 @@ def _overlay(book: Book, record: dict, side: str) -> Book:
         elif key == "manifest":
             book.manifest = image
         else:
-            chapter = Chapter.model_validate(image)
-            book.chapters[chapter.index] = chapter
+            segment = Segment.model_validate(image)
+            segments[int(key.split(":")[1])][segment.index] = segment
+    _replace(book, segments)
     return book
+
+
+def _replace(book: Book, segments: dict[int, dict[int, Segment]]) -> None:
+    """Exchange some segments of a branched book and share all others."""
+    for ci, changed in segments.items():
+        chapter = book.chapters[ci]
+        rows = [changed.get(segment.index, segment) for segment in chapter.segments]
+        book.chapters[ci] = chapter.model_copy(update={"segments": rows})
 
 
 def _reverse(live: Book, record: dict) -> tuple[Book, Book]:
     """Undo only the published delta, preserving later edits to unrelated locations."""
-    return _overlay(deepcopy(live), record, "after"), _overlay(deepcopy(live), record, "before")
+    return _overlay(live.branch(), record, "after"), _overlay(live.branch(), record, "before")
 
 
-def _exchanged(store: WorkspaceStorage, project: Workspaces, workspace: str) -> dict[str, object]:
-    """Return every location as the workspace and the project last had it in common.
+def _apart(live: Book, proposal: Book) -> set[str]:
+    """Name the segments two books do not share. Only these can need a merge."""
+    result = set()
+    for ci, chapter in proposal.chapters.items():
+        if chapter is live.chapters[ci]:
+            continue
+        rows = {segment.index: segment for segment in live.chapters[ci].segments}
+        if len({s.index for s in chapter.segments}) < len(chapter.segments):
+            raise ValueError("Duplicate segment identity")
+        result |= {
+            segment_id(ci, segment.index)
+            for segment in chapter.segments
+            if rows.get(segment.index) is not segment
+        }
+    return result
 
-    That is the original baseline until the workspace, or the revision it was forked from,
-    publishes a location or has that publication undone. Everything else stays where it was,
-    so an edit somebody else made in the meantime still conflicts.
+
+def _segments(book: Book, keys: set[str]) -> dict[str, Segment]:
+    """Return some segments in reading order."""
+    return {key: s for ci, s in book.segments() if (key := segment_id(ci, s.index)) in keys}
+
+
+def _cells(book: Book, keys: set[str]) -> dict[str, object]:
+    """Describe the named segments and everything outside the segments."""
+    segments = _segments(book, keys)
+    return book.facts() | {key: s.model_dump(mode="json") for key, s in segments.items()}
+
+
+def _exchange(
+    store: WorkspaceStorage,
+    project: Workspaces,
+    workspace: str,
+    cells: dict[str, object],
+    keys: set[str],
+) -> None:
+    """Move locations of the baseline to what workspace and project last had in common.
+
+    That changes when the workspace, or the revision it was forked from, publishes a location
+    or has that publication undone. Everything else stays where it was, so an edit somebody
+    else made in the meantime still conflicts.
     """
-    lineage = project.lineage(workspace)
-    baseline = project.read(lineage[-1][0], 0)
-    baseline.require_book()
-    cells = baseline.cells()
-    shared = dict(lineage)
+    shared = dict(project.lineage(workspace))
     records = _records(store)
     by_id = dict(records)
     for _, record in records:
@@ -76,7 +121,13 @@ def _exchanged(store: WorkspaceStorage, project: Workspaces, workspace: str) -> 
             origin = by_id.get(origin["undo"]) or store.publication(origin["undo"])
         if origin["revision"] > shared.get(origin["workspace"], -1):
             continue
-        before, after = (_overlay(Book({}), record, side).cells() for side in ("before", "after"))
+        images = {k: v for k, v in record["images"].items() if k in ("manifest", "terms")}
+        before, after = (_overlay(Book({}), {"images": images}, s).facts() for s in _SIDES)
+        for key in record["images"].keys() & keys:
+            pair = record["images"][key]
+            before[key], after[key] = (
+                Segment.model_validate(pair[side]).model_dump(mode="json") for side in _SIDES
+            )
         for key in dict.fromkeys([*before, *after]):
             old, new = before.get(key), after.get(key)
             if old == new:
@@ -91,34 +142,47 @@ def _exchanged(store: WorkspaceStorage, project: Workspaces, workspace: str) -> 
                 # The project's own changes to other fields of the term were not exchanged.
                 new = {**known, **{f: value for f, value in new.items() if value != old[f]}}
             cells[key] = new  # None keeps the place, so that previews list rows in one order.
-    return cells
 
 
 def _terms(cells: dict[str, object]) -> dict[str, object]:
     return {k: value for k, value in cells.items() if k.startswith("term:") and value is not None}
 
 
+def _paragraphs(book: Book, selected: set[str]) -> set[str]:
+    """Add the other slices: an edit may move a sentence from one slice into the next."""
+    result = set(selected)
+    for ci, chapter in book.chapters.items():
+        for start, end in paragraph_bounds(chapter.segments):
+            keys = {segment_id(ci, segment.index) for segment in chapter.segments[start:end]}
+            if not selected.isdisjoint(keys):
+                result |= keys
+    return result
+
+
 def _merge(
-    old: dict[str, object], live: Book, proposal: Book, selected: set[str], *, reversing: bool
+    old: dict[str, object],
+    live: Book,
+    proposal: Book,
+    keys: set[str],
+    selected: set[str],
+    *,
+    reversing: bool,
 ) -> tuple[Book, dict]:
-    current, new = live.cells(), proposal.cells()
-    merged = deepcopy(live)
+    """Merge three versions. ``keys`` names the segments that all three describe."""
+    current, new = _cells(live, keys), _cells(proposal, keys)
+    merged = live.branch()
+    merged.manifest = deepcopy(live.manifest)
     titles = merged.titles()
-    segments = {segment_id(ci, s.index): s for ci, s in merged.segments()}
+    segments, proposed = _segments(live, keys), _segments(proposal, keys)
+    replaced: dict[int, dict[int, Segment]] = defaultdict(dict)
     changes, conflicts, warnings = [], [], []
     changed = [k for k in dict.fromkeys([*old, *new]) if old.get(k) != new.get(k)]
     # A selected location may already be published; there is nothing left to do for it.
-    if unknown := selected - {*old, *current, *new}:
+    unknown = selected - {*old, *current, *new}
+    if unknown and (unknown := unknown - {segment_id(ci, s.index) for ci, s in live.segments()}):
         raise ValueError(f"Selection contains unknown locations: {', '.join(sorted(unknown))}")
     if any(key.startswith("status:") for key in selected):
         raise ValueError("Chapter completion requires a full merge")
-    if selected:
-        # An edit may move a sentence from one slice of a paragraph into the next.
-        for ci, chapter in proposal.chapters.items():
-            for start, end in paragraph_bounds(chapter.segments):
-                keys = {segment_id(ci, s.index) for s in chapter.segments[start:end]}
-                if not selected.isdisjoint(keys):
-                    selected = selected | keys
     for key in changed:
         if selected and key not in selected:
             continue
@@ -172,18 +236,21 @@ def _merge(
             else:
                 meta[name] = requested
         elif key in segments:
-            proposed = Segment.model_validate(requested)
-            existing = segments[key]
+            existing, wanted = segments[key], proposed[key]
             if (existing.index, existing.source, existing.anchor, existing.cont) != (
-                proposed.index,
-                proposed.source,
-                proposed.anchor,
-                proposed.cont,
+                wanted.index,
+                wanted.source,
+                wanted.anchor,
+                wanted.cont,
             ):
                 raise ValueError("Cannot merge changed segment identity")
-            existing.target = proposed.target
-            existing.target_before_polish = proposed.target_before_polish
-            existing.meta = proposed.meta
+            replaced[int(key.split(":")[1])][existing.index] = existing.model_copy(
+                update={
+                    "target": wanted.target,
+                    "target_before_polish": wanted.target_before_polish,
+                    "meta": wanted.meta,
+                }
+            )
         elif key in titles:
             if requested is None:
                 titles[key].pop("title_translated", None)
@@ -192,6 +259,7 @@ def _merge(
         else:
             raise ValueError(f"Missing location: {key}")
         changes.append(describe(key, now, requested))
+    _replace(merged, replaced)
 
     # Keep insertion order when undo restores a term to a previously occupied position.
     if reversing and any(
@@ -206,7 +274,7 @@ def _merge(
         if (
             titles[f"chapter:{ci}"].get("status") == "done"
             and any(s.target is None for s in chapter.text_segments)
-            and chapter != live.chapters[ci]
+            and chapter is not live.chapters[ci]
         ):
             conflicts.append({"id": f"chapter:{ci}", "reason": "incomplete_chapter"})
     return merged, {"changes": changes, "conflicts": conflicts, "warnings": warnings}
@@ -255,15 +323,23 @@ def publish(
             record = store.publication(undo)
             if record["source_sha256"] != project.identity["source_sha256"]:
                 raise ValueError("Publication belongs to another book")
-            published, proposal = _reverse(live, record)
-            base = published.cells()
+            common, proposal = _reverse(live, record)
         else:
             if workspace is None or expected_head is None:
                 raise ValueError("A workspace and expected head are required")
             project.check_head(workspace, expected_head)
-            base = _exchanged(store, project, workspace)
+            common = project.read(project.lineage(workspace)[-1][0], 0)
+            common.require_book()
             proposal = project.read(workspace, expected_head)
-        merged, result = _merge(base, live, proposal, set(only), reversing=undo is not None)
+            live.adopt(common, proposal)
+        keys = _apart(live, proposal)
+        selected = _paragraphs(proposal, set(only)) if only else set()
+        if selected:
+            keys &= selected
+        base = _cells(common, keys)
+        if undo is None and workspace is not None:
+            _exchange(store, project, workspace, base, keys)
+        merged, result = _merge(base, live, proposal, keys, selected, reversing=undo is not None)
         images = _images(live, merged)
         request = {
             "workspace": workspace,
@@ -273,7 +349,7 @@ def publish(
             "images": images,
         }
         approval = digest(
-            {"request": request, "live": digest(live.cells()), "selected": sorted(only)}
+            {"request": request, "live": project.fingerprint(live), "selected": sorted(only)}
         )
         if confirm is None:
             return {**result, "approval": approval if images and not result["conflicts"] else None}

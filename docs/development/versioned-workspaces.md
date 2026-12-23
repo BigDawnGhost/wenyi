@@ -90,13 +90,18 @@ Review or weaken the [Autofix contract](pipeline.md#review-shadow-state-and-publ
 Publication and reversal each create a new publication record. Discard also appends a record.
 
 The confirmation value binds the selection, workspace revision and official content. It
-is not a credential or proof of who approved. Under the state lock the local adapter commits
-`.workspace-publication.json`, checks each value against its before/after images and then
-materializes chapters, a glossary transaction and the manifest. It writes immutable history
-under `workspace-publications/` before removing the temporary recovery marker. Interruption
-blocks ordinary state reads. `recover` takes the run and state locks and finishes the
-approved writes without models. Older clients and direct file readers do not participate.
-Unresolved term conflicts cannot be silently published.
+is not a credential or proof of who approved. The three versions share every chapter and
+segment with equal content, so only segments they hold as different objects are described
+and compared. A publication records before/after images of the changed segments, and of the
+manifest and the terms as a whole when those change. It never stores a chapter, because the
+notes of an annotated edition can be most of the book. Under the state lock the local adapter
+commits `.workspace-publication.json`, checks every image against the current value before the
+first write, and then materializes chapters, a glossary transaction and the manifest. A value
+that is neither the before nor the after image stops the publication with nothing written. It
+writes immutable history under `workspace-publications/` before removing the temporary recovery
+marker. Interruption blocks ordinary state reads. `recover` takes the run and state locks and
+finishes the approved writes without models. Older clients and direct file readers do not
+participate. Unresolved term conflicts cannot be silently published.
 
 ### EPUB source and translation
 

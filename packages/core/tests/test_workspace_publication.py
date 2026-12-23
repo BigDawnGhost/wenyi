@@ -1,7 +1,11 @@
+from pathlib import Path
+
 import pytest
 from wenyi_core.editing import EditPlan, Workspaces
 from wenyi_core.editing.execution import report
 from wenyi_core.editing.publication import publications, publish
+from wenyi_core.errors import ArtifactCorrupt
+from wenyi_core.files.atomic_write import write_text_atomic
 from wenyi_core.models.document import Chapter, Document, Segment
 from wenyi_core.models.glossary import GlossaryTerm
 from wenyi_core.storage.workspace import WorkspaceStorage
@@ -97,6 +101,64 @@ def test_recover_after_partial_publication(editing, monkeypatch):
     publish(reopened, project, undo=receipt["publication"], confirm=undo["approval"])
     assert reopened.load_chapter(5).segments[0].target == "A"
     assert [t.source for t in reopened.all_terms()] == ["Ada", "Ben"]
+    reopened.close()
+
+
+def save_target(store, segment, target):
+    """Edit the official project the way somebody else would."""
+    chapter = store.load_chapter(5)
+    chapter.segments[segment].target = target
+    store.save_chapter(chapter)
+
+
+def test_a_publication_records_and_undoes_only_the_segments_it_changed(editing):
+    store, project, workspace = editing
+    done = confirm(store, project, workspace=workspace, expected_head=1)["publication"]
+    images = store.publication(done)["images"]
+    assert set(images) == {"manifest", "terms", "segment:5:7"}
+    assert [images["segment:5:7"][side]["target"] for side in ("before", "after")] == ["A", ""]
+    # Undoing it keeps what somebody else has written next to it since.
+    save_target(store, 1, "User edit")
+    preview = publish(store, project, undo=done)
+    assert "segment:5:9" not in {row["id"] for row in preview["changes"]}
+    confirm(store, project, undo=done)
+    assert [s.target for s in store.load_chapter(5).segments] == ["A", "User edit"]
+    # The published text itself is a conflict once somebody else has changed it.
+    again = confirm(store, project, workspace=workspace, expected_head=1)["publication"]
+    save_target(store, 0, "User edit")
+    [conflict] = publish(store, project, undo=again)["conflicts"]
+    assert (conflict["id"], conflict["before"]) == ("segment:5:7", "User edit")
+
+
+@pytest.mark.parametrize("damage", ["changed", "missing"])
+def test_recovery_writes_nothing_unless_every_segment_is_as_recorded(editing, monkeypatch, damage):
+    store, project, workspace = editing
+    args = edit(project, workspace, 1, retarget("Second", 9))
+    preview = publish(store, project, **args)
+    original = store.load_chapter(5)
+    with monkeypatch.context() as patch:
+
+        def fail(_):
+            raise OSError("interrupted")
+
+        patch.setattr(store, "save_chapter", fail)
+        with pytest.raises(OSError, match="interrupted"):
+            publish(store, project, confirm=preview["approval"], **args)
+    # An older program does not know the pending publication and may still write.
+    found = original.model_copy(deep=True)
+    if damage == "changed":
+        found.segments[1].target = "User edit"
+    else:
+        del found.segments[1]
+    write_text_atomic(store.chapter_path(5), found.model_dump_json())
+    digest = project.identity["source_sha256"]
+    with pytest.raises(ArtifactCorrupt, match="segment:5:9|unknown segments"):
+        WorkspaceStorage(store.run_dir, create=False).recover(digest)
+    assert Chapter.model_validate_json(Path(store.chapter_path(5)).read_text()) == found
+    write_text_atomic(store.chapter_path(5), original.model_dump_json())
+    reopened = WorkspaceStorage(store.run_dir, create=False)
+    assert reopened.recover(digest)["recovered"]
+    assert [s.target for s in reopened.load_chapter(5).segments] == ["", "Second"]
     reopened.close()
 
 
