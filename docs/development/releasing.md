@@ -33,11 +33,10 @@ normalized into a supported prerelease update channel.
 
 ## Build on the target platform
 
-Use the prerequisites and dependency setup in [Desktop development](desktop.md).
-Build the native lock library before freezing the engine:
+Use the prerequisites and dependency setup in [Desktop development](desktop.md), then
+run:
 
 ```bash
-cargo build --release --manifest-path native/wenyi-locks/Cargo.toml
 pnpm desktop:build
 ```
 
@@ -52,14 +51,13 @@ Use a real tag matching the checkout, not an invented version override.
 
 The [build launcher](../../scripts/dev/desktop.mjs#L55) builds the frontend, freezes
 the engine, then invokes Tauri with the resolved version. The
-[sidecar builder](../../scripts/dev/desktop_sidecar.py#L227) creates a temporary,
+[sidecar builder](../../scripts/dev/desktop_sidecar.py#L246) creates a temporary,
 Desktop-only Python environment and produces a PyInstaller **onedir** engine:
 
 - Rebuild local Core/backend/Desktop packages rather than reuse cached local wheels;
   verify installed metadata against the Git-derived Python version.
-- Include prompt/i18n resources, provider modules, tokenizer vocabulary, credential
-  backends and the platform's `wenyi_locks` library. A normal Python wheel install
-  does not carry that native library and can use the compatible Python lock backend.
+- Include prompt/i18n resources, provider modules, tokenizer vocabulary and credential
+  backends.
 - Exclude the CLI, Web API, PostgreSQL, Redis and Arq runtime packages. Keep BabelDOC
   as a separately downloaded, process-isolated AGPL plugin, not part of the sidecar.
 - Smoke-test outside the repository with a temporary workspace **and user profile**,
@@ -155,7 +153,8 @@ The Desktop packages job reads the frontend toolchain from the checked-out ref's
 For legacy tags, the backend test step also corrects the `TCP_NODELAY` assertion
 to accept any nonzero enabled value (`4` on macOS, rather than only `1`). It runs
 the full backend suite and restores the original test bytes on success or failure,
-so version validation and packaging still use the clean original tag.
+so version validation and packaging still use the clean original tag. Tags that
+contain `native/wenyi-locks` bundle that library, so the job builds it for them first.
 
 Desktop PR checks use reduced platform/build tiers; a passing PR is not the full
 release packaging matrix. Published releases and manual Desktop builds exercise the
@@ -350,7 +349,7 @@ detailed drafting workflow; drafting does not authorize publishing.
 
 Use the workflow commands as the executable source of truth. Validate version
 agreement across Python metadata, native `--version`, installer names and updater
-signatures. Exercise sidecar resource/offline smoke checks, native lock contracts,
+signatures. Exercise sidecar resource/offline smoke checks, file-lock contracts,
 affected Python/Rust tests, both frontend builds/boundaries and relevant E2E.
 
 Packaged acceptance must use temporary data on each target: first launch without

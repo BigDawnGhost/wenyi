@@ -137,28 +137,20 @@ runner 每取得一个资源就登记清理，包括启动遥测时失败的情�
 和普通章节读取接口。执行顺序沿用待处理章节的顺序；即使只选一章，证据和语料也按章号
 递增顺序覆盖全书。写事件或调用模型前释放快照，正式发布仍读取当前状态。
 
-<a id="locks-backend"></a>
-
 ### 跨进程文件锁
 
-本地存储使用跨进程建议锁（`packages/core/wenyi_core/storage/locks.py`）串行化
-工作流关键段。两个可互换的后端满足同一契约
-（`packages/core/tests/test_locks_contract.py`）：经 ctypes 加载的可选
-`wenyi-locks` 原生库，以及纯 Python 回退。后端在每个进程内只探测一次：
+本地存储使用跨进程建议锁串行化工作流关键段，统一由
+`packages/core/wenyi_core/storage/locks.py` 提供。互斥由操作系统保证：POSIX 使用
+`flock`，Windows 锁定第 0 字节。锁名、等待、重入检测和错误分类都在该模块定义，
+并由 `packages/core/tests/test_locks_contract.py` 固定：
 
-- `WENYI_LOCKS_BACKEND` 取 `auto`（默认）、`rust` 或 `python`。`auto` 与 `rust`
-  优先使用原生库，`python` 始终使用回退；未知取值抛出 `ValueError`。
-- `WENYI_LOCKS_LIB` 指定共享库的显式路径（`wenyi_locks.dll`、
-  `libwenyi_locks.dylib` 或 `libwenyi_locks.so`），并最先尝试；若加载失败，
-  记录错误日志后忽略该覆盖并继续搜索。未设置时按顺序探测 PyInstaller 打包目录、
-  `$CARGO_TARGET_DIR/{release,debug}` 与仓库根目录 `target/{release,debug}`——
-  原生 crate 共用仓库根 Cargo 工作区，检出版本构建后无需设置该变量即可被找到。
-- `WENYI_LOCKS_MODE` 决定原生库加载失败时的行为：`warn`（默认）记录一次包含
-  尝试路径与原因的警告并保留 Python 回退；`error` 以相同原因使取锁直接失败；
-  `silent` 保留回退且不告警。未知取值抛出 `ValueError`。
-
-原生库使用 `cargo build -p wenyi-locks`（或 `--release`）构建；发布打包如何
-捆绑该库见[桌面发布](releasing.md)。
+- 阻塞取锁在所有平台上持续重试，直到成功或到达可选的截止时间；等待期间可被中断，
+  并定期向 stderr 报告已记录的持有者。非阻塞取锁失败时抛出 `StorageBusyError`。
+- 持有锁的线程再次取同一把锁时抛出 `LockReentryError`，不会无限等待。
+  有意的嵌套由各存储自己的深度记录处理。
+- 只有争用才算“忙”。目录不存在、磁盘已满或位置只读时抛出各自的 `OSError`。
+- 锁文件从不删除或截断，文件名属于磁盘格式。Desktop 外壳也会用 Rust 标准库
+  锁定其中一部分文件，因此更换锁原语时两侧必须同时修改。
 
 ### 已保存设置重建
 

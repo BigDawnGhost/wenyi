@@ -30,7 +30,7 @@ updates:
       prefix: "chore"
       include: "scope"
 
-  # Rust workspace: the root Cargo.lock covers apps/desktop and native/wenyi-locks.
+  # Rust workspace: the root Cargo.lock covers apps/desktop.
   - package-ecosystem: "cargo"
     directory: "/"
     schedule:
