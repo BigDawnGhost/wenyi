@@ -54,7 +54,9 @@ separate approval and inspection of all history, branches and export references.
    batch on conflict. One atomic artifact is the commit point. After a lost receipt inspect
    history and diff; never automatically rebase a stale plan. No lock spans agent reasoning.
    V1 replays history; long histories can use rebuildable snapshot indexes without rewriting
-   committed records.
+   committed records. A replayed view shares every paragraph no edit touched with its
+   baseline, and an open book keeps the last revision it viewed or committed for its next
+   preview. Forks, runs, exports and publications always read and check the stored history.
 
 ## Editing and handoff boundaries
 

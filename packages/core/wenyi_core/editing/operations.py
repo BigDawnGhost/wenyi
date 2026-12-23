@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from copy import deepcopy
 from dataclasses import replace
 
@@ -24,7 +24,7 @@ def apply_edits(book: Book, operations: Sequence[Edit], *, terms_only: bool = Fa
             continue
         elif isinstance(edit, Decision):
             if edit.evidence:
-                locations = book.cells()
+                locations = book.cells(book)
                 if any(item not in locations for item in edit.evidence):
                     raise ValueError("Unknown decision evidence location")
             book.decisions[f"decision:{edit.topic}"] = edit.model_dump()
@@ -66,19 +66,17 @@ def _apply_targets(book: Book, pending: dict[str, TargetEdit]) -> None:
             titles[key]["title_translated"] = pending.pop(key).target
     affected = {int(key.split(":")[1]) for key in pending if key.startswith("segment:")}
     for ci in affected & book.chapters.keys():
-        chapter = book.chapters[ci].model_copy(deep=True)
-        book.chapters[ci] = chapter
-        groups: list[list[Segment]] = []
-        for segment in chapter.segments:
-            if not segment.cont or not groups:
-                groups.append([])
-            groups[-1].append(segment)
-        for group in groups:
+        # Replays pass here once per revision. Copy the paragraphs they change, nothing else.
+        segments = list(book.chapters[ci].segments)
+        for start, end in _paragraphs(segments):
+            keys = [segment_id(ci, segment.index) for segment in segments[start:end]]
+            if pending.keys().isdisjoint(keys):
+                continue
+            group = [_detached(segment) for segment in segments[start:end]]
             touched = False
             placements = None
             required = _placed_objects(group)
-            for segment in group:
-                key = segment_id(ci, segment.index)
+            for key, segment in zip(keys, group):
                 if key not in pending:
                     continue
                 if SKIP_META_KEY in segment.meta or not segment.source.strip():
@@ -93,9 +91,25 @@ def _apply_targets(book: Book, pending: dict[str, TargetEdit]) -> None:
                 try:
                     _place(group, required, placements)
                 except ValueError as error:
-                    raise ValueError(f"{error} ({segment_id(ci, group[0].index)})") from None
+                    raise ValueError(f"{error} ({keys[0]})") from None
+                segments[start:end] = group
+        book.chapters[ci] = book.chapters[ci].model_copy(update={"segments": segments})
     if pending:
         raise ValueError(f"Unknown edit location: {next(iter(pending))}")
+
+
+def _paragraphs(segments: list[Segment]) -> Iterator[tuple[int, int]]:
+    """Give the bounds of each paragraph: a segment and its continuations."""
+    start = 0
+    for index in range(1, len(segments) + 1):
+        if index == len(segments) or not segments[index].cont:
+            yield start, index
+            start = index
+
+
+def _detached(segment: Segment) -> Segment:
+    """Copy what an edit writes: the target and the records in the metadata."""
+    return segment.model_copy(update={"meta": deepcopy(segment.meta)})
 
 
 def _resolve(group: list[Segment]):

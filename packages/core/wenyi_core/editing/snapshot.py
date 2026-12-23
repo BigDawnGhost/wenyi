@@ -151,8 +151,13 @@ class Book:
             for segment in chapter.segments:
                 yield ci, segment
 
-    def cells(self) -> dict[str, object]:
-        """Use entire segment images for conflict checks, including protected metadata."""
+    def cells(self, other: Book | None = None) -> dict[str, object]:
+        """Use entire segment images for conflict checks, including protected metadata.
+
+        Revisions share the segments no edit touched. One that ``other`` holds too cannot
+        differ from it, so its location is listed without an image.
+        """
+        shared = {id(segment) for _, segment in other.segments()} if other is not None else set()
         cells: dict[str, object] = {
             f"term:{key}": asdict(t) for key, t in self.terms.items() if t is not None
         }
@@ -166,5 +171,5 @@ class Book:
             key = segment_id(ci, segment.index)
             if key in cells:
                 raise ValueError("Duplicate segment identity")
-            cells[key] = segment.model_dump(mode="json")
+            cells[key] = None if id(segment) in shared else segment.model_dump(mode="json")
         return cells

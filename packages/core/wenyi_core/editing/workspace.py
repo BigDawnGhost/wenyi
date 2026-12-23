@@ -21,8 +21,15 @@ _ROOT = "workspaces/v1/"
 class Workspaces:
     """Serve a verified project using immutable baselines and sparse revisions."""
 
-    def __init__(self, store: Storage, source_sha256: str):
+    def __init__(
+        self,
+        store: Storage,
+        source_sha256: str,
+        views: dict[tuple[str, int], Book] | None = None,
+    ):
+        """``views`` keeps the last revision viewed or committed for later sessions."""
         self.store = store
+        self._views = {} if views is None else views
         if not store.exists():
             raise ValueError("No initialized project. Run prepare or translate first.")
         manifest = store.load_manifest()
@@ -156,9 +163,20 @@ class Workspaces:
         return book
 
     def read(self, workspace: str, revision: int | None = None) -> Book:
+        """Load a revision the caller owns, checking every stored object."""
         records = self._history(workspace)
         number = records[-1].revision if revision is None else revision
         return self._view(self._baseline(records[0]), records, number)
+
+    def view(self, workspace: str, revision: int) -> Book:
+        """Share a revision for reading. History is append-only, so it cannot become stale."""
+        book = self._views.get((workspace, revision))
+        return book or self._share(workspace, revision, self.read(workspace, revision))
+
+    def _share(self, workspace: str, revision: int, book: Book) -> Book:
+        self._views.clear()  # Editing goes forward; one whole book is enough to keep.
+        self._views[workspace, revision] = book
+        return book
 
     def check_head(self, workspace: str, expected: int) -> None:
         if expected < 0 or self._head(workspace) != expected:
@@ -229,12 +247,17 @@ class Workspaces:
         terms_only = bool(request.operations) and all(
             isinstance(edit, TermEdit) for edit in request.operations
         )
-        base = self._baseline(records[0], terms_only=terms_only)
-        before = self._view(base, records, head, terms_only=terms_only)
+        base = None
+        before = self._views.get((request.workspace, head))
+        if before is None:
+            base = self._baseline(records[0], terms_only=terms_only)
+            before = self._view(base, records, head, terms_only=terms_only)
+            if not terms_only:
+                self._share(request.workspace, head, before)
         if isinstance(request, Revision):
             record = request
             assert record.restore is not None
-            after = self._view(base, records, record.restore)
+            after = self._view(base or self._baseline(records[0]), records, record.restore)
         else:
             if records[-1].discarded:
                 raise ValueError("Workspace discarded. Restore an earlier revision first.")
@@ -250,6 +273,8 @@ class Workspaces:
         changes = differences(before, after)
         if not dry_run:
             self._append(record)
+            if after.manifest:
+                self._share(record.workspace, record.revision, after)
         return {
             "workspace": record.workspace,
             "head": head if dry_run else record.revision,

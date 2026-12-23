@@ -42,13 +42,15 @@ def _topology(nodes: list) -> list[tuple]:
     return [(el.tag, len(el)) for el in nodes]
 
 
-def edit_changes(before: str, after: str, validation: dict) -> list[dict]:
+def edit_changes(
+    before: str, after: str, reports: tuple[dict, dict], validation: dict
+) -> list[dict]:
     """List what an edit changes, with ``id``, ``before`` and ``after`` in every row.
 
     Adding, moving or removing contents entries renumbers the XML nodes of a directory. Such
     a directory is one row holding its entries instead of unrelated field differences.
     """
-    report = compare_epub(before, after)
+    report = compare_epub(before, after, reports)
     rebuilt = {*report["structural_members"], *report["added"]}
 
     def entries(path: str, key: str) -> list[dict]:
@@ -70,9 +72,9 @@ def edit_changes(before: str, after: str, validation: dict) -> list[dict]:
     ]
 
 
-def compare_epub(before: str, after: str) -> dict:
-    old = inspect_epub(before)
-    new = inspect_epub(after)
+def compare_epub(before: str, after: str, reports: tuple[dict, dict] | None = None) -> dict:
+    """Compare two archives. Pass their inspection reports when they already exist."""
+    old, new = reports or (inspect_epub(before), inspect_epub(after))
     changes = []
     structural = []
     lost = []

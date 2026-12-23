@@ -220,8 +220,8 @@ def render_epub(path: str, overrides: dict[str, bytes], output: str) -> str:
     return output
 
 
-def validate_epub(original: str, candidate: str, *, preview_toc: bool = False) -> dict:
-    before, after = inspect_epub(original), inspect_epub(candidate)
+def validate_epub(before: dict, after: dict, candidate: str, *, preview_toc: bool = False) -> dict:
+    """Accept a candidate by the reports on the original and on it, and by reading it."""
 
     def issues(report):
         # Inserting contents entries shifts unrelated landmarks' XML node numbers.

@@ -365,6 +365,33 @@ def test_first_translation_places_objects_by_character(tmp_path, monkeypatch):
     assert re.search("<p><img[^>]*/>爱丽丝看见后", member(moved.export("m.epub")[0], "1.xhtml"))
 
 
+def test_each_session_continues_from_the_revision_it_holds(saved):
+    from wenyi_core.editing.workspace import Workspaces
+
+    path, store = saved
+    book = wy.BookWorkspace.create(path, name="Proof")
+    for text in ("妖魔", "鬼怪"):
+        changes = book.editor().edit()
+        changes.update(book.editor().units[1], target=text)
+        plan = book.edit(changes)
+        plan.decide("Names", text, reason="Context")
+        rows = plan.preview()["changes"]
+        rows[-1]["after"]["decision"] = "changed by the caller"
+        book = plan.commit()
+    fresh = Workspaces(store, book._project.digest).read(book.id)
+    assert book._book == fresh and len(book._project.views) == 1
+    assert book.decisions["decision:Names"]["decision"] == "鬼怪"
+    # Another writer can still get ahead of the revision held here.
+    other = wy.BookWorkspace.open(path, book.id)
+    late = book.edit()
+    late.glossary.add("Teufel", "魔鬼")
+    ahead = other.edit()
+    ahead.glossary.add("Teufel", "恶魔")
+    ahead.commit()
+    with pytest.raises(ValueError, match="head changed"):
+        late.commit()
+
+
 def item(key, start, end, **fields):
     mode = "point" if start == end else "range"
     return {"id": key, "mode": mode, "source_start": start, "source_end": end, **fields}
@@ -389,6 +416,20 @@ def edited(book, find, value):
     after = book.branch()
     apply_edits(after, content.compile(changes))
     return after, position_warnings(book, after)
+
+
+def test_an_edit_copies_only_the_paragraph_it_changes():
+    book = saved_book(
+        Segment(index=0, source="One", target="一", meta={"annotations": {"items": []}}),
+        Segment(index=1, source="Two ", target="二"),
+        Segment(index=2, source="halves", target="半", cont=True),
+        Segment(index=3, source="Three", target="三"),
+    )
+    original = [segment.model_copy(deep=True) for segment in book.chapters[0].segments]
+    after, _ = edited(book, "半", "份")
+    shared = [old is new for old, new in zip(book.chapters[0].segments, after.chapters[0].segments)]
+    assert shared == [True, False, False, True]
+    assert book.chapters[0].segments == original
 
 
 @pytest.mark.parametrize("pdf", [False, True])

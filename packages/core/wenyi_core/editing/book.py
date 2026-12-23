@@ -29,6 +29,7 @@ class _Project:
     config: Config
     directory: str
     digest: str
+    views: dict[tuple[str, int], Book] = field(default_factory=dict, compare=False, repr=False)
 
     @classmethod
     def locate(cls, source: str | Path, config: str | Path) -> _Project:
@@ -46,7 +47,7 @@ class _Project:
         if source_sha256(self.source) != self.digest:
             raise ValueError("Project source changed; reopen the original input")
         with closing(WorkspaceStorage(self.directory, create=False)) as store:
-            yield store, Workspaces(store, self.digest)
+            yield store, Workspaces(store, self.digest, self.views)
 
 
 @dataclass(frozen=True, eq=False)
@@ -98,7 +99,7 @@ class BookWorkspace:
     @cached_property
     def _book(self) -> Book:
         with self._project.session() as (_, copies):
-            return copies.read(self.id, self.revision)
+            return copies.view(self.id, self.revision)
 
     @property
     def glossary(self) -> Glossary:

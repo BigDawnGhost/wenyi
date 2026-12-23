@@ -113,7 +113,7 @@ class SourceRevisions:
         candidate = nullcontext(against) if against is not None else self._edition(members)
         with candidate as actual:
             unexpected = unexpected_members(self.source, members, actual)
-            result = validate_epub(self.source, actual)
+            result = validate_epub(inspect_epub(self.source), inspect_epub(actual), actual)
             if against is not None:
                 self._check()
             return {
@@ -165,8 +165,9 @@ class SourceRevisions:
             edits_toc = any("op" in edit for edit in operations)
             changed = patch_members(original, operations)
             with self._edition(members | changed) as candidate:
-                validation = validate_epub(original, candidate, preview_toc=edits_toc)
-                changes = edit_changes(original, candidate, validation)
+                reports = inspect_epub(original), inspect_epub(candidate)
+                validation = validate_epub(*reports, candidate, preview_toc=edits_toc)
+                changes = edit_changes(original, candidate, reports, validation)
         result = {
             "dry_run": dry_run,
             "changes": changes,
@@ -196,7 +197,7 @@ class SourceRevisions:
         def render(path: str) -> str:
             if members:
                 render_epub(self.source, members, path)
-                validate_epub(self.source, path)
+                validate_epub(inspect_epub(self.source), inspect_epub(path), path)
             else:
                 copyfile(self.source, path)
             self._check()

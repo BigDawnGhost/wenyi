@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from copy import deepcopy
 
 from ..formats.markup.placements import PlacementRecord
 from ..models.contexts import annotation_metadata
@@ -103,7 +104,8 @@ def title_groups(book: Book) -> list[dict]:
 
 def differences(before: Book, after: Book) -> list[dict]:
     # Editorial decisions travel with a workspace, never through official publication.
-    old, new = before.cells() | before.decisions, after.cells() | after.decisions
+    old = before.cells(after) | before.decisions
+    new = after.cells(before) | after.decisions
     return [
         describe(key, old.get(key), new.get(key))
         for key in dict.fromkeys([*old, *new])
@@ -122,7 +124,7 @@ def position_warnings(before: Book, after: Book) -> list[dict]:
         if chapter is previous:
             continue
         for old, segment in zip(previous.segments, chapter.segments):
-            if segment == old:
+            if segment is old or segment == old:
                 continue
             known = PlacementRecord(old).statuses()
             record = PlacementRecord(segment)
@@ -149,7 +151,7 @@ def describe(key: str, before, after) -> dict:
     if kind == "segment":
         before = before.get("target") if before else None
         after = after.get("target") if after else None
-    result = {"id": key, "before": before, "after": after}
+    result = {"id": key, "before": deepcopy(before), "after": deepcopy(after)}
     if kind == "term":
         result["source"] = name
     return result
