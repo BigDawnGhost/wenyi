@@ -13,6 +13,7 @@ wy.Model(
     timeout=None,
     max_retries=None,
     max_concurrency=None,
+    stream=None,
     thinking=None,
     options=[],
     fallback=None,
@@ -28,11 +29,12 @@ wy.Model(
 | `timeout` | 等待回答的秒数，默认 600 |
 | `max_retries` | 临时故障的重试次数，默认 4 |
 | `max_concurrency` | 同时进行的请求数上限 |
+| `stream` | 设为 `True` 时逐段接收回答。网关会中断耗时较长的请求（例如返回 HTTP 524）时使用。`gemini` 不支持。 |
 | `thinking` | `"off"`，或 `"low"`、`"high"` 等强度。有哪些取决于提供商。 |
 | `options` | 随每次请求一起发送，例如 `{"temperature": 0.3}` |
 | `fallback` | 另一个名称或 `Model`，本模型一直失败时由它接手 |
 
-使用 `call` 时，`api_key`、`base_url`、`timeout`、`thinking` 和 `options` 不起作用，传入会报错：
+使用 `call` 时，`api_key`、`base_url`、`timeout`、`stream`、`thinking` 和 `options` 不起作用，传入会报错：
 这些都由你的函数自己处理。
 
 ## Reply

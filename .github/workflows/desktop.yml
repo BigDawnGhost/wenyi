@@ -21,8 +21,6 @@ on:
     paths:
       - "apps/desktop/**"
       - "apps/api/**"
-      # The sidecar bundles the lock crate, so its changes reach this workflow.
-      - "native/**"
       - "packages/core/**"
       - "packages/backend/**"
       - "packages/ui/**"
@@ -243,12 +241,11 @@ jobs:
       # nextest runs every test in its own process and reports per-test timings,
       # which the plain harness cannot do.
       - uses: taiki-e/install-action@2b545d4fd42fdd72ed2a44eab8fedd1850e8f731 # nextest
-      - name: Build and test the wenyi-locks native library
-        # Runs per platform so each target's own lock implementation is executed,
-        # not just compiled.
-        run: |
-          cargo build --release --manifest-path native/wenyi-locks/Cargo.toml
-          cargo test --manifest-path native/wenyi-locks/Cargo.toml
+      # A rebuild packages the tag's own sources, and tags up to v1.10.0 refuse to
+      # freeze the sidecar without the native lock library they still bundle.
+      - name: Build the lock library required by older tags
+        if: hashFiles('native/wenyi-locks/Cargo.toml') != ''
+        run: cargo build --release --manifest-path native/wenyi-locks/Cargo.toml
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: apps/desktop -> target
@@ -268,8 +265,6 @@ jobs:
       - run: uv run --no-sync pytest -q -m packaging packages/core/tests/test_release_packaging.py packages/core/tests/test_desktop_updates.py
       - name: Test Windows local state and artifact paths
         if: runner.os == 'Windows'
-        env:
-          WENYI_LOCKS_LIB: ${{ github.workspace }}/target/release/wenyi_locks.dll
         run: >
           uv run --no-sync pytest -q -n auto --dist loadgroup
           packages/core/tests/test_file_artifacts.py
@@ -288,8 +283,6 @@ jobs:
       # defaults to load, which would scatter them and race the scheduler.
       - name: Desktop backend suite
         shell: bash
-        env:
-          WENYI_LOCKS_LIB: ${{ github.workspace }}/target/release/${{ runner.os == 'Windows' && 'wenyi_locks.dll' || 'libwenyi_locks.so' }}
         run: |
           uv run --no-sync python - <<'PY'
           import subprocess
@@ -362,7 +355,7 @@ jobs:
           # rather than left to the compiled default so a fork that reuses this
           # workflow publishes installers that update from its own repository.
           WENYI_UPDATE_REPO: ${{ github.repository }}
-      # The crates share one workspace at the repository root, so cargo writes the
+      # The crate builds from the workspace at the repository root, so cargo writes the
       # binaries and the bundle tree there rather than inside apps/desktop.
       - name: Verify native Windows GUI subsystem
         if: runner.os == 'Windows' && matrix.tier == 'full'

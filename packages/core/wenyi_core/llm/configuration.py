@@ -11,8 +11,10 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    SerializerFunctionWrapHandler,
     ValidationError,
     field_validator,
+    model_serializer,
     model_validator,
 )
 from pydantic_core import InitErrorDetails
@@ -67,6 +69,15 @@ class ProviderConfig(BaseModel):
     max_retries: int = Field(default=4, ge=0)
     max_concurrency: int | None = Field(default=None, gt=0)
     quota_group: str | None = None
+    stream: bool = False
+
+    @model_serializer(mode="wrap")
+    def _omit_disabled_stream(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """Keep the dumps of non-streaming connections stable: cache keys hash them."""
+        data = handler(self)
+        if not self.stream:
+            data.pop("stream", None)
+        return data
 
     @field_validator("base_url")
     @classmethod

@@ -35,7 +35,7 @@ explore/
 *.docx
 *.wenyi
 
-# Root Cargo workspace build directory shared by both crates.
+# Root Cargo workspace build directory.
 /target/
 
 # Web workspace artifacts.

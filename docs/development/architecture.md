@@ -199,33 +199,24 @@ reader. Execution follows the pending order; evidence and the corpus follow nume
 chapter order even when only one chapter is selected. Release the snapshot before
 writing events or calling a model, and reload current state for each publication.
 
-<a id="locks-backend"></a>
-
 ### Cross-process file locks
 
 Local stores serialize workflow-critical sections with cross-process advisory file
-locks (`packages/core/wenyi_core/storage/locks.py`). Two interchangeable backends
-satisfy one contract (`packages/core/tests/test_locks_contract.py`): the optional
-`wenyi-locks` native library loaded through ctypes and a pure-Python fallback.
-The backend is probed once per process:
+locks from one module, `packages/core/wenyi_core/storage/locks.py`. The operating
+system provides mutual exclusion: `flock` on POSIX and a lock on byte 0 on Windows.
+Lock names, waiting, re-entry detection and error classification are defined there
+and pinned by `packages/core/tests/test_locks_contract.py`:
 
-- `WENYI_LOCKS_BACKEND` selects `auto` (default), `rust` or `python`. `auto` and
-  `rust` prefer the native library; `python` always uses the fallback. Unknown
-  values raise `ValueError`.
-- `WENYI_LOCKS_LIB` names an explicit shared library (`wenyi_locks.dll`,
-  `libwenyi_locks.dylib` or `libwenyi_locks.so`) and is tried first; if it fails
-  to load, the override is ignored with an error log and the search continues.
-  Without it the loader probes the PyInstaller bundle directory,
-  `$CARGO_TARGET_DIR/{release,debug}` and the repository-root
-  `target/{release,debug}` — native crates share the root Cargo workspace, so a
-  checkout build is found without an override.
-- `WENYI_LOCKS_MODE` decides what a failed native load means: `warn` (default)
-  logs one warning naming the tried paths and keeps the Python fallback, `error`
-  fails lock acquisition with those reasons, and `silent` keeps the fallback
-  without the warning. Unknown values raise `ValueError`.
-
-Build the library with `cargo build -p wenyi-locks` (or `--release`); how release
-packaging bundles it is described in [Desktop releases](releasing.md).
+- A blocking acquisition retries on every platform until it succeeds or reaches its
+  optional deadline, stays interruptible, and periodically reports the recorded
+  holder to stderr. A non-blocking one raises `StorageBusyError`.
+- Re-entry from the owning thread raises `LockReentryError` instead of waiting
+  forever. Intentional nesting belongs in the depth tracking of the stores.
+- Only contention counts as busy. A missing directory, a full disk or a read-only
+  location raises its own `OSError`.
+- Lock files are never deleted or truncated, and their names are part of the on-disk
+  format. The Desktop shell locks some of them through the Rust standard library, so
+  changing the lock primitive requires changing both sides.
 
 ### Saved settings reconstruction
 
