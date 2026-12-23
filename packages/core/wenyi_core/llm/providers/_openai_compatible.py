@@ -4,11 +4,17 @@ from __future__ import annotations
 
 import json
 from abc import abstractmethod
+from types import SimpleNamespace
 from typing import Any, Generic, TypeVar
 
 from pydantic import BaseModel
 
-from ..retrying import EmptyResponseError, TruncatedResponseError
+from ..retrying import (
+    EmptyResponseError,
+    InterruptedStreamError,
+    TruncatedResponseError,
+    error_status_code,
+)
 from ..transport import Messages, ProviderAdapter, RequestContext, ResolvedModel
 from ..usage import (
     UsageSample,
@@ -121,8 +127,56 @@ def normalize_openai_usage(
     )
 
 
+def assemble_stream(stream: Any) -> Any:
+    """Collect an SDK stream into the shape of an ordinary completion.
+
+    A gateway can close a stream early without reporting an error, so only a
+    ``finish_reason`` proves that the text is complete.
+    """
+    from openai import APIConnectionError, APIError
+    from openai.types.chat import ChatCompletion
+
+    if stream.response.headers.get("content-type", "").startswith("application/json"):
+        # The gateway ignored ``stream`` and returned the whole completion at once.
+        stream.response.read()
+        return ChatCompletion.construct(**stream.response.json())
+    content: list[str] = []
+    reasoning: list[str] = []
+    finish_reason = usage = None
+    started = False
+    try:
+        for chunk in stream:
+            # Usage arrives in the last chunk, or as a running total in every chunk.
+            usage = getattr(chunk, "usage", None) or usage
+            if not chunk.choices:
+                continue
+            started = True
+            choice = chunk.choices[0]
+            finish_reason = choice.finish_reason or finish_reason
+            content.append(getattr(choice.delta, "content", None) or "")
+            reasoning.append(getattr(choice.delta, "reasoning_content", None) or "")
+    except APIConnectionError:
+        raise
+    except APIError as error:
+        # Generation had begun, so the request itself was valid: treat the error as transient
+        # unless it carries a status that says otherwise.
+        if started and error_status_code(error) is None:
+            raise InterruptedStreamError("The provider reported an error mid-stream") from error
+        raise
+    if finish_reason is None:
+        raise InterruptedStreamError("The stream ended before the response was complete")
+    message = SimpleNamespace(
+        content="".join(content), reasoning_content="".join(reasoning) or None
+    )
+    return SimpleNamespace(
+        choices=[SimpleNamespace(message=message, finish_reason=finish_reason)], usage=usage
+    )
+
+
 class OpenAICompatibleBaseClient(ProviderAdapter, Generic[OptionsT]):
     """Reuse one SDK connection; route selection and usage belong to the caller."""
+
+    supports_streaming = True
 
     def _ensure_client(self) -> Any:
         with self._client_lock:
@@ -188,7 +242,11 @@ class OpenAICompatibleBaseClient(ProviderAdapter, Generic[OptionsT]):
         )
         if response_format is not None:
             kwargs["response_format"] = response_format
+        if self.cfg.stream:
+            kwargs.update(stream=True, stream_options={"include_usage": True})
         response = self._ensure_client().chat.completions.create(**kwargs)
+        if self.cfg.stream:
+            response = assemble_stream(response)
         context.record_usage(
             self._normalize_usage(getattr(response, "usage", None), max_tokens=context.max_tokens)
         )

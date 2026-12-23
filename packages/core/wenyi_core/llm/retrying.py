@@ -67,6 +67,13 @@ class EmptyResponseError(WenyiError, RuntimeError):
     retryable: ClassVar[bool] = True
 
 
+class InterruptedStreamError(WenyiError, ConnectionError):
+    """A streamed response ended before the model reported that it had finished."""
+
+    code: ClassVar[str] = "llm_interrupted_stream"
+    retryable: ClassVar[bool] = True
+
+
 class TruncatedResponseError(WenyiError, RuntimeError):
     """The provider stopped generation at its output token limit."""
 
@@ -463,6 +470,7 @@ def provider_retry(
 
 __all__ = [
     "EmptyResponseError",
+    "InterruptedStreamError",
     "ProviderRequestError",
     "RetryReporter",
     "TruncatedResponseError",
