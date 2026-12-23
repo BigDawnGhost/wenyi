@@ -1,8 +1,7 @@
-# One workspace for both crates so a single Cargo.lock and a single target
-# directory describe every native build. The Desktop bundle and the lock FFI
-# library are built together, and `cargo build --workspace` covers both.
+# The Desktop crate builds from a root workspace, so Cargo.lock and target/ live at the
+# repository root. packages/core/rust stays standalone for the Core sdist.
 [workspace]
-members = ["apps/desktop", "native/wenyi-locks"]
+members = ["apps/desktop"]
 resolver = "2"
 
 [workspace.package]

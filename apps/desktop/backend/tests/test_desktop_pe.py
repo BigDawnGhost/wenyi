@@ -120,7 +120,7 @@ def test_windows_workflow_checks_native_binary_after_build():
 
 
 def test_desktop_workflow_uses_the_workspace_target_directory():
-    """The crates share one workspace, so cargo writes outside apps/desktop.
+    """The crate builds from the root workspace, so cargo writes outside apps/desktop.
 
     Pinning the literal path inside each step only moves the drift around. The build
     layout is a property of the workspace manifest, so it is asserted there and every
@@ -128,7 +128,7 @@ def test_desktop_workflow_uses_the_workspace_target_directory():
     """
     root = SCRIPT.parents[2]
     manifest = (root / "Cargo.toml").read_text()
-    assert "[workspace]" in manifest, "the native crates are expected to share a workspace"
+    assert "[workspace]" in manifest, "the Desktop crate is expected to use the root workspace"
     assert "target-dir" not in manifest, (
         "the desktop workflow assumes the default workspace target directory"
     )

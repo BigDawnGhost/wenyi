@@ -90,40 +90,17 @@ jobs:
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          # The wenyi-locks build uses the root workspace target directory, and
-          # the pip install below compiles the Core native extension through
+          # The pip install below compiles the Core native extension through
           # hatch_build.py into the standalone Core workspace target.
-          workspaces: |
-            . -> target
-            packages/core/rust -> packages/core/rust/target
+          workspaces: packages/core/rust -> packages/core/rust/target
           # Keep the default per-job and Rust-environment key hashes: the five
           # matrix legs run different platforms and must not share one cache key.
       - name: Install build dependencies
         run: python -m pip install ./packages/core ./packages/cli pyinstaller
 
-      - name: Build the wenyi-locks native library
-        shell: bash
-        run: |
-          cargo build --release -p wenyi-locks
-          python - <<'PY'
-          import os
-          import sys
-          name = {
-              "win32": "wenyi_locks.dll",
-              "darwin": "libwenyi_locks.dylib",
-          }.get(sys.platform, "libwenyi_locks.so")
-          path = os.path.join("target", "release", name)
-          if not os.path.isfile(path):
-              raise SystemExit(f"Missing {path}; the cargo build above did not run")
-          absolute = os.path.abspath(path)
-          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as handle:
-              handle.write(f"LOCKS_LIB={absolute}\n")
-          print(f"LOCKS_LIB={absolute}")
-          PY
       - name: Build single-file executable
         run: >
           python -m PyInstaller --name wenyi --onefile --clean --noconfirm
-          --add-binary "${{ env.LOCKS_LIB }}${{ runner.os == 'Windows' && ';' || ':' }}."
           --collect-all bs4 --collect-all lxml
           --collect-all openai --collect-all pydantic --collect-all yaml
           --collect-all wenyi_core --collect-all tiktoken --collect-all tiktoken_ext

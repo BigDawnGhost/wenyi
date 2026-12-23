@@ -30,10 +30,9 @@ Cargo 私有 crate 版本不是应用版本。原生可执行文件通过 `--ver
 
 ## 在目标平台构建
 
-使用 [Desktop 开发](desktop.md)中的前置依赖及环境。在冻结引擎前先构建原生锁库：
+使用 [Desktop 开发](desktop.md)中的前置依赖及环境，然后运行：
 
 ```bash
-cargo build --release --manifest-path native/wenyi-locks/Cargo.toml
 pnpm desktop:build
 ```
 
@@ -47,14 +46,12 @@ PowerShell 先设置 `$env:WENYI_BUILD_TAG = "v1.2.3"`，再执行构建。
 使用与 checkout 匹配的真实 tag，不通过虚构版本覆盖身份。
 
 [构建启动器](../../../scripts/dev/desktop.mjs#L55)先构建前端、冻结引擎，再将解析出的
-版本传入 Tauri。[Sidecar 构建器](../../../scripts/dev/desktop_sidecar.py#L227)
+版本传入 Tauri。[Sidecar 构建器](../../../scripts/dev/desktop_sidecar.py#L246)
 创建临时、仅含 Desktop 依赖的 Python 环境，生成 PyInstaller **onedir** 引擎：
 
 - 重建本地 Core/backend/Desktop 包，不复用缓存中的本地 wheel；核对安装元数据与
   Git 派生的 Python 版本。
-- 包含 prompt/i18n 资源、provider 模块、tokenizer 词表、凭据后端和对应平台的
-  `wenyi_locks`。普通 Python wheel 安装不携带该原生库，可使用行为兼容的 Python
-  锁后端。
+- 包含 prompt/i18n 资源、provider 模块、tokenizer 词表和凭据后端。
 - 排除 CLI、Web API、PostgreSQL、Redis 和 Arq 运行包。BabelDOC 保持独立下载、
   进程隔离的 AGPL 插件，不进入 sidecar。
 - 在仓库之外，以临时工作区**及用户目录**、无开发 Python path、无外部服务访问的环境
@@ -138,6 +135,7 @@ Desktop 打包任务从检出版本的 `package.json` 读取前端工具链版�
 默认使用 Node 22 和 pnpm 9。后端测试步骤也会修正旧 tag 的 `TCP_NODELAY` 断言，
 接受任意非零启用值（macOS 返回 `4`，不限定为 `1`）。运行完整后端测试后，无论成功
 或失败都按原始字节恢复测试文件，因此版本校验与打包仍使用原始干净 tag。
+包含 `native/wenyi-locks` 的 tag 会捆绑该库，任务会先为它们构建。
 
 Desktop PR 检查使用缩减的平台/构建层级；PR 通过不等于完整发行打包矩阵通过。
 已发布 Release 和手动 Desktop 构建覆盖完整的 Linux x64、Windows x64 及两种原生
@@ -287,7 +285,7 @@ Desktop 的[语言选择器](../../../apps/desktop/frontend/src/localizedRelease
 ## 发行验证
 
 以 workflow 命令为可执行事实源，核对 Python 元数据、原生 `--version`、安装包名称
-和更新签名中的版本一致。运行 sidecar 资源/离线 smoke check、原生锁契约、
+和更新签名中的版本一致。运行 sidecar 资源/离线 smoke check、文件锁契约、
 受影响 Python/Rust 测试、两端前端构建/边界检查及相关 E2E。
 
 各目标的发行包验收使用临时数据：无系统 Python 的首次启动、原生保存/拖放、托盘和
