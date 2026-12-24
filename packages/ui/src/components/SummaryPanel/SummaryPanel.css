@@ -1,0 +1,82 @@
+/* Library → 概要: one list, the whole-book synopsis first and every chapter digest after it,
+   separated by hairlines. The list scrolls inside the card; an entry edits in its own row. */
+.summary-panel {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.summary-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0 var(--space-3) 0 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  list-style: none;
+}
+
+/* Number | title + text | actions: the text lines up under its title, as in the style guide. */
+.summary-item {
+  display: grid;
+  grid-template-columns: var(--space-8) minmax(0, 1fr) auto;
+  align-items: center;
+  row-gap: var(--space-1);
+  padding: var(--space-3-5) 0;
+}
+.summary-item + .summary-item { border-top: 1px solid var(--line-subtle); }
+.summary-item__num { font-size: var(--font-size-xs); letter-spacing: var(--tracking-wide); color: var(--text-faint); }
+.summary-item__title {
+  grid-column: 2;
+  margin: 0;
+  /* Holds the row height when the edit key leaves, so opening the editor moves nothing. */
+  min-height: var(--control-height-sm);
+  display: flex;
+  align-items: center;
+  font-size: var(--font-size-base);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-6);
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+.summary-item__actions { grid-column: 3; display: flex; align-items: center; gap: var(--space-1-5); padding-left: var(--space-3); }
+.summary-item__body { grid-column: 2 / -1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.summary-item__text {
+  margin: 0;
+  max-width: 72ch;
+  font-family: var(--font-reading-zh);
+  font-size: var(--font-size-base);
+  line-height: 1.9;
+  color: var(--reader-ink-zh);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.summary-item__text.is-empty { font-family: inherit; font-size: var(--font-size-sm); color: var(--text-faint); }
+.summary-item__foot { display: flex; align-items: flex-start; gap: var(--space-3); }
+.summary-item__note { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+
+/* The field and an invisible copy of the draft share one grid cell; the copy sets the height. */
+.summary-editor { display: grid; min-width: 0; }
+.summary-editor::after {
+  content: attr(data-value) " ";
+  visibility: hidden;
+  white-space: pre-wrap;
+}
+.summary-editor::after,
+.summary-editor__input {
+  grid-area: 1 / 1;
+  min-width: 0;
+  min-height: 128px;
+  padding: var(--space-3) var(--space-3-5);
+  font-family: var(--font-reading-zh);
+  font-size: var(--font-size-base);
+  line-height: 1.9;
+  overflow-wrap: anywhere;
+}
+.summary-editor__input { width: 100%; height: 100%; border-radius: var(--radius-lg); background-color: var(--surface-card); resize: none; overflow: hidden; }
+
+.link-btn { border: 0; background: transparent; padding: 0; color: var(--text-link); font: inherit; font-size: var(--font-size-xs); cursor: pointer; white-space: nowrap; }
+.link-btn:hover { text-decoration: underline; text-underline-offset: 3px; }

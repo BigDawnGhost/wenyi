@@ -1,0 +1,37 @@
+/* Workbench view: the backup reader's centred column with no persistent side columns. The shared
+   .view root (ui.css) supplies the frame; .wb-view stays as the reader's locator hook. */
+.wb-fallback { flex: 1 1 auto; display: grid; place-items: center; padding: var(--space-8); }
+
+.rv-reader {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-inline: var(--tool-gutter);
+  scrollbar-gutter: stable both-edges;
+  /* The reader anchors the topmost visible paragraph itself while window blocks load. */
+  overflow-anchor: none;
+}
+
+.rv-col {
+  width: min(100%, var(--reading-column));
+  margin: 0 auto;
+  padding: var(--space-8) 0 var(--space-14);
+  container-type: inline-size;
+  container-name: reader;
+}
+
+.rv-chapter { text-align: center; padding: 0 var(--space-2) var(--space-6); }
+.rv-chapter h2 {
+  margin: 0;
+  font-family: var(--font-reading-en);
+  font-size: 22px;
+  font-weight: var(--weight-semibold);
+  line-height: 1.3;
+  letter-spacing: var(--tracking-tight);
+  color: var(--reader-ink-en);
+  overflow-wrap: anywhere;
+}
+
+.rv-col > .notice { margin-bottom: var(--space-4); }
+.wb-live { margin: 0 0 var(--space-4); text-align: center; }

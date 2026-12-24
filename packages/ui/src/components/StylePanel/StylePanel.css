@@ -1,0 +1,164 @@
+/* Library → style analysis: one full-height sheet with three visual sections. The body scrolls
+   inside the card, vertical gaps breathe with the viewport height, and every section picks its
+   own column count so the sheet holds up on short and tall windows alike. */
+.style-panel {
+  --style-gap: clamp(var(--space-4), 2.4vh, var(--space-5));
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.style-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  display: flex;
+  flex-direction: column;
+  gap: var(--style-gap);
+  padding-right: var(--space-3);
+}
+
+.style-section { display: flex; flex-direction: column; gap: var(--space-2-5); min-width: 0; }
+.style-section + .style-section { padding-top: var(--style-gap); border-top: 1px solid var(--line-subtle); }
+.style-section__title {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-xs);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-4);
+  letter-spacing: var(--tracking-wide);
+  color: var(--text-secondary);
+}
+
+/* 基本特征: quiet tiles in two columns; an odd last tile spans the row so the grid closes evenly. */
+.style-traits {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2-5);
+}
+.style-trait {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-3) var(--space-3-5);
+  border-radius: var(--radius-xl);
+  background-color: var(--surface-quiet);
+}
+.style-trait:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.style-trait__label {
+  font-size: var(--font-size-xs);
+  line-height: var(--leading-4);
+  letter-spacing: var(--tracking-wide);
+  color: var(--text-faint);
+}
+.style-trait__body { margin: 0; display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.style-trait__value {
+  margin: 0;
+  max-width: 72ch;
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-6);
+  color: var(--text-primary);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.style-trait__value.is-empty { color: var(--text-faint); }
+.style-trait__input {
+  width: 100%;
+  min-height: 64px;
+  padding: var(--space-2) var(--space-2-5);
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-6);
+  resize: vertical;
+}
+
+/* 人物分析: hairline cards in an auto-fit grid (two to three per row on wide windows). */
+.style-chars {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: var(--space-2-5);
+}
+.style-char {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-3-5);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-xl);
+  background-color: var(--surface-card);
+}
+.style-char__head { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-1) var(--space-2); }
+.style-char__name { font-size: var(--font-size-sm); font-weight: var(--weight-semibold); line-height: var(--leading-5); color: var(--text-primary); overflow-wrap: anywhere; }
+.style-char__meta { font-size: var(--font-size-xs); line-height: var(--leading-4); color: var(--text-faint); }
+.style-char__note {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-6);
+  color: var(--text-secondary);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+/* 风格指南: numbered entries in balanced columns with a hairline column rule. */
+.style-guide {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  columns: 2;
+  column-gap: var(--space-6);
+  column-rule: 1px solid var(--line-subtle);
+}
+.style-guide__item {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2-5);
+  break-inside: avoid;
+  margin-bottom: var(--space-3-5);
+  padding-right: var(--space-3);
+}
+.style-guide__item:last-child { margin-bottom: 0; }
+.style-guide__index {
+  flex: none;
+  min-width: var(--space-5);
+  font-size: var(--font-size-xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-wide);
+  color: var(--text-faint);
+}
+.style-guide__text {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-6);
+  color: var(--text-primary);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.style-guide__input {
+  width: 100%;
+  min-height: 200px;
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-6);
+  resize: vertical;
+}
+
+@media (max-width: 900px) {
+  .style-traits { grid-template-columns: 1fr; }
+  .style-trait:last-child:nth-child(odd) { grid-column: auto; }
+  .style-guide { columns: 1; column-rule: none; }
+}
+@media (max-height: 760px) {
+  .style-panel { --style-gap: var(--space-3); }
+  .style-trait { padding: var(--space-2-5) var(--space-3); }
+  .style-char { padding: var(--space-3); }
+}

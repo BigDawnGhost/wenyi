@@ -1,0 +1,121 @@
+/* Export tab (#/export): form card beside the history card, in the document-flow view layer. */
+.export-panel { gap: var(--space-3); }
+
+.export-grid {
+  display: grid;
+  grid-template-columns: minmax(min(100%, 260px), 0.82fr) minmax(min(100%, 280px), 1.18fr);
+  gap: var(--space-3);
+  align-items: start;
+}
+
+/* Form card */
+.export-form .ov-usage__body { gap: var(--space-3-5); }
+.export-field { display: flex; flex-direction: column; gap: var(--space-2); }
+.export-field__label { font-size: var(--font-size-xs); font-weight: var(--weight-medium); color: var(--text-secondary); }
+
+/* Format pills match the summary pills: quiet outline, selected = surface-selected + deep line. */
+.export-formats { display: flex; flex-wrap: wrap; gap: var(--space-1-5); }
+.export-format {
+  display: inline-flex;
+  align-items: center;
+  max-width: 20em;
+  padding: var(--space-1) var(--space-2-5);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background-color: var(--surface-card);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  line-height: var(--leading-4);
+  cursor: pointer;
+  transition:
+    background-color var(--duration-motion-fast) var(--ease-standard),
+    border-color var(--duration-motion-fast) var(--ease-standard),
+    color var(--duration-motion-fast) var(--ease-standard),
+    transform var(--duration-motion-fast) var(--ease-standard);
+}
+.export-format:hover:not(:disabled) { color: var(--text-primary); border-color: var(--line-strong); }
+.export-format:active:not(:disabled) { transform: scale(0.97); }
+.export-format[aria-pressed="true"] {
+  background-color: var(--surface-selected);
+  border-color: var(--line-strong);
+  color: var(--text-primary);
+}
+.export-format:focus-visible { box-shadow: var(--focus-ring); }
+.export-format:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.export-edition { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr)); gap: var(--space-2); }
+.export-edition__opt {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-2) var(--space-2-5);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background-color: var(--surface-card);
+  cursor: pointer;
+  transition:
+    background-color var(--duration-motion-fast) var(--ease-standard),
+    border-color var(--duration-motion-fast) var(--ease-standard);
+}
+.export-edition__opt:hover { border-color: var(--line-strong); }
+.export-edition__opt[data-checked="true"] { background-color: var(--surface-selected); border-color: var(--line-strong); }
+.export-edition__opt:has(input:focus-visible) { box-shadow: var(--focus-ring); }
+.export-edition__text { min-width: 0; font-size: var(--font-size-xs); font-weight: var(--weight-medium); line-height: var(--leading-4); color: var(--text-primary); }
+
+.export-hint { margin: 0; font-size: var(--font-size-xs); line-height: var(--leading-5); color: var(--text-faint); }
+.export-actions { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; margin-top: auto; padding-top: var(--space-1); }
+
+/* History card: file rows with a format plate, name + meta, status badge and download key. */
+.export-records { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.export-record {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2-5);
+  min-width: 0;
+  padding: var(--space-2-5) 0;
+  border-bottom: 1px solid var(--line-subtle);
+}
+.export-record:first-child { padding-top: 0; }
+.export-record:last-child { padding-bottom: 0; border-bottom: 0; }
+
+.export-record__fmt {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  min-width: 44px;
+  height: 36px;
+  padding: 0 var(--space-1-5);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-lg);
+  background-color: var(--surface-quiet);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-wide);
+}
+.export-record__main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.export-record__name { font-size: var(--font-size-sm); font-weight: var(--weight-medium); line-height: var(--leading-5); color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.export-record__meta { font-size: var(--font-size-xs); line-height: var(--leading-4); color: var(--text-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.export-record__download { flex: none; }
+.export-record__download[aria-busy="true"] .icon { animation: export-spin 1s linear infinite; }
+.export-record__error { font-size: var(--font-size-xs); line-height: var(--leading-4); color: var(--status-danger-text); overflow-wrap: anywhere; user-select: text; }
+@keyframes export-spin { to { transform: rotate(360deg); } }
+
+/* Writer options and the native save progress inside the form card. */
+.export-options { display: flex; flex-direction: column; gap: var(--space-2); }
+.export-options .checkbox-label:has(input:disabled) { color: var(--text-faint); cursor: not-allowed; }
+.export-saving { display: flex; flex-direction: column; gap: var(--space-1-5); }
+.export-record .badge { flex: none; }
+
+@media (max-width: 820px) {
+  .export-grid { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .export-format,
+  .export-edition__opt { transition: none; }
+  .export-format:active { transform: none; }
+  .export-record__download[aria-busy="true"] .icon { animation: none; }
+}

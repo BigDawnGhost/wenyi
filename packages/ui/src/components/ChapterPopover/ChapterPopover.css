@@ -1,0 +1,106 @@
+/* Chapter directory panel content (the rounded shell, placement and ✕ live in ReaderPanel). */
+.chap-pop__head {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2-5);
+  padding: var(--space-3-5) var(--space-3-5) var(--space-3);
+  border-bottom: 1px solid var(--line-subtle);
+}
+.chap-pop__title { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; }
+.chap-pop__title strong { flex: none; font-size: var(--font-size-sm); font-weight: var(--weight-semibold); color: var(--text-primary); white-space: nowrap; }
+.chap-pop__stats { flex: 1 1 auto; min-width: 0; padding-right: 24px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Search shares its row with the status select: the input takes the remaining width, the trigger keeps a fixed column. */
+.chap-pop__filters { display: grid; grid-template-columns: minmax(0, 1fr) 112px; align-items: center; gap: var(--space-2); }
+.chap-pop__head .input,
+.chap-pop__head .select__trigger { height: var(--control-height-sm); font-size: var(--font-size-xs); }
+
+/* Rows are spaced like the project sidebar list: a small gap keeps adjacent hover fills apart. */
+.chap-pop__list { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--space-0-5); padding: var(--space-2) var(--space-2) var(--space-3); }
+
+.cp-row {
+  flex: none;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-1) var(--space-1) 0;
+  border-radius: var(--radius-lg);
+  transition: background-color var(--duration-motion-fast) var(--ease-standard);
+}
+.cp-row:hover { background-color: var(--surface-hover); }
+.cp-row.is-active { background-color: var(--surface-selected); }
+
+.cp-row__select {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.cp-row__select:focus-visible { box-shadow: var(--focus-ring); }
+
+.cp-row__idx { flex: none; width: 20px; font-size: var(--font-size-xs); color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.cp-row__main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.cp-row__title { font-size: var(--font-size-xs); font-weight: var(--weight-medium); color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp-row__meta { font-size: var(--font-size-xs); color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.cp-row__edit {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-faint);
+  cursor: pointer;
+  opacity: 0;
+  transition:
+    opacity var(--duration-motion-fast) var(--ease-standard),
+    background-color var(--duration-motion-fast) var(--ease-standard),
+    color var(--duration-motion-fast) var(--ease-standard),
+    transform var(--duration-motion-fast) var(--ease-standard);
+}
+.cp-row:hover .cp-row__edit,
+.cp-row.is-active .cp-row__edit,
+.cp-row__edit:focus-visible { opacity: 1; }
+.cp-row__edit:hover { background-color: var(--surface-card); color: var(--text-primary); }
+.cp-row__edit:active { transform: scale(0.94); }
+.cp-row__edit:focus-visible { box-shadow: var(--focus-ring); }
+.cp-row__edit[aria-disabled="true"] { cursor: not-allowed; color: var(--text-faint); }
+.cp-row__edit[aria-disabled="true"]:hover { background-color: transparent; color: var(--text-faint); }
+.cp-row__edit[aria-disabled="true"]:active { transform: none; }
+
+/* Inline title editor: it saves itself, so below the field there is only its note. */
+.cp-row--editing {
+  align-items: flex-start;
+  padding: var(--space-2);
+  background-color: var(--surface-quiet);
+  box-shadow: inset 0 0 0 1px var(--line-subtle);
+}
+.cp-row--editing:hover { background-color: var(--surface-quiet); }
+.cp-row--editing .cp-row__idx { padding-top: 4px; }
+.cp-row__edit-form { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: var(--space-1-5); }
+.cp-row__orig { font-size: var(--font-size-xs); color: var(--text-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp-row__input { height: var(--control-height-sm); font-size: var(--font-size-xs); }
+.cp-row__note { margin: 0; font-size: var(--font-size-xs); line-height: var(--leading-5); color: var(--text-secondary); overflow-wrap: anywhere; }
+.link-btn { border: 0; background: transparent; padding: 0; color: var(--text-link); font: inherit; font-size: var(--font-size-xs); cursor: pointer; white-space: nowrap; }
+.link-btn:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+.chap-pop__empty { margin: 0; padding: var(--space-5) var(--space-2); text-align: center; font-size: var(--font-size-xs); color: var(--text-secondary); }
+
+@media (prefers-reduced-motion: reduce) {
+  .cp-row,
+  .cp-row__edit { transition: none; }
+}

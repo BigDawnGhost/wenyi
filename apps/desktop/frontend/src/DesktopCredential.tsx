@@ -1,18 +1,20 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { errorMessage } from "@wenyi/ui/connections";
+import { useI18n } from "@wenyi/ui/i18n";
+import type { CredentialFieldProps } from "@wenyi/ui/platform";
+import { Button, Notice, PasswordInput } from "@wenyi/ui/primitives";
 import { credentialQuery, readCredential } from "./credentials";
 import { updateCredentialSafety } from "./updateSafety";
 import { useDesktopI18n } from "./i18n";
-import type { CredentialFieldProps } from "@wenyi/ui/platform";
-import { ErrorNotice, Button, PasswordInput } from "@wenyi/ui/primitives";
-import { SettingsRow, SETTINGS_CONTROL_CLASSNAME } from "@wenyi/ui/settings";
 
 /**
- * API key field. A saved manual key is loaded into the field masked with dots;
- * the eye button reveals it. Unsaved edits belong to the provider dialog.
+ * API key field of the provider dialog. A saved manual key is loaded into the field
+ * masked with dots; the eye key reveals it. Unsaved edits belong to the dialog.
  */
 export function DesktopCredential({ connection, storedConnection, edit, onEdit }: CredentialFieldProps) {
   const { t } = useDesktopI18n();
+  const { t: shared } = useI18n();
   const credentials = useQuery(credentialQuery);
   const status = storedConnection ? credentials.data?.[storedConnection] : undefined;
   const [stored, setStored] = useState<{ id: string; value: string }>();
@@ -40,27 +42,26 @@ export function DesktopCredential({ connection, storedConnection, edit, onEdit }
       ? t("credentials.notRequired")
       : t("credentials.placeholder");
   const inputId = `credential-secret-${connection}`;
+  const hintId = `${inputId}-hint`;
+  const session = manual && status.storage === "session";
   return (
-    <SettingsRow
-      label={t("credentials.key")}
-      htmlFor={inputId}
-      description={manual && status.storage === "session" ? t("credentials.sessionHelp") : undefined}
-      control={
-        <div className="w-full">
-          <PasswordInput id={inputId} className={SETTINGS_CONTROL_CLASSNAME}
-            value={edit ?? savedValue ?? ""}
-            placeholder={placeholder}
-            showLabel={t("credentials.show")}
-            hideLabel={t("credentials.hide")}
-            onChange={({ target: { value } }) => onEdit(value === savedValue ? undefined : value)}
-          />
-        </div>
-      }
-      detail={credentials.error && <>
-        <ErrorNotice error={credentials.error} />
-        <Button type="button" variant="ghost" size="sm" disabled={credentials.isFetching}
-          onClick={() => void credentials.refetch()}>{t("credentials.refresh")}</Button>
-      </>}
-    />
+    <div className="provider-field desktop-credential">
+      <label className="provider-field__label" htmlFor={inputId}>{t("credentials.key")}</label>
+      <PasswordInput
+        id={inputId}
+        value={edit ?? savedValue ?? ""}
+        placeholder={placeholder}
+        aria-describedby={session ? hintId : undefined}
+        onChange={({ target: { value } }) => onEdit(value === savedValue ? undefined : value)}
+      />
+      {session && <span id={hintId} className="desktop-hint" data-tone="warning">{t("credentials.sessionHelp")}</span>}
+      {credentials.error && (
+        <Notice>
+          <span>{errorMessage(credentials.error, shared)}</span>{" "}
+          <Button size="sm" variant="ghost" busy={credentials.isFetching}
+            onClick={() => void credentials.refetch()}>{t("credentials.refresh")}</Button>
+        </Notice>
+      )}
+    </div>
   );
 }

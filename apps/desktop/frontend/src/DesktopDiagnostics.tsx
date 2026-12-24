@@ -1,14 +1,19 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Button, Dialog, Select, SelectItem } from "@wenyi/ui/primitives";
-import { SettingsSection } from "@wenyi/ui/settings";
+import { Button, Checkbox, Dialog, Notice, Select, UiIcon } from "@wenyi/ui/primitives";
+import { SettingsActions, SettingsRow, SettingsRows, SettingsSection } from "@wenyi/ui/settings";
+import { toast } from "@wenyi/ui/toast";
 import { useDesktopI18n } from "./i18n";
 import { diagnosticCommand, type DiagnosticStatus } from "./diagnostics";
 
-export function DiagnosticExportButton() {
+type Range = "day" | "session" | "week";
+const mebibytes = (bytes: number) => (bytes / 1048576).toFixed(1);
+
+/** Opens the report dialog; `compact` is the short key of a settings row that already names it. */
+export function DiagnosticExportButton({ compact = false }: { compact?: boolean }) {
   const { t } = useDesktopI18n();
   const [open, setOpen] = useState(false);
-  const [range, setRange] = useState("day");
+  const [range, setRange] = useState<Range>("day");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const [saved, setSaved] = useState<string | null>(null);
@@ -22,30 +27,41 @@ export function DiagnosticExportButton() {
     } catch { setError(true); }
     finally { setBusy(false); }
   }
+  // An export in progress owns the dialog until it finishes or is canceled.
+  const close = () => { if (!busy) setOpen(false); };
   return <>
-    <Button variant="outline" onClick={() => setOpen(true)}>{t("diagnostics.export")}</Button>
-    <Dialog open={open} onClose={() => setOpen(false)} closeDisabled={busy}
-      title={t("diagnostics.export")} description={t("diagnostics.privacy")}>
-      <div className="space-y-4">
-        <label className="block space-y-1.5 text-sm">
-          {t("diagnostics.range")}
-          <Select value={range} disabled={busy} onValueChange={setRange}>
-            <SelectItem value="day">{t("diagnostics.day")}</SelectItem>
-            <SelectItem value="session">{t("diagnostics.session")}</SelectItem>
-            <SelectItem value="week">{t("diagnostics.week")}</SelectItem>
-          </Select>
-        </label>
-        <p className="text-sm">{t("diagnostics.contents")}</p>
-        <p className="text-sm text-muted-foreground">{t("diagnostics.partial")}</p>
-        {busy && <p role="status">{t("diagnostics.saving")}</p>}
-        {error && <p role="alert" className="text-destructive">{t("diagnostics.failed")}</p>}
-        {saved && <p role="status" className="select-text break-all">{t("diagnostics.saved", { path: saved })}</p>}
-        <div className="flex flex-wrap gap-3">
-          <Button disabled={busy} onClick={() => void save()}>{t("diagnostics.choose")}</Button>
-          {busy && <Button variant="outline" onClick={() => {
-            void diagnosticCommand("cancel").catch(() => setError(true));
-          }}>{t("diagnostics.cancel")}</Button>}
+    <Button size={compact ? "sm" : "md"} aria-label={compact ? t("diagnostics.export") : undefined}
+      icon={<UiIcon name="download" className="icon--sm" />} onClick={() => setOpen(true)}>
+      {t(compact ? "diagnostics.exportShort" : "diagnostics.export")}
+    </Button>
+    <Dialog open={open} onClose={close} title={t("diagnostics.export")} width={560} footer={<>
+      {busy && <Button onClick={() => {
+        void diagnosticCommand("cancel").catch(() => setError(true));
+      }}>{t("diagnostics.cancel")}</Button>}
+      <Button variant="primary" busy={busy} onClick={() => void save()}>{t("diagnostics.choose")}</Button>
+    </>}>
+      <div className="desktop-dialog">
+        <p className="desktop-dialog__lead">{t("diagnostics.privacy")}</p>
+        <div className="provider-field">
+          <label className="provider-field__label" htmlFor="diagnostic-range">{t("diagnostics.range")}</label>
+          <Select
+            id="diagnostic-range"
+            label={t("diagnostics.range")}
+            value={range}
+            disabled={busy}
+            onValueChange={(value) => setRange(value as Range)}
+            options={[
+              { value: "day", label: t("diagnostics.day") },
+              { value: "session", label: t("diagnostics.session") },
+              { value: "week", label: t("diagnostics.week") },
+            ]}
+          />
         </div>
+        <p className="desktop-dialog__text">{t("diagnostics.contents")}</p>
+        <p className="desktop-hint">{t("diagnostics.partial")}</p>
+        {busy && <p role="status" className="desktop-hint">{t("diagnostics.saving")}</p>}
+        {error && <Notice>{t("diagnostics.failed")}</Notice>}
+        {saved && <Notice tone="info"><span className="desktop-path">{t("diagnostics.saved", { path: saved })}</span></Notice>}
       </div>
     </Dialog>
   </>;
@@ -53,9 +69,8 @@ export function DiagnosticExportButton() {
 
 export function DesktopDiagnostics() {
   const { t } = useDesktopI18n();
-  const [pending, setPending] = useState(false);
+  const [pending, setPending] = useState<string>();
   const [failed, setFailed] = useState(false);
-  const [copied, setCopied] = useState(false);
   const status = useQuery({
     queryKey: ["desktopDiagnostics"],
     queryFn: () => diagnosticCommand<DiagnosticStatus>("status"),
@@ -63,14 +78,15 @@ export function DesktopDiagnostics() {
     retry: false,
   });
   const data = status.data;
+  const detailed = (data?.detailSeconds ?? 0) > 0;
   async function action(name: string, args?: Record<string, unknown>) {
-    setPending(true);
+    setPending(name);
     setFailed(false);
     try {
       await diagnosticCommand(name, args);
       await status.refetch();
     } catch { setFailed(true); }
-    finally { setPending(false); }
+    finally { setPending(undefined); }
   }
   async function copy() {
     setFailed(false);
@@ -82,35 +98,55 @@ export function DesktopDiagnostics() {
         `Log storage: ${snapshot.degraded ? "degraded" : "available"}\n` +
         `Dropped records: ${snapshot.dropped}\nDetailed logging: ${snapshot.detailSeconds > 0}`,
       );
-      setCopied(true);
+      toast.success(t("diagnostics.copied"));
     } catch { setFailed(true); }
   }
-  return <SettingsSection title={t("diagnostics.title")} data-testid="desktop-diagnostics">
-    <p className="text-sm text-muted-foreground">{t("diagnostics.retention")}</p>
-    {data && <div className="space-y-2 text-sm">
-      <p className="select-text break-all">{t("diagnostics.location", { path: data.directory ?? "—" })}</p>
-      <p>{t("diagnostics.size", { size: (data.bytes / 1048576).toFixed(1), dropped: data.dropped })}</p>
-      {data.foreignFiles > 0 && <p role="status" data-testid="diagnostics-foreign">
-        {t("diagnostics.foreign", {
-          count: data.foreignFiles,
-          size: (data.foreignBytes / 1048576).toFixed(1),
-        })}
-      </p>}
-      {data.lastErrorId && <p>{t("diagnostics.errorId", { id: data.lastErrorId })}</p>}
-      {data.degraded && <p role="alert">{t("diagnostics.degraded")}</p>}
-      {data.detailSeconds > 0 && <p role="status">{t("diagnostics.remaining", { seconds: data.detailSeconds })}</p>}
-    </div>}
-    <div className="flex flex-wrap gap-3">
-      <DiagnosticExportButton />
-      <Button variant="outline" onClick={() => void copy()}>{t("diagnostics.copy")}</Button>
-      <Button variant="outline" disabled={pending || !data} onClick={() => void action("detail", {
-        enabled: !(data?.detailSeconds && data.detailSeconds > 0),
-      })}>{t(data?.detailSeconds ? "diagnostics.stopDetail" : "diagnostics.detail")}</Button>
-      <Button variant="outline" disabled={pending || !data?.directory} onClick={() => void action("open")}>{t("diagnostics.open")}</Button>
-      <Button variant="outline" disabled={pending} onClick={() => void action("clear")}>{t("diagnostics.clear")}</Button>
-      <Button variant="outline" disabled={pending} onClick={() => void status.refetch()}>{t("diagnostics.refresh")}</Button>
-    </div>
-    {copied && <p role="status">{t("diagnostics.copied")}</p>}
-    {(failed || status.error) && <p role="alert" className="text-destructive">{t("diagnostics.failed")}</p>}
-  </SettingsSection>;
+  const busy = (name: string) => ({ busy: pending === name, disabled: pending !== undefined && pending !== name });
+  return (
+    <SettingsSection id="desktop-diagnostics" title={t("diagnostics.title")}>
+      <SettingsRows>
+        <SettingsRow label={t("diagnostics.location")}
+          description={<span data-selectable>{data?.directory ?? "—"}</span>}>
+          <SettingsActions>
+            <Button size="sm" aria-label={t("diagnostics.open")} {...busy("open")}
+              disabled={busy("open").disabled || !data?.directory}
+              onClick={() => void action("open")}>{t("diagnostics.openShort")}</Button>
+          </SettingsActions>
+        </SettingsRow>
+        <SettingsRow label={t("diagnostics.logs")} description={data && <>
+          {t("diagnostics.size", { size: mebibytes(data.bytes) })}
+          {data.dropped > 0 && <> · {t("diagnostics.dropped", { dropped: data.dropped })}</>}
+          {data.foreignFiles > 0 && <span role="status" className="desktop-line">
+            {t("diagnostics.foreign", { count: data.foreignFiles, size: mebibytes(data.foreignBytes) })}
+          </span>}
+        </>}>
+          <SettingsActions>
+            <button type="button" className="icon-button" aria-label={t("diagnostics.refresh")}
+              title={t("diagnostics.refresh")} aria-busy={status.isFetching || undefined}
+              disabled={pending !== undefined} onClick={() => void status.refetch()}>
+              <UiIcon name="refresh" className="icon--sm" />
+            </button>
+            <Button size="sm" variant="danger-soft" aria-label={t("diagnostics.clear")} {...busy("clear")}
+              onClick={() => void action("clear")}>{t("diagnostics.clearShort")}</Button>
+          </SettingsActions>
+        </SettingsRow>
+        <SettingsRow label={t("diagnostics.detail")} htmlFor="detailed-logging"
+          description={detailed ? t("diagnostics.remaining", { seconds: data?.detailSeconds }) : t("diagnostics.detailHelp")}>
+          <Checkbox asSwitch id="detailed-logging" checked={detailed}
+            aria-busy={pending === "detail" || undefined} disabled={pending !== undefined || !data}
+            onCheckedChange={(enabled) => void action("detail", { enabled })} />
+        </SettingsRow>
+        <SettingsRow label={t("diagnostics.report")}
+          description={data?.lastErrorId && <span data-selectable>{t("diagnostics.errorId", { id: data.lastErrorId })}</span>}>
+          <SettingsActions>
+            <Button size="sm" icon={<UiIcon name="copy" className="icon--sm" />} disabled={pending !== undefined}
+              onClick={() => void copy()}>{t("diagnostics.copy")}</Button>
+            <DiagnosticExportButton compact />
+          </SettingsActions>
+        </SettingsRow>
+      </SettingsRows>
+      {data?.degraded && <Notice>{t("diagnostics.degraded")}</Notice>}
+      {(failed || status.error) && <Notice>{t("diagnostics.failed")}</Notice>}
+    </SettingsSection>
+  );
 }

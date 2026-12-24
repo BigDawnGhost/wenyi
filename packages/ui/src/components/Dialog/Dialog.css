@@ -1,0 +1,7 @@
+/* The dialog frame lives in ui.css; this adds the optional description line under the title. */
+.dialog__description {
+  margin-top: var(--space-1);
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-5);
+  color: var(--text-secondary);
+}

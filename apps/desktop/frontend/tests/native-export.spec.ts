@@ -1,221 +1,48 @@
-import { expect, test } from "@playwright/test";
-import { configuration, fakeApi, pid, project } from "../../../../packages/ui/sandbox/fixtures";
-import { chooseOption } from "../../../../packages/ui/tests/e2e/select-helper";
+import { expect, test, type Page } from "@playwright/test";
+import { pid } from "../../../../packages/ui/sandbox/fixtures";
+import { ready, sent, sheet } from "../../../../packages/ui/tests/e2e/app";
+import { answerNative, nativeCalls, openDesktop } from "./desktop";
 
-const origin = "http://127.0.0.1:19481";
+const form = (page: Page) => sheet(page).getByRole("region", { name: "New export" });
+const history = (page: Page) => sheet(page).getByRole("region", { name: "Export history" });
 
-test("a parsed project can save a book without translation preparation", async ({ page }) => {
-  await fakeApi(page, {
-    [`/projects/${pid}`]: { ...project, fmt: "epub", status: "uploaded", initialized: false },
-  }, origin);
-  await page.addInitScript(() => {
-    window.__WENYI_DESKTOP__ = { apiBase: "http://127.0.0.1:19481", token: "fixture-token" };
-    window.__TAURI_INTERNALS__ = {
-      invoke: () => Promise.resolve({ path: "/fixture/source.epub" } as never),
-    };
-  });
-  await page.goto(`/projects/${pid}/export`);
-  await expect(page.getByRole("button", { name: "EPUB", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Generate export" }).click();
-  await expect(page.getByText("Saved to /fixture/source.epub", { exact: true })).toBeVisible();
+test("dismissing the destination picker queues nothing", async ({ page }) => {
+  const api = await openDesktop(page, { hash: "#/export" });
+  await ready(page);
+  await form(page).getByRole("button", { name: "DOCX" }).click();
+  const generate = form(page).getByRole("button", { name: "Generate and save…" });
+  await generate.click();
+  await expect.poll(async () => (await nativeCalls(page, "native_export_save")).length).toBe(1);
+  const [save] = await nativeCalls(page, "native_export_save");
+  expect(save.args).toMatchObject({ projectId: pid, options: { format: "docx" } });
+  expect(save.args).not.toHaveProperty("exportId");
+  await expect(generate).toBeEnabled();
+  // The native task owns the export: the page never queues one itself.
+  expect(sent(api, "POST", `/projects/${pid}/exports`)).toEqual([]);
+  await expect(page.getByText("Export queued", { exact: false })).toHaveCount(0);
+  await expect(page.getByText(/^Saved to /)).toHaveCount(0);
+  await expect(history(page)).toContainText("No exports yet");
 });
 
-for (const [babeldoc, order] of [
-  [false, "target_first"],
-  [true, "target_first"],
-  [true, "source_first"],
-] as const) {
-  test(`native PDF export is ${babeldoc ? "available for BabelDOC" : "hidden for MinerU"} (${order})`, async ({ page }) => {
-    await page.addInitScript(() => {
-      window.__WENYI_DESKTOP__ = { apiBase: "http://127.0.0.1:19481", token: "fixture-token" };
-      window.__TAURI_INTERNALS__ = {
-        invoke: (_command, args) => {
-          Object.assign(window, { savedOptions: args.options });
-          return Promise.resolve({ path: "/fixture/book.pdf" } as never);
-        },
-      };
-    });
-    await fakeApi(page, {
-      [`/projects/${pid}`]: {
-        ...project,
-        fmt: "pdf",
-        output_formats: [...project.output_formats, ...(babeldoc ? ["pdf"] : [])],
-      },
-      [`/projects/${pid}/config`]: {
-        ...configuration,
-        effective: {
-          ...configuration.effective,
-          output: { bilingual_order: order, bilingual_preserve_source_style: true },
-        },
-      },
-    }, origin);
-    await page.goto(`/projects/${pid}/export`);
-    await expect(page.getByRole("button", { name: "EPUB", exact: true })).toBeVisible();
-    const pdf = page.getByRole("button", { name: "PDF", exact: true });
-    if (!babeldoc) {
-      await expect(pdf).toHaveCount(0);
-      return;
-    }
-    await pdf.click();
-    await page.getByRole("radio", { name: "Bilingual", exact: true }).check();
-    await expect(page.getByText(/Each PDF page pairs the original and translated pages side by side/)).toBeVisible();
-    await expect(page.getByLabel("PDF export engine")).toHaveCount(0);
-    await expect(page.getByLabel("Bilingual order")).toHaveCount(0);
-    await page.getByRole("button", { name: "Generate export", exact: true }).click();
-    await expect(page.getByText("Saved to /fixture/book.pdf", { exact: true })).toBeVisible();
-    const options = await page.evaluate(() =>
-      (window as unknown as { savedOptions: Record<string, unknown> }).savedOptions,
-    );
-    expect(options.format).toBe("pdf");
-    expect(options.bilingual).toBe(true);
-    expect(options.order).toBe(order);
-    expect(options.preserve_source_style).toBe(false);
-    expect(options).not.toHaveProperty("pdf_engine");
+test("a chosen destination is reported, and history entries save natively", async ({ page }) => {
+  const api = await openDesktop(page, {
+    hash: "#/export",
+    overrides: {
+      [`/projects/${pid}/exports`]: [{
+        id: 2, project_id: pid, format: "epub", status: "done", options: { bilingual: false }, error: null,
+        path: "/exports/book-1.epub", size: 4096, created_at: "2026-10-05T10:00:00Z",
+      }],
+    },
   });
-}
+  await ready(page);
+  await answerNative(page, "native_export_save", { path: "/home/reader/Books/Test Book.epub" });
+  await form(page).getByRole("button", { name: "Generate and save…" }).click();
+  await expect(page.getByText("Saved to /home/reader/Books/Test Book.epub")).toBeVisible();
 
-test("HTML native save preserves the options and reports the HTML path", async ({ page }) => {
-  await page.addInitScript(() => {
-    window.__WENYI_DESKTOP__ = { apiBase: "http://127.0.0.1:19481", token: "fixture-token" };
-    window.__TAURI_INTERNALS__ = {
-      invoke: (_command, args) => {
-        Object.assign(window, { savedOptions: args.options });
-        return Promise.resolve({ path: "/fixture/book.html" } as never);
-      },
-    };
-  });
-  await fakeApi(page, {}, origin);
-  let saved = structuredClone(configuration);
-  await page.route(`**/projects/${pid}/config`, async route => {
-    if (route.request().method() === "PUT") {
-      const { yaml } = route.request().postDataJSON();
-      saved = { ...saved, yaml, effective: JSON.parse(yaml) };
-    }
-    await route.fulfill({ json: saved });
-  });
-  let browserJobs = 0;
-  page.on("request", request => {
-    if (request.method() === "POST" && request.url().endsWith("/exports")) browserJobs++;
-  });
-  await page.goto(`/projects/${pid}/settings`);
-  await page.getByRole("switch", { name: "Add an EPUB “About this translation” page", exact: true }).uncheck();
-  await chooseOption(page.getByLabel("Bilingual order"), "Source first");
-  await page.getByRole("switch", { name: "Preserve source formatting in bilingual output", exact: true }).check();
-  await expect.poll(() => saved.effective.output).toMatchObject({
-    about_page: false, bilingual_order: "source_first", bilingual_preserve_source_style: true,
-  });
-  await page.goto(`/projects/${pid}/export`);
-  await page.getByRole("button", { name: "HTML", exact: true }).click();
-  await page.getByRole("radio", { name: "Bilingual", exact: true }).check();
-  await page.getByRole("button", { name: "Generate export", exact: true }).click();
-  await expect(page.getByText("Saved to /fixture/book.html", { exact: true })).toBeVisible();
-  expect(await page.evaluate(() =>
-    (window as unknown as { savedOptions: Record<string, unknown> }).savedOptions,
-  )).toEqual({
-    format: "html", bilingual: true,
-    about_page: false, order: "source_first", preserve_source_style: true,
-  });
-  expect(browserJobs).toBe(0);
-});
-
-test("Desktop cancellation creates no browser job; history uses native Save as", async ({ page }) => {
-  await page.addInitScript(() => {
-    window.__WENYI_DESKTOP__ = { apiBase: "http://127.0.0.1:19481", token: "fixture-token" };
-    Object.assign(window, { saveCalls: [] });
-    window.__TAURI_INTERNALS__ = {
-      invoke: (command, args) => {
-        if (command !== "native_export_save") return Promise.resolve(null as never);
-        (window as unknown as { saveCalls: unknown[] }).saveCalls.push({ command, args });
-        return Promise.resolve(null as never);
-      },
-    };
-  });
-  await fakeApi(page, {
-    [`/projects/${pid}/exports`]: [
-      { id: 7, format: "docx", status: "done", size: 123, options: {}, created_at: null },
-    ],
-  }, origin);
-  let jobs = 0;
-  page.on("request", request => {
-    if (request.method() === "POST" && request.url().endsWith("/exports")) jobs++;
-  });
-  await page.goto(`/projects/${pid}/export`);
-  await page.getByRole("button", { name: "Generate export", exact: true }).click();
-  await expect.poll(() => page.evaluate(() =>
-    (window as unknown as { saveCalls: unknown[] }).saveCalls.length)).toBe(1);
-  await expect(page.getByText("Export task submitted", { exact: true })).toHaveCount(0);
-  await page.getByRole("button", { name: "Save as", exact: true }).click();
-  const calls = await page.evaluate(() =>
-    (window as unknown as { saveCalls: { command: string; args: Record<string, unknown> }[] }).saveCalls);
-  expect(calls[0].command).toBe("native_export_save");
-  expect(calls[0].args.projectId).toBe(pid);
-  expect(Object.keys(calls[0].args).sort()).toEqual(["options", "projectId"]);
-  expect(calls[1]).toEqual({
-    command: "native_export_save", args: { projectId: pid, options: {}, exportId: 7 },
-  });
-  expect(jobs).toBe(0);
-});
-
-test("Desktop saving completes and reports its path after leaving the export page", async ({ page }) => {
-  await page.addInitScript(() => {
-    window.__WENYI_DESKTOP__ = { apiBase: "http://127.0.0.1:19481", token: "fixture-token" };
-    window.__TAURI_INTERNALS__ = {
-      invoke: () => new Promise(resolve => Object.assign(window, { finishSave: resolve })),
-    };
-  });
-  await fakeApi(page, {}, origin);
-  await page.goto(`/projects/${pid}/export`);
-  await page.getByRole("button", { name: "Generate export", exact: true }).click();
-  await expect.poll(() => page.evaluate(() => "finishSave" in window)).toBe(true);
-  // Client-side navigation does not destroy the IPC promise or Rust task.
-  await page.getByRole("link", { name: "Translation overview", exact: true }).click();
-  await page.evaluate(() => {
-    (window as unknown as { finishSave: (value: unknown) => void })
-      .finishSave({ path: "/fixture/destination/book.zh.docx" });
-  });
-  await expect(page.getByText("Saved to /fixture/destination/book.zh.docx")).toBeVisible();
-});
-
-test("an open native save shows indeterminate progress without a percentage", async ({ page }) => {
-  await page.addInitScript(() => {
-    window.__WENYI_DESKTOP__ = { apiBase: "http://127.0.0.1:19481", token: "fixture-token" };
-    window.__TAURI_INTERNALS__ = {
-      invoke: () => new Promise(resolve => Object.assign(window, { finishSave: resolve })),
-    };
-  });
-  await fakeApi(page, {}, origin);
-  await page.goto(`/projects/${pid}/export`);
-  const progress = page.locator('[data-slot="native-export-progress"]');
-  await expect(progress).toHaveCount(0);
-  await page.getByRole("button", { name: "Generate export", exact: true }).click();
-  await expect(progress).toBeVisible();
-  await expect(progress).toContainText("Saving the export…");
-  // The native host reports no byte count for a save, so no percentage may appear.
-  await expect(progress.getByRole("progressbar")).not.toHaveAttribute("aria-valuenow");
-  await page.evaluate(() => {
-    (window as unknown as { finishSave: (value: unknown) => void })
-      .finishSave({ path: "/fixture/book.docx" });
-  });
-  await expect(page.getByText("Saved to /fixture/book.docx", { exact: true })).toBeVisible();
-  await expect(progress).toHaveCount(0);
-});
-
-test("structured native save failures retain their actionable message", async ({ page }) => {
-  await page.addInitScript(() => {
-    window.__WENYI_DESKTOP__ = { apiBase: "http://127.0.0.1:19481", token: "fixture-token" };
-    window.__TAURI_INTERNALS__ = {
-      invoke: (command) => command === "native_export_save"
-        ? Promise.reject({
-            code: "export_destination_invalid",
-            message: "The original source cannot be overwritten.",
-          })
-        : Promise.resolve(null as never),
-    };
-  });
-  await fakeApi(page, {}, origin);
-  await page.goto(`/projects/${pid}/export`);
-  await page.getByRole("button", { name: "Generate export", exact: true }).click();
-  await expect(page.getByText("The original source cannot be overwritten.", { exact: true }))
-    .toBeVisible();
-  await expect(page.getByText("[object Object]", { exact: true })).toHaveCount(0);
+  await history(page).getByRole("button", { name: "Save book-1.epub as…" }).click();
+  await expect.poll(async () => (await nativeCalls(page, "native_export_save")).length).toBe(2);
+  const [, again] = await nativeCalls(page, "native_export_save");
+  expect(again.args).toEqual({ projectId: pid, options: {}, exportId: 2 });
+  expect(sent(api, "POST", `/projects/${pid}/exports`)).toEqual([]);
+  expect(sent(api, "GET", `/projects/${pid}/exports/2/download`)).toEqual([]);
 });

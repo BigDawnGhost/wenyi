@@ -1,0 +1,144 @@
+/* Model call observation card: one metric tile per observed profile. */
+.obs-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  background-color: var(--surface-card);
+  box-shadow: var(--shadow-e1);
+}
+
+.obs-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; }
+
+.obs-profile { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-2-5) var(--space-5); }
+.obs-profile + .obs-profile { padding-top: var(--space-3); border-top: 1px solid var(--line-subtle); }
+
+.obs-identity { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+
+.obs-icon {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-lg);
+  background-color: var(--surface-quiet);
+  color: var(--text-secondary);
+}
+
+.obs-identity__text { min-width: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+.obs-model { overflow-wrap: anywhere; font-size: var(--font-size-base); font-weight: var(--weight-semibold); line-height: var(--leading-6); letter-spacing: var(--tracking-tight); color: var(--text-primary); }
+
+.obs-sub { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-1) var(--space-2); font-size: var(--font-size-xs); line-height: var(--leading-5); }
+.obs-sub__item { display: inline-flex; align-items: baseline; gap: var(--space-1); min-width: 0; max-width: 100%; }
+.obs-sub__label { flex: none; color: var(--text-faint); white-space: nowrap; }
+.obs-sub__value { min-width: 0; color: var(--text-secondary); font-weight: var(--weight-medium); overflow-wrap: anywhere; }
+.obs-sub__sep { flex: none; color: var(--text-faint); user-select: none; }
+
+.obs-stats { display: flex; align-items: stretch; flex-wrap: wrap; gap: var(--space-1-5); }
+.obs-stat {
+  min-width: 84px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-lg);
+  background-color: var(--surface-quiet);
+}
+.obs-stat strong { font-size: var(--font-size-lg); font-weight: var(--weight-semibold); line-height: var(--leading-7); letter-spacing: var(--tracking-tight); color: var(--text-primary); }
+.obs-stat span { font-size: var(--font-size-xs); color: var(--text-secondary); white-space: nowrap; }
+
+/* Operation-count key: raised rounded-rectangle button like the project-bar status key. */
+.obs-stat--ops {
+  border: 1px solid var(--line);
+  background-color: var(--surface-card);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  box-shadow: var(--shadow-e1);
+  transition:
+    background-color var(--duration-motion-fast) var(--ease-standard),
+    border-color var(--duration-motion-fast) var(--ease-standard),
+    color var(--duration-motion-fast) var(--ease-standard),
+    box-shadow var(--duration-motion-fast) var(--ease-standard),
+    transform var(--duration-motion-fast) var(--ease-standard);
+}
+.obs-stat--ops:hover { background-color: var(--surface-hover); border-color: var(--line-strong); box-shadow: var(--shadow-e2); }
+.obs-stat--ops:hover .obs-stat__label { color: var(--text-primary); }
+.obs-stat--ops:active { transform: translateY(1px); box-shadow: none; }
+.obs-stat--ops:focus-visible { box-shadow: var(--focus-ring); }
+
+/* Dark theme: keep the normal card recipe (border + elevation shadow, not a raised key). Hover
+   deepens the fill and the border instead of using the theme's generic lightening `--surface-hover`,
+   so the top inset highlight shows through contrast the same way it does in light mode. */
+.dark .obs-stat--ops:hover {
+  background-color: oklch(var(--background));
+  border-color: oklch(var(--line-strong));
+  box-shadow: var(--shadow-e2);
+}
+.dark .obs-stat--ops:hover .obs-stat__label { color: color-mix(in oklab, var(--text-primary) 55%, var(--text-secondary)); }
+.dark .obs-stat--ops:active {
+  background-color: oklch(var(--background));
+  border-color: oklch(var(--line-strong));
+  box-shadow: none;
+}
+
+.obs-stat__label { display: inline-flex; align-items: center; gap: var(--space-1); transition: color var(--duration-motion-fast) var(--ease-standard); }
+.obs-stat--ops .obs-stat__caret {
+  display: block;
+  width: var(--icon-size-xs);
+  height: var(--icon-size-xs);
+  color: inherit;
+  transition: transform var(--duration-motion-fast) var(--ease-standard);
+}
+.obs-stat--ops[aria-expanded="true"] .obs-stat__caret { transform: rotate(180deg); }
+
+/* Operations popover, portaled to the body and anchored below the stat (flips above when cramped). */
+.obs-tip {
+  position: fixed;
+  z-index: 70;
+  max-width: min(300px, calc(100vw - 16px));
+  padding: var(--space-3);
+  border-radius: var(--radius-xl);
+  background-color: var(--surface-popover);
+  box-shadow: var(--shadow-e4);
+  pointer-events: none;
+  animation: obs-tip-in var(--duration-motion-normal) var(--ease-decelerate) both;
+}
+.obs-tip__head { margin-bottom: var(--space-2); font-size: var(--font-size-xs); font-weight: var(--weight-medium); color: var(--text-secondary); }
+.obs-ops { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.obs-ops span {
+  padding: 2px var(--space-2);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-md);
+  background-color: var(--surface-quiet);
+  font-size: var(--font-size-xs);
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+@keyframes obs-tip-in {
+  from { opacity: 0; transform: translateY(-4px) scale(0.97); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .obs-stat--ops,
+  .obs-stat--ops .obs-stat__caret,
+  .obs-stat__label { transition: none; }
+  .obs-tip { animation: none; }
+}
+
+.obs-empty { margin: 0; font-size: var(--font-size-sm); color: var(--text-secondary); }
+
+/* The view is narrower than the window by the sidebar and tool gutter, so stack well before 720px. */
+@media (max-width: 980px) {
+  .obs-profile { grid-template-columns: 1fr; }
+}
+
+/* The event log is bounded, so the observation may not cover every call. */
+.obs-note { margin: 0; font-size: var(--font-size-xs); line-height: var(--leading-5); color: var(--text-faint); }

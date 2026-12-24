@@ -1,0 +1,56 @@
+/* Floating rounded panel shared by the chapter directory, digest and review record. */
+.reader-panel {
+  position: fixed;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--surface-popover);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-e4);
+  overflow: hidden;
+  animation: reader-panel-in var(--duration-motion-normal) var(--ease-decelerate) backwards;
+}
+
+.reader-panel__content {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Top-right ✕ only; the word "close" lives in the accessible label, not on screen. */
+.reader-panel__close {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  z-index: 3;
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background-color: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition:
+    background-color var(--duration-motion-fast) var(--ease-standard),
+    color var(--duration-motion-fast) var(--ease-standard),
+    transform var(--duration-motion-fast) var(--ease-standard);
+}
+.reader-panel__close:hover { background-color: var(--surface-hover); color: var(--text-primary); }
+.reader-panel__close:active { transform: scale(0.94); }
+.reader-panel__close:focus-visible { box-shadow: var(--focus-ring); }
+.reader-panel__close .icon { width: 14px; height: 14px; stroke-width: 2.2; }
+
+/* Plain enter (no clip-path: it would also clip the panel's drop shadow). */
+@keyframes reader-panel-in {
+  from { opacity: 0; transform: translateX(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reader-panel { animation: none; }
+  .reader-panel__close { transition: none; }
+}

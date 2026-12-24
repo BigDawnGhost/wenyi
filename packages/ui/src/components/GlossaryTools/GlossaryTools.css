@@ -1,0 +1,99 @@
+/* Floating glossary keys on the right edge of the library terms view; same raised key shape as
+   ProgressTools / ReaderTools / ConfigTools. */
+.glossary-tools {
+  position: absolute;
+  top: 50%;
+  right: var(--space-5);
+  z-index: 9;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  transform: translateY(-50%);
+}
+
+.glossary-tool-wrap { position: relative; display: flex; }
+
+.glossary-tool {
+  display: inline-grid;
+  place-items: center;
+  width: var(--control-height);
+  height: var(--control-height);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background-color: var(--surface-key);
+  box-shadow: var(--shadow-raised);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition:
+    transform var(--duration-motion-fast) var(--ease-standard),
+    box-shadow var(--duration-motion-fast) var(--ease-standard),
+    background-color var(--duration-motion-fast) var(--ease-standard),
+    color var(--duration-motion-fast) var(--ease-standard);
+}
+.glossary-tool .icon { width: 16px; height: 16px; }
+.glossary-tool:hover:not(:disabled):not([aria-expanded="true"]) { background-color: var(--surface-key-hover); box-shadow: var(--shadow-raised-hover); color: var(--text-primary); }
+.glossary-tool:active:not(:disabled):not([aria-expanded="true"]) { transform: scale(0.96); box-shadow: var(--shadow-pressed); --bevel-alpha: 0; }
+.glossary-tool:focus-visible { box-shadow: var(--shadow-raised), var(--focus-ring); }
+.glossary-tool:disabled { color: var(--text-faint); cursor: not-allowed; }
+.glossary-tool[aria-busy="true"] { cursor: progress; }
+.glossary-tool[aria-busy="true"] .icon { animation: glossary-tool-spin 1s linear infinite; }
+@keyframes glossary-tool-spin { to { transform: rotate(360deg); } }
+.glossary-tool[aria-expanded="true"] {
+  background-color: var(--surface-selected);
+  box-shadow: var(--shadow-pressed);
+  color: var(--text-primary);
+  transform: translateY(1px);
+  --bevel-alpha: 0;
+}
+
+/* Export format menu opens to the left of the key, vertically centred on it. */
+.glossary-export__menu {
+  position: absolute;
+  right: calc(100% + var(--space-2));
+  top: 50%;
+  z-index: 20;
+  width: 184px;
+  max-width: calc(100vw - var(--space-8));
+  padding: var(--space-1);
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-xl);
+  background-color: var(--surface-popover);
+  box-shadow: var(--shadow-e4);
+  transform: translateY(-50%);
+  animation: glossary-menu-in var(--duration-motion-normal) var(--ease-decelerate) backwards;
+}
+.glossary-export__menu button {
+  height: var(--control-height-sm);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: transparent;
+  font: inherit;
+  font-size: var(--font-size-sm);
+  color: var(--text-primary);
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-motion-fast) var(--ease-standard),
+    color var(--duration-motion-fast) var(--ease-standard);
+}
+.glossary-export__menu button:hover:not(:disabled) { background-color: var(--surface-hover); }
+.glossary-export__menu button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+@keyframes glossary-menu-in {
+  from { opacity: 0; transform: translateY(-50%) translateX(6px); }
+  to { opacity: 1; transform: translateY(-50%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glossary-tool,
+  .glossary-export__menu button { transition: none; }
+  .glossary-tool:active,
+  .glossary-tool[aria-expanded="true"] { transform: none; }
+  .glossary-export__menu,
+  .glossary-tool[aria-busy="true"] .icon { animation: none; }
+}

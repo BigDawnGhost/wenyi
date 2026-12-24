@@ -1,0 +1,45 @@
+/* Library view: underline tabs + one card wrapping the active panel. */
+.lib-tabs { display: flex; gap: var(--space-1); border-bottom: 1px solid var(--line-subtle); }
+
+.lib-tabs button {
+  position: relative;
+  border: 0;
+  background: transparent;
+  padding: var(--space-2-5) var(--space-3) var(--space-2);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color var(--duration-motion-fast) var(--ease-standard);
+}
+.lib-tabs button::after {
+  content: "";
+  position: absolute;
+  left: var(--space-3);
+  right: var(--space-3);
+  bottom: -1px;
+  height: 2px;
+  background-color: var(--theme-ink);
+  transform: scaleX(0);
+  transition: transform var(--duration-motion-normal) var(--ease-decelerate);
+}
+.lib-tabs button:hover { color: var(--text-primary); }
+.lib-tabs button.is-active { color: var(--theme-ink); font-weight: var(--weight-semibold); }
+.lib-tabs button.is-active::after { transform: scaleX(1); }
+.lib-tabs button:focus-visible { box-shadow: var(--focus-ring); border-radius: var(--radius-sm); }
+
+/* Fade only (no transform): a transformed .lib-card would become the containing block for the
+   absolutely positioned GlossaryTools keys and shift them after the animation ends. */
+.lib-card { padding: var(--space-4); min-width: 0; animation: lib-card-enter var(--duration-motion-normal) var(--ease-decelerate) backwards; }
+@keyframes lib-card-enter { from { opacity: 0; } to { opacity: 1; } }
+
+/* All library tabs fill the view height: .view-fill + .view-wrap give the card the remaining
+   space and its panel absorbs it. */
+.lib-view .lib-card { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+
+@media (prefers-reduced-motion: reduce) {
+  .lib-card { animation: none; }
+  .lib-tabs button,
+  .lib-tabs button::after { transition: none; }
+}

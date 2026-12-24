@@ -1,0 +1,103 @@
+/** Messages of the "shell" area. Every key starts with "shell.". */
+const shell = {
+  "shell.showSecret": "Show",
+  "shell.hideSecret": "Hide",
+  "shell.clearInput": "Clear",
+
+  // Window title and chrome.
+  "shell.documentTitle": "{view} · Wenyi",
+  "shell.documentTitleProject": "{view} · {project} — Wenyi",
+  "shell.title.overview": "Project overview",
+  "shell.title.workbench": "Proofreading",
+  "shell.title.library": "Library",
+  "shell.title.export": "Export",
+  "shell.title.events": "Event log",
+  "shell.title.config": "Project configuration",
+  "shell.title.settings": "Settings",
+  "shell.window.controls": "Window controls",
+  "shell.window.minimize": "Minimize",
+  "shell.window.maximize": "Maximize",
+  "shell.window.restore": "Restore down",
+
+  // Sidebar and project menu.
+  "shell.sidebar.label": "Project list",
+  "shell.sidebar.title": "Projects",
+  "shell.sidebar.nav": "Projects",
+  "shell.sidebar.loading": "Loading projects…",
+  "shell.sidebar.empty": "No projects yet",
+  "shell.sidebar.settings": "Settings",
+  "shell.menu.label": "Actions for {name}",
+  "shell.menu.export": "Export",
+  "shell.menu.config": "Configure",
+  "shell.menu.delete": "Delete",
+  "shell.empty.hint": "Create a project to follow its progress, proofread the translation and export it here.",
+
+  // Project bar, view switch and status key.
+  "shell.bar.loading": "Loading project…",
+  "shell.bar.project": "Project",
+  "shell.bar.progress": "Overall workflow progress",
+  "shell.view.label": "Project views",
+  "shell.view.overview": "Overview",
+  "shell.view.workbench": "Proofread",
+  "shell.view.library": "Library",
+  "shell.view.export": "Export",
+  "shell.view.events": "Events",
+  "shell.view.config": "Config",
+  "shell.statusKey.label": "Project status: {status}",
+  "shell.statusKey.labelWithError": "Project status: {status} (has an error message)",
+  "shell.statusKey.details": "Project status details",
+  "shell.statusKey.overall": "Overall {percent}%",
+  "shell.statusKey.phases": "Phase status",
+  "shell.phase.preparation": "Preparation",
+  "shell.phase.translation": "Translation",
+  "shell.phase.review": "Review",
+  "shell.phase.count": "{done} / {total} ({percent}%)",
+  "shell.phaseState.pending": "Not started",
+  "shell.phaseState.running": "In progress",
+  "shell.phaseState.done": "Done",
+  "shell.phaseState.paused": "Paused",
+  "shell.phaseState.failed": "Failed",
+  "shell.phaseState.off": "Off",
+
+  // Status labels the legacy catalog does not cover.
+  "shell.status.notStarted": "Not started",
+  "shell.status.postprocessing": "Post-processing",
+  "shell.status.pausing": "Pausing",
+  "shell.status.reviewed": "Reviewed",
+  "shell.status.error": "Error",
+  "shell.status.chapterDone": "Translated",
+
+  // Create project.
+  "shell.create.basics": "Basics",
+  "shell.create.namePlaceholder": "e.g. The Great Gatsby",
+  "shell.create.sameLanguage": "The source and target languages must differ. Change one before creating the project.",
+  "shell.create.source": "Source file",
+  "shell.create.dropHint": "Drop the source file here, or choose Browse files",
+  "shell.create.removeFile": "Remove the selected file",
+  "shell.create.workflow": "Workflow",
+  "shell.create.template": "Strategy template",
+
+  // Delete project.
+  "shell.delete.lead": "Delete this project?",
+  "shell.delete.warnTitle": "This cannot be undone",
+  "shell.delete.consequenceData": "All of this project's data",
+  "shell.delete.consequenceGlossary": "Its glossary and export history",
+  "shell.delete.confirm": "Delete",
+  "shell.delete.close": "Done",
+  "shell.delete.busy": "A task is running. Pause it or wait until it finishes before deleting the project.",
+
+  // Fields that save themselves.
+  "shell.autosave.pause": "Saves when you stop typing or leave the field",
+  "shell.autosave.leave": "Saves when you leave the field",
+  "shell.autosave.failed": "Not saved: {reason}",
+  "shell.autosave.failedAway": "{label} was not saved, but your edit is kept: {reason}",
+  "shell.autosave.discard": "Discard my edit",
+  "shell.autosave.conflict": "This changed elsewhere while you were editing. Your edit is kept; choose which version to use.",
+  "shell.autosave.conflictAway": "{label} changed elsewhere. Your edit is kept; go back to choose which version to use.",
+  "shell.autosave.latest": "Saved version:",
+  "shell.autosave.latestEmpty": "(empty)",
+  "shell.autosave.useLatest": "Use the saved version",
+  "shell.autosave.keepMine": "Use my edit",
+} as const;
+
+export default shell;

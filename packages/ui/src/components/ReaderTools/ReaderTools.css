@@ -1,0 +1,102 @@
+/* Floating tool keys on the right edge of the workbench: part of the non-scrolling view layer. */
+.reader-tools {
+  position: absolute;
+  top: 50%;
+  right: var(--space-5);
+  z-index: 9;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  transform: translateY(-50%);
+}
+
+/* One raised round key; toggled-on tools look pressed in. */
+.reader-tool {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: var(--control-height);
+  height: var(--control-height);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background-color: var(--surface-key);
+  box-shadow: var(--shadow-raised);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition:
+    transform var(--duration-motion-fast) var(--ease-standard),
+    box-shadow var(--duration-motion-fast) var(--ease-standard),
+    background-color var(--duration-motion-fast) var(--ease-standard),
+    color var(--duration-motion-fast) var(--ease-standard);
+}
+.reader-tool:active { transform: scale(0.96); box-shadow: var(--shadow-pressed); --bevel-alpha: 0; }
+.reader-tool:focus-visible { box-shadow: var(--shadow-raised), var(--focus-ring); }
+.reader-tool[aria-pressed="true"],
+.reader-tool[aria-expanded="true"] {
+  background-color: var(--surface-selected);
+  box-shadow: var(--shadow-pressed);
+  color: var(--text-primary);
+  transform: translateY(1px);
+  --bevel-alpha: 0;
+}
+/* Hover works on open / pressed tools too (declared after the pressed look so it wins; excluded
+   while the pointer is actually pressing the key). */
+.reader-tool:hover:not(:active) { background-color: var(--surface-key-hover); box-shadow: var(--shadow-raised-hover); color: var(--text-primary); }
+.reader-tool .icon { width: 18px; height: 18px; }
+
+/* Issue count rides the top-right corner of the alert key. */
+.reader-tool__badge {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid var(--status-warning-line);
+  border-radius: var(--radius-pill);
+  background-color: var(--status-warning-surface);
+  color: var(--status-warning-text);
+  font-size: 10px;
+  font-weight: var(--weight-semibold);
+  line-height: 1;
+  pointer-events: none;
+}
+
+/* Chapter digest panel content (the rounded shell, placement and ✕ live in ReaderPanel). */
+.reader-digest-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4);
+}
+.reader-digest-body__title {
+  margin: 0;
+  padding-right: 24px;
+  font-size: var(--font-size-xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-wide);
+  color: var(--text-secondary);
+}
+.reader-digest-body__text {
+  margin: 0;
+  font-family: var(--font-reading-zh);
+  font-size: var(--font-size-sm);
+  line-height: 1.8;
+  color: var(--text-primary);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reader-tool { transition: none; }
+  .reader-tool:active { transform: none; }
+  .reader-tool[aria-pressed="true"],
+  .reader-tool[aria-expanded="true"] { transform: none; }
+}

@@ -106,6 +106,11 @@ class LocalBackend:
         self._export_leases_lock = Lock()
         self._export_leases: dict[int, int] = {}
         self._removing_projects: set[str] = set()
+        from wenyi_core.storage.sqlite import CheckedDatabases
+
+        # Every request opens its own store. Reading a whole project database each
+        # time would make a page as slow as its book is long.
+        self._checked_databases = CheckedDatabases()
         if not initialize:
             catalog.require_current(self.database)
             return
@@ -380,7 +385,12 @@ class LocalBackend:
             # so this is the one place every project directory passes through.
             self.mark_project(pid)
         try:
-            return SqliteStorage(str(directory), create=create, upgrade=upgrade)
+            return SqliteStorage(
+                str(directory),
+                create=create,
+                upgrade=upgrade,
+                checked=self._checked_databases,
+            )
         except SchemaTooNew as error:
             # A refused schema is a state the user has to see, not a server fault:
             # the route answers with a stable code and the sentence that names the

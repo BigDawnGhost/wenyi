@@ -1,0 +1,24 @@
+/* Term details / add dialog: two-column form fields inside the shared modal family. */
+.term-form { display: flex; flex-direction: column; gap: var(--space-3-5); }
+.term-form__row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+.term-field { display: flex; flex-direction: column; gap: var(--space-1-5); min-width: 0; }
+.term-field__label { font-size: var(--font-size-xs); font-weight: var(--weight-medium); color: var(--text-secondary); }
+.term-note { min-height: 96px; line-height: var(--leading-5); }
+
+.term-meta {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-6);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--line-subtle);
+  font-size: var(--font-size-xs);
+  line-height: var(--leading-5);
+}
+.term-meta > div { display: flex; align-items: baseline; gap: var(--space-2); }
+.term-meta dt { color: var(--text-faint); }
+.term-meta dd { margin: 0; color: var(--text-primary); }
+
+@media (max-width: 560px) {
+  .term-form__row { grid-template-columns: 1fr; }
+}

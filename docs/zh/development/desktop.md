@@ -89,6 +89,32 @@ WebView 不能跳转或打开外部页面。密钥页面通过原生命令打开
 [固定地址](../../../apps/desktop/src/system_open.rs)，不得向它传入 URL。可选 BabelDOC 插件
 保持独立进程并通过 HTTP 通信，不把其 AGPL 运行时加入主应用或 Core 依赖图。
 
+## 窗口外观
+
+原生宿主在 [`main.rs`](../../../apps/desktop/src/main.rs) 的 `framed()` 中设置主窗口外框，
+并在任何页面脚本运行前以 `window.__WENYI_DESKTOP_FRAME__` 发布结果：
+
+| 平台 | 外框 | 窗口 |
+| --- | --- | --- |
+| Windows | `translucent` | 无原生装饰；透明，带 Acrylic 背景 |
+| Linux | `frameless` | 无原生装饰；不透明 |
+| macOS | `native` | 原生标题栏和窗口按钮 |
+
+外框为 `translucent` 或 `frameless` 时，[窗口适配器](../../../apps/desktop/frontend/src/window.ts)
+提供 `capabilities.window`，由共享 UI 绘制标题栏：徽标和字标位于 `data-tauri-drag-region` 上
+（拖动移动窗口，双击最大化），右上角是最小化、最大化/还原和关闭键。关闭键发送普通的关闭请求，
+托盘、隐藏和退出的行为与原生关闭按钮相同。macOS 没有 `capabilities.window`，页面不绘制窗口按键。
+
+[`tauri.conf.json`](../../../apps/desktop/tauri.conf.json) 中的 `window-chrome` 能力只作用于
+Windows 与 Linux 上的主窗口，允许拖动、拖动区的最大化切换、最小化、切换最大化、关闭、查询
+最大化状态和设置背景色，以及监听窗口尺寸变化事件。其他原生操作仍然是受信任的 Wenyi 命令；
+不要为了页面方便而扩大这项能力。
+
+半透明窗口以透明画布启动：`index.html` 只在 `translucent` 外框下添加 `.booting`，引擎启动期间
+透出 Acrylic 背景。外壳首帧之后（或出现启动失败界面时），`revealThemeShell()` 移除该类，并把
+原生背景设为主题画布色，改变窗口大小时不会露出背景材质。外壳挂载前，启动占位界面就是拖动区。
+Linux 没有 Acrylic 或 Mica，保持不透明外框，不依赖合成器的模糊效果。
+
 ## 数据根目录所有权
 
 选定的单一根目录拥有应用本地数据。各平台默认路径与手动备份步骤见
@@ -112,8 +138,8 @@ WebView 不能跳转或打开外部页面。密钥页面通过原生命令打开
 原生宿主在显示窗口前从 `<data-root>/runtime/interface-zoom.json` 恢复界面缩放。
 只接受支持的整数百分比；缺失或无效时回退到 100%。缩放不依赖项目配置或网络。
 设置页读取 WebView 的实际比例；宿主在 WebView 的 UI 线程上确认比例后才保存，
-失败时不覆盖原有偏好。宿主不会为缩放调整窗口大小；窄于 md 断点时工作区页面
-保留桌面列宽并在内容区内滚动；更宽的缩放视口和设置页会自动重排。
+失败时不覆盖原有偏好。宿主不会为缩放调整窗口大小；放大后共享页面在项目纸内重排，
+行自动换行、列宽收窄，宽度仍不够时在项目纸内滚动。
 
 原生宿主还会把最近一次正常窗口尺寸、位置、最大化和全屏状态保存到
 `<data-root>/runtime/window-state.json`，并在显示窗口前恢复。恢复时会限制在
@@ -128,7 +154,7 @@ Wayland 合成器不提供也不接受全局窗口位置，因此仍会恢复尺
 调整窗口后的写入会等到操作停止后再执行，并跳过没有变化的几何状态。
 
 项目必须经
-[目录库的项目路径解析器](../../../apps/desktop/backend/wenyi_desktop/local_backend.py#L157)
+[目录库的项目路径解析器](../../../apps/desktop/backend/wenyi_desktop/local_backend.py#L187)
 定位，不能直接拼接当前根目录和项目 ID。修改默认项目库不会搬迁已登记项目；
 目录名中的可读后缀不能覆盖项目标记提供的身份。
 
@@ -147,10 +173,16 @@ SQLite 锁、占位文件及分时复制的 WAL 可能破坏一致性。应用�
 不替换 WebView。原生 `locks/.desktop-instance.lock` 与引擎 `locks/.desktop.lock`
 是两个独立的 OS 所有权检查。发现文件存在不代表进程仍在运行；禁止删锁绕过活跃所有者。
 
-[目录库事务辅助方法](../../../apps/desktop/backend/wenyi_desktop/local_backend.py#L129)
+[目录库事务辅助方法](../../../apps/desktop/backend/wenyi_desktop/local_backend.py#L159)
 使用短 SQLite 事务、WAL 和有界 busy timeout。只读状态查询读取已提交快照，不预占写锁。
 模型请求、凭据库访问、压缩和文件清理期间不能持有目录库写事务。领域状态仍由各项目
 注入的 `SqliteStorage` 管理；目录库描述调度和已登记项目，不是翻译检查点的权威来源。
+
+每个请求都会打开短期使用的存储，因此 `LocalBackend` 让它们共用一个 `CheckedDatabases`。
+每个进程首次打开某个项目数据库时用 `PRAGMA quick_check` 读取整个文件，书越长耗时越长；
+之后打开只读取文件头和表结构。同一路径换成另一个文件后会重新完整检查。读写过程中 SQLite
+报告损坏时，存储抛出 `database_corrupt`，下次打开再次完整检查。项目存储必须通过
+`LocalBackend.storage_for` 创建，否则每个请求又会重复完整检查。
 
 ## 目录库准入与项目导入
 
@@ -171,7 +203,7 @@ SQLite 锁、占位文件及分时复制的 WAL 可能破坏一致性。应用�
   两者都成功后才删除选定的原目录。导入不等于旧格式迁移或旧目录库恢复。
 
 项目数据库另外通过 `PRAGMA user_version` 记录版本。
-[模式校验](../../../packages/core/wenyi_core/storage/sqlite.py#L210)对未知新版同时拒绝读写；
+[模式校验](../../../packages/core/wenyi_core/storage/sqlite.py#L384)对未知新版同时拒绝读写；
 目录记录保留并标记不可用，其他项目不受影响。普通 HTTP 读取允许升级已准入且存在的
 数据库，不创建缺失的项目；恢复检查不执行升级。版本 2 修正紧凑段落统计，包含标题段、
 排除空白原文，空字符串译文视为已翻译。manifest、统计和 Review 状态在同一 WAL
@@ -185,7 +217,7 @@ SQLite 锁、占位文件及分时复制的 WAL 可能破坏一致性。应用�
 模式升级不能绕过目录库或项目标记的准入检查。
 
 删除与恢复必须共享目录所有权规则。保留
-[删除标记](../../../apps/desktop/backend/wenyi_desktop/local_backend.py#L795)顺序：
+[删除标记](../../../apps/desktop/backend/wenyi_desktop/local_backend.py#L859)顺序：
 先记录删除意图，再清理拥有的文件，最后删除目录库记录。中断删除应可重试；
 启动和显式导入均不能复活已有删除标记的目录。
 
@@ -351,20 +383,22 @@ WebKitGTK 4.1（随发行版提供，Ubuntu 22.04 与 Debian 12 为 2.36）。CI
 WebView 行为仍需在打包后或大幅样式改动后，于各支持系统人工走查，窗口约
 1280×800 与 1920×1080 两档：
 
-- [ ] 主布局铺满窗口、不露出底色（`h-dvh`），resize／最大化后仍正确。
+- [ ] 主布局铺满窗口、不露出底色，resize／最大化后仍正确。
+- [ ] Windows 与 Linux 上拖动标题栏可移动窗口、双击可最大化，最小化、最大化／还原和
+  关闭键正常；macOS 显示原生标题栏，不绘制窗口按键。
 - [ ] Dialog 遮罩保留 2px 模糊，内容垂直居中，超高内容在最大高度内滚动。
-- [ ] 原生 `<dialog>` 编辑器（如段落编辑器）可正常打开，Esc／取消不丢失状态，
+- [ ] 原生 `<dialog>` 表单（如创建项目、添加术语）可正常打开，Esc／取消不丢失状态，
   关闭后焦点返还。
 - [ ] checkbox／radio 自绘外观（选中、禁用）在明暗两套主题下正常。
 - [ ] 焦点环仅在键盘聚焦时出现（`:focus-visible`）。
 - [ ] 原生控件配色跟随明暗主题（`color-scheme`）。
 - [ ] 开启 `prefers-reduced-motion` 后，占位动画停止。
-- [ ] 品牌字标字体加载无可见闪替。
 - [ ] Select 弹层不超出窗口边缘。
 
 平台附加项：
 
-- Windows／WebView2：控制台无 CSP 违规，125%／150% 系统缩放下布局不错位。
+- Windows／WebView2：控制台无 CSP 违规，125%／150% 系统缩放下布局不错位。窗口先在
+  Acrylic 背景上启动，再切换到不透明的主题画布，期间没有白屏闪烁。
 - macOS／WKWebView：disclosure 折叠箭头正常旋转。
 - Linux／WebKitGTK：首批请求成功（超时／中止路径必须在该引擎族上可用）；dialog
   遮罩仍有模糊——退化为纯色说明构建产物丢失了 `-webkit-backdrop-filter` 前缀；
@@ -376,7 +410,7 @@ WebView 行为仍需在打包后或大幅样式改动后，于各支持系统人
 构建）执行一次；构建本身见[发行](releasing.md)。
 
 1. 安装包可启动，首屏显示 runtime 占位，而非白屏。
-2. 引擎就绪后，在打包环境快速过一遍通用样式走查：字体、视口布局、dialog、主题切换。
+2. 引擎就绪后，在打包环境快速过一遍通用样式走查：字体、视口布局、窗口按键、dialog、主题切换。
 3. 首批网络请求成功（登录、项目列表）；断网时 UI 提示请求超时，而不是挂死。
 4. 原生能力样式正常：诊断页复制按钮给出成功／失败提示，拖放文件显示高亮环，
    导出打开原生保存对话框。

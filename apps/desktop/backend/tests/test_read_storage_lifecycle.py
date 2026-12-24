@@ -1,5 +1,7 @@
 """HTTP inspection closes owned SQLite connections without relying on garbage collection."""
 
+import sqlite3
+
 import pytest
 from desktop_test_support import initialize
 from fastapi.testclient import TestClient
@@ -75,3 +77,26 @@ def test_read_failure_still_closes_storage(inspected_project, monkeypatch):
     with pytest.raises(OSError, match="Read failed"):
         client.get(f"/projects/{pid}/glossary/terms")
     assert all(not instance._connections for instance in instances)
+
+
+def test_page_requests_check_the_project_database_once(inspected_project, monkeypatch):
+    pid, client, instances = inspected_project
+    checks = []
+    connect = sqlite3.connect
+
+    class CountingConnection(sqlite3.Connection):
+        def execute(self, sql, parameters=()):
+            if sql == "PRAGMA quick_check":
+                checks.append(sql)
+            return super().execute(sql, parameters)
+
+    monkeypatch.setattr(
+        sqlite3,
+        "connect",
+        lambda *args, **kwargs: connect(*args, **{"factory": CountingConnection, **kwargs}),
+    )
+    for path in ("/chapters", "/stats", "/analysis", "/glossary/terms/page"):
+        assert client.get(f"/projects/{pid}{path}").status_code == 200
+    assert len(instances) >= 4
+    # Creating the fixture project already checked the file in this process.
+    assert checks == []

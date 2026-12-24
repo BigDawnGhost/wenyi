@@ -1,0 +1,47 @@
+/* Filter text field: the shared `.input` well plus a clear button on its right edge. */
+.search-input {
+  position: relative;
+  display: block;
+  min-width: 0;
+}
+.search-input .search-input__field {
+  padding-right: calc(var(--space-8) + var(--space-1));
+  appearance: none;
+}
+/* Replace the browser's native search cancel button with the shared clear button. */
+.search-input .search-input__field::-webkit-search-cancel-button,
+.search-input .search-input__field::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+/* The clear key reuses `.icon-button` (rounded-rect radius, hover wash, press scale, focus ring);
+   this file only owns its in-field placement, compact 24px footprint and show/hide state. */
+.search-input .search-input__clear {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: var(--space-1-5);
+  margin-block: auto;
+  width: var(--space-6);
+  height: var(--space-6);
+  color: var(--text-faint);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity var(--duration-motion-fast) var(--ease-standard),
+    visibility var(--duration-motion-fast) var(--ease-standard),
+    background-color var(--duration-motion-fast) var(--ease-standard),
+    color var(--duration-motion-fast) var(--ease-standard),
+    transform var(--duration-motion-fast) var(--ease-standard);
+}
+.search-input[data-filled="true"] .search-input__clear {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .search-input .search-input__clear { transition: none; }
+}

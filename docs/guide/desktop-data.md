@@ -34,7 +34,7 @@ API keys are not stored here; see [API keys](desktop.md#api-keys).
 
 ### Back up
 
-1. Save drafts, pause or finish all tasks, and **quit every copy of Desktop**. Hiding to the tray is not enough.
+1. Pause or finish all tasks and **quit every copy of Desktop**. Hiding to the tray is not enough.
 2. Copy the **entire data root**. Do not copy only a `.sqlite3` file; its `-wal` and `-shm` files are part of the data.
 3. Copy **every project folder stored outside the data root**.
 
@@ -48,7 +48,7 @@ Older data layouts are not migrated and cannot be imported. They stay untouched,
 
 ## Import existing projects
 
-Use **Import existing project** below the project list for a Desktop project folder that you moved or copied from another computer. To translate a new book, use **Create project** instead. CLI and Web projects cannot be imported.
+Use **Import existing project** in the **Create project** dialog for a Desktop project folder that you moved or copied from another computer. To translate a new book, create a project in the same dialog instead. CLI and Web projects cannot be imported.
 
 > [!WARNING]
 > Import **moves** the folder into `<data-root>/projects/`. Import a copy if you want to keep the original.

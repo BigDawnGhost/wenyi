@@ -1,0 +1,501 @@
+/* Design tokens — single source of truth for every stylesheet in this app.
+ *
+ * Layers, in order:
+ * 1. wenyi-renais base — copied verbatim from the upstream repository
+ *    (packages/ui/src/index.css light + dark themes, packages/ui/tailwind.preset.js scales).
+ *    Channel triplets are consumed as oklch() with the token; alpha tokens stay slash-separated.
+ * 2. Theme contrast colors — #011E3A (ink) and #FCF0B1 (glow) plus a few derived layers.
+ *    Used only as small accents; the interface itself stays black / white.
+ * 3. Semantic aliases — readable names (--surface-card, --text-secondary, --line, …) that map
+ *    onto the upstream channels, so component CSS never spells raw oklch() values.
+ * 4. Reader core — the restrained《无人生还》reading surfaces: serif inks, 14px reading-card
+ *    radius, the floating chapter rail geometry, motion and overlay scrollbar.
+ * 5. Layout — shell geometry and the reading column.
+ */
+
+/* ================================================================
+ * 1. wenyi-renais base (light theme)
+ * ================================================================ */
+:root {
+  color-scheme: light;
+
+  --background: 0.9795 0 0;
+  --foreground: 0.1405 0.0044 285.82;
+  --card: 1 0 0;
+  --card-foreground: var(--foreground);
+  --card-hover: 0.972 0 0;
+  --card-pressed: var(--card);
+  --popover: 1 0 0;
+  --popover-foreground: var(--foreground);
+  --primary: 0.2103 0.0059 285.88;
+  --primary-foreground: 0.9848 0 0;
+  --primary-hover: 0.305 0.0059 285.88;
+  --primary-pressed: var(--primary);
+  --secondary: 0.9676 0.0013 286.38;
+  --secondary-foreground: 0.2103 0.0059 285.88;
+  --secondary-hover: 0.953 0.0013 286.38;
+  --secondary-pressed: var(--secondary);
+  --muted: 0.9676 0.0013 286.38;
+  --muted-foreground: 0.5441 0.0137 285.94;
+  --ink: 0.16 0 0;
+  --hover: var(--ink) / 0.05;
+  --selected: var(--ink) / 0.08;
+  --surface: var(--ink) / 0.03;
+  --accent: 0.972 0 0;
+  --accent-foreground: 0.2103 0.0059 285.88;
+  --text-placeholder: var(--ink) / 0.65;
+  --destructive: 0.5347 0.2078 25.33;
+  --destructive-foreground: 0.9848 0 0;
+  --warning: 0.5542 0.1447 49.16;
+  --warning-foreground: 0.9848 0 0;
+  --warning-text: 0.5542 0.1447 49.16;
+  --info: 0.5061 0.1156 240.36;
+  --info-foreground: 0.9848 0 0;
+
+  --status-success: 0.9836 0.0162 155.55;
+  --status-success-foreground: 0.5248 0.1373 149.83;
+  --status-success-border: 0.9246 0.0811 155.98;
+  --status-warning: 0.9866 0.0218 95.28;
+  --status-warning-foreground: 0.5407 0.1186 65.54;
+  --status-warning-border: 0.9089 0.1116 91.59;
+  --status-danger: 0.9678 0.0142 17.4;
+  --status-danger-foreground: 0.5314 0.1989 27.39;
+  --status-danger-border: 0.8513 0.0746 18.73;
+  --status-info: 0.9716 0.0136 255.03;
+  --status-info-foreground: 0.484 0.178 260.15;
+  --status-info-border: 0.8605 0.0668 255.25;
+
+  --chart-track: var(--muted);
+  --chart-1: 0.6398 0.1014 230.38;
+  --chart-2: 0.6532 0.1646 70.11;
+  --chart-3: 0.5875 0.1388 241.95;
+  --chart-4: 0.6453 0.0198 252.85;
+  --chart-5: 0.6265 0.123 182.48;
+  --chart-6: 0.5547 0.0407 257.44;
+
+  --border: 0.9197 0.004 286.32;
+  --border-subtle: var(--ink) / 0.055;
+  --input: 0.6459 0.004 286.32;
+  --ring: 0.2103 0.0059 285.88;
+
+  --radius: 8px;
+
+  /* Elevation scale (light). */
+  --shadow-e0: inset 0 1px 2px rgba(24, 26, 32, 0.07), 0 0 0 1px rgba(24, 26, 32, 0.05);
+  /* Elevation and raised shadows carry depth only; the top highlight is the opt-in `.bevel` layer. */
+  --shadow-e1: 0 1px 2px rgba(24, 26, 32, 0.04), 0 0 0 1px rgba(24, 26, 32, 0.06);
+  --shadow-e2: 0 1px 3px rgba(24, 26, 32, 0.06), 0 0 0 1px rgba(24, 26, 32, 0.07);
+  --shadow-e3: 0 4px 8px -2px rgba(24, 26, 32, 0.08), 0 12px 28px -12px rgba(24, 26, 32, 0.14), 0 0 0 1px rgba(24, 26, 32, 0.06);
+  --shadow-e4: 0 8px 16px -4px rgba(24, 26, 32, 0.08), 0 28px 56px -20px rgba(24, 26, 32, 0.22), 0 0 0 1px rgba(24, 26, 32, 0.06);
+  --shadow-focus-ring: 0 0 0 1px oklch(var(--ring));
+  --shadow-raised: 0 -1px 3px -1px rgba(24, 26, 32, 0.16), 0 1px 2px rgba(24, 26, 32, 0.07), 0 3px 6px -3px rgba(24, 26, 32, 0.14);
+  --shadow-raised-hover: 0 -1px 4px -1px rgba(24, 26, 32, 0.2), 0 2px 4px rgba(24, 26, 32, 0.09), 0 5px 10px -4px rgba(24, 26, 32, 0.18);
+  --shadow-pressed: inset 0 2px 4px rgba(24, 26, 32, 0.14), inset 0 -1px 0 rgba(255, 255, 255, 0.55), 0 1px 1px rgba(24, 26, 32, 0.05);
+  /* Generic translucent top highlight (used by the `.bevel` class in ui.css). Light key surfaces
+     are near-white, so a high white alpha is needed to produce a visible step; dark-filled keys
+     (primary / danger) use the soft alpha instead. */
+  --bevel-rgb: 255 255 255;
+  --bevel-alpha: 1;
+  --bevel-alpha-soft: 0.16;
+  --bevel-size: 1px;
+  --shadow-input-hover: inset 0 1px 2px rgba(24, 26, 32, 0.09), 0 0 0 1px rgba(24, 26, 32, 0.16);
+  --shadow-sidebar: 0 0 0 1px rgba(24, 26, 32, 0.05), 12px 0 32px -20px rgba(24, 26, 32, 0.18);
+
+  /* Scales from packages/ui/tailwind.preset.js (px-only policy). */
+  --space-0: 0px;
+  --space-px: 1px;
+  --space-0-5: 2px;
+  --space-1: 4px;
+  --space-1-5: 6px;
+  --space-2: 8px;
+  --space-2-5: 10px;
+  --space-3: 12px;
+  --space-3-5: 14px;
+  --space-4: 16px;
+  --space-4-5: 18px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 28px;
+  --space-8: 32px;
+  --space-9: 36px;
+  --space-10: 40px;
+  --space-11: 44px;
+  --space-12: 48px;
+  --space-14: 56px;
+
+  --font-size-xs: 12px;
+  --font-size-sm: 14px;
+  --font-size-base: 16px;
+  --font-size-lg: 18px;
+  --font-size-xl: 20px;
+  --font-size-2xl: 24px;
+
+  --leading-3: 12px;
+  --leading-4: 16px;
+  --leading-5: 20px;
+  --leading-6: 24px;
+  --leading-7: 28px;
+  --leading-8: 32px;
+
+  --tracking-tighter: -0.8px;
+  --tracking-tight: -0.4px;
+  --tracking-normal: 0px;
+  --tracking-wide: 0.4px;
+  --tracking-wider: 0.8px;
+  --tracking-widest: 1.6px;
+
+  --radius-default: 4px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: var(--radius);
+  --radius-xl: 12px;
+  --radius-2xl: 16px;
+  --radius-3xl: 24px;
+  --radius-pill: 9999px;
+
+  --width-select: 140px;
+  --max-height-dialog: 90dvh;
+
+  --duration-motion-press: 75ms;
+  --duration-motion-fast: 120ms;
+  --duration-motion-normal: 200ms;
+  --duration-motion-slow: 320ms;
+  --duration-sidebar: 280ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-decelerate: cubic-bezier(0.05, 0.7, 0.1, 1);
+  --ease-accelerate: cubic-bezier(0.3, 0, 0.8, 0.15);
+  --ease-sidebar: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* ================================================================
+ * 1b. wenyi-renais base (dark theme) — applied when <html> carries `.dark` (设置 → 界面主题).
+ * ================================================================ */
+.dark {
+  color-scheme: dark;
+  --background: 0.1999 0 0;
+  --foreground: 0.7982 0 0;
+  --card: 0.2354 0 0;
+  --card-foreground: 0.7982 0 0;
+  --card-hover: 0.296 0 0;
+  --card-pressed: var(--card);
+  --popover: 0.277 0 0;
+  --primary: 0.861 0 0;
+  --primary-foreground: 0.2156 0 0;
+  --primary-hover: 0.9255 0 0;
+  --secondary: 0.277 0 0;
+  --secondary-foreground: 0.7982 0 0;
+  --secondary-hover: 0.33 0 0;
+  --secondary-pressed: var(--secondary);
+  --muted: 0.277 0 0;
+  --muted-foreground: 0.6409 0 0;
+  --ink: 1 0 0;
+  --hover: var(--ink) / 0.08;
+  --selected: var(--ink) / 0.12;
+  --surface: var(--ink) / 0.03;
+  --accent: 0.296 0 0;
+  --accent-foreground: 0.7982 0 0;
+  --text-placeholder: var(--ink) / 0.3;
+  --destructive: 0.3959 0.1331 25.72;
+  --destructive-foreground: 0.9848 0 0;
+  --warning: 0.4697 0.1224 46.71;
+  --warning-foreground: 0.9848 0 0;
+  --warning-text: 0.7984 0.1424 77.38;
+  --info: 0.438 0.0988 240.83;
+  --info-foreground: 0.9848 0 0;
+  --status-success: 0.29 0.0168 167;
+  --status-success-foreground: 0.8104 0.0381 165.56;
+  --status-success-border: 0.4167 0.0287 166.64;
+  --status-warning: 0.2896 0.0176 77.93;
+  --status-warning-foreground: 0.8087 0.0462 81.33;
+  --status-warning-border: 0.4166 0.0311 77.76;
+  --status-danger: 0.2895 0.0235 23.3;
+  --status-danger-foreground: 0.789 0.0484 23;
+  --status-danger-border: 0.4166 0.0472 23.82;
+  --status-info: 0.2864 0.0181 248.46;
+  --status-info-foreground: 0.7897 0.031 248.22;
+  --status-info-border: 0.4114 0.0323 248.62;
+  --chart-track: 0.3211 0 0;
+  --chart-1: 0.7084 0.0475 229.87;
+  --chart-2: 0.729 0.0823 80.55;
+  --chart-3: 0.6203 0.0841 252.43;
+  --chart-4: 0.6371 0.0273 258.37;
+  --chart-5: 0.6658 0.0835 177.72;
+  --chart-6: 0.6728 0.0304 267.1;
+  --border: 0.3171 0 0;
+  --border-subtle: var(--ink) / 0.065;
+  --input: 0.2967 0 0;
+  --ring: 0.683 0 0;
+  --shadow-e0: inset 0 1px 2px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.06);
+  --shadow-e1: 0 1px 2px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.07);
+  --shadow-e2: 0 2px 6px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.08);
+  --shadow-e3: 0 6px 16px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.09);
+  --shadow-e4: 0 12px 32px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.09);
+  --shadow-focus-ring: 0 0 0 1px oklch(var(--ring));
+  --shadow-raised: 0 1px 2px rgba(0, 0, 0, 0.35), 0 2px 6px rgba(0, 0, 0, 0.4);
+  --shadow-raised-hover: 0 2px 6px rgba(0, 0, 0, 0.42), 0 6px 16px rgba(0, 0, 0, 0.45);
+  --shadow-pressed: inset 0 3px 7px rgba(0, 0, 0, 0.62), inset 0 -1px 0 rgba(255, 255, 255, 0.06);
+  --bevel-alpha: 0.06;
+  --shadow-input-hover: inset 0 1px 2px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.16);
+  --shadow-sidebar: 0 0 0 1px rgba(255, 255, 255, 0.06), 12px 0 32px -20px rgba(0, 0, 0, 0.5);
+}
+
+/* ================================================================
+ * 2. Theme contrast colors — accents only.
+ * ================================================================ */
+:root {
+  --theme-ink: #011e3a;
+  --theme-glow: #fcf0b1;
+
+  /* Derived layers: washes for hover / selected, edges for hairlines, soft ink for secondary text. */
+  --theme-glow-wash: color-mix(in oklab, var(--theme-glow) 40%, white);
+  --theme-glow-edge: color-mix(in oklab, var(--theme-ink) 16%, var(--theme-glow));
+  --theme-ink-soft: color-mix(in oklab, var(--theme-ink) 68%, white);
+  --theme-ink-edge: color-mix(in oklab, var(--theme-ink) 24%, white);
+
+  --selection-background: var(--theme-glow);
+  --selection-foreground: var(--theme-ink);
+}
+
+/* ================================================================
+ * 3. Semantic aliases — the names component CSS uses.
+ * ================================================================ */
+:root {
+  --surface-canvas: oklch(var(--background));
+  --surface-card: oklch(var(--card));
+  --surface-popover: oklch(var(--popover));
+  --surface-well: oklch(var(--muted));
+  --surface-quiet: oklch(var(--surface));
+  --surface-hover: oklch(var(--hover));
+  --surface-selected: oklch(var(--selected));
+  --surface-key: oklch(var(--card));
+  --surface-key-hover: oklch(var(--card-hover));
+  --surface-key-pressed: oklch(var(--card-pressed));
+  --surface-key-secondary: oklch(var(--secondary));
+  --surface-key-secondary-hover: oklch(var(--secondary-hover));
+  --surface-overlay: oklch(0 0 0 / 0.5);
+
+  --text-primary: oklch(var(--foreground));
+  --text-secondary: oklch(var(--muted-foreground));
+  --text-faint: oklch(var(--text-placeholder));
+  --text-inverse: oklch(var(--primary-foreground));
+  --text-link: var(--theme-ink);
+
+  --line: oklch(var(--border));
+  --line-subtle: oklch(var(--border-subtle));
+  --line-strong: oklch(var(--input));
+  --focus-ring: 0 0 0 1px var(--theme-ink);
+
+  --status-success-surface: oklch(var(--status-success));
+  --status-success-text: oklch(var(--status-success-foreground));
+  --status-success-line: oklch(var(--status-success-border));
+  --status-warning-surface: oklch(var(--status-warning));
+  --status-warning-text: oklch(var(--status-warning-foreground));
+  --status-warning-line: oklch(var(--status-warning-border));
+  --status-danger-surface: oklch(var(--status-danger));
+  --status-danger-text: oklch(var(--status-danger-foreground));
+  --status-danger-line: oklch(var(--status-danger-border));
+  --status-info-surface: oklch(var(--status-info));
+  --status-info-text: oklch(var(--status-info-foreground));
+  --status-info-line: oklch(var(--status-info-border));
+  --status-danger-solid: oklch(var(--destructive));
+  --status-danger-solid-text: oklch(var(--destructive-foreground));
+
+  --chart-series-1: oklch(var(--chart-1));
+  --chart-series-2: oklch(var(--chart-2));
+  --chart-series-3: oklch(var(--chart-3));
+  --chart-series-4: oklch(var(--chart-4));
+  --chart-series-5: oklch(var(--chart-5));
+  --chart-series-6: oklch(var(--chart-6));
+  /* Tinted top highlight for colored keys: a lighter, more chromatic same-hue tone instead of white
+     (white turns a colored key's 1px rim grey). */
+  --bevel-color-danger: oklch(0.95 0.024 18);
+  /* For colored keys the outer shadow cannot wrap the highlight like it does on neutral keys (it just
+     turns grey); a real 1px darker same-hue ring does the wrapping instead. */
+  --danger-ring: oklch(0.87 0.055 18);
+
+  --font-ui: "Inter", "Segoe UI", "Microsoft YaHei UI", "Noto Sans SC", sans-serif;
+  --font-mono: "Cascadia Code", "Consolas", "SFMono-Regular", monospace;
+  --font-reading-en: Georgia, Cambria, "Times New Roman", "Noto Serif SC", serif;
+  --font-reading-zh: "Noto Serif SC", "Source Han Serif SC", "Songti SC", SimSun, serif;
+
+  --weight-normal: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+
+  --titlebar-height: 36px;
+  --titlebar-control-width: 40px;
+  --titlebar-control-gap: 2px;
+  --control-height: 36px;
+  --control-height-sm: 32px;
+  --control-height-xs: 28px;
+  --control-padding-x: var(--space-3-5);
+  --icon-size: 16px;
+  --icon-size-sm: 14px;
+  --icon-size-xs: 12px;
+  --icon-size-xl: 22px;
+}
+
+/* ================================================================
+ * 4. Reader core — the restrained reading surfaces.
+ * ================================================================ */
+:root {
+  --reader-backdrop: oklch(99% 0 0);
+  --reader-card: oklch(var(--card));
+  --reader-divider: oklch(92% 0 0);
+  --reader-ink-en: oklch(30% 0 0);
+  --reader-ink-zh: oklch(31% 0 0);
+  --reader-scrollbar: oklch(88% 0 0);
+  --reader-scrollbar-hover: oklch(82% 0 0);
+
+  --reader-radius: 14px;
+  --reader-card-gap: var(--space-3-5);
+  --reader-card-padding: 18px 22px;
+  --reader-font-size: 16px;
+  --reader-leading-en: 1.72;
+  --reader-leading-zh: 1.9;
+
+  --reader-card-transition: var(--duration-motion-fast) var(--ease-standard);
+  --shadow-reader-card:
+    0 0 0 1px oklch(96% 0 0 / 0.55),
+    0 1px 2px oklch(20% 0 0 / 0.04),
+    0 10px 24px -14px oklch(20% 0 0 / 0.16);
+  --shadow-reader-card-hover:
+    0 2px 4px oklch(20% 0 0 / 0.05),
+    0 16px 32px -14px oklch(20% 0 0 / 0.2);
+
+  /* Chapter rail: geometry and motion copied from the backup reader. */
+  --rail-radius: var(--reader-radius);
+  --rail-pill: oklch(var(--card));
+  --rail-bar-idle: oklch(76% 0 0);
+  --rail-bar-hover: oklch(46% 0 0);
+  --rail-bar-active: var(--theme-ink);
+  --rail-offset-x: var(--space-4);
+  --rail-bar-width: 9px;
+  --rail-bar-height: 2px;
+  --rail-bar-hover-scale: 1.5;
+  --rail-bar-active-scale: 2;
+  --rail-bar-max-width: calc(var(--rail-bar-width) * var(--rail-bar-active-scale));
+  --rail-bar-length-transition: 120ms linear;
+  --rail-row-height: 26px;
+  --rail-row-gap: var(--space-2-5);
+  --rail-visible-rows: 9;
+  --rail-padding-x: var(--space-4);
+  --rail-padding-y: var(--space-3);
+  --rail-label-gap: var(--space-2-5);
+  --rail-label-font-size: 13px;
+  --rail-label-letter-spacing: 0.26px;
+  --rail-label-max-width: 104px;
+  --rail-width: calc(
+    var(--rail-padding-x) * 2 + var(--rail-bar-max-width) + var(--rail-label-gap) + var(--rail-label-max-width)
+  );
+  --rail-fade-transition: 160ms;
+  --rail-fade-out-transition: 260ms;
+  --rail-color-transition: 160ms ease;
+  --rail-overlay-right: 1px;
+  --rail-overlay-width: 10px;
+  --rail-overlay-inset: 10px;
+  --rail-overlay-thumb-border: 3px;
+  --rail-overlay-thumb: var(--reader-scrollbar);
+  --rail-overlay-thumb-hover: var(--reader-scrollbar-hover);
+  --shadow-rail:
+    0 0 0 1px oklch(96% 0 0 / 0.6),
+    0 2px 4px oklch(20% 0 0 / 0.05),
+    0 12px 24px -12px oklch(20% 0 0 / 0.24);
+}
+
+/* ================================================================
+ * 5. Layout — shell geometry.
+ * ================================================================ */
+:root {
+  --sidebar-width: 232px;
+  --shell-gap: var(--space-2);
+  --shell-radius: var(--radius-2xl);
+  --view-max-width: 1180px;
+  --view-padding-x: var(--space-5);
+  --view-padding-y: var(--space-5);
+  /* Width kept clear for the floating tool keys on the right: key width + right offset + gap. */
+  --tool-gutter: calc(var(--control-height) + var(--space-5) + var(--space-3));
+  --reading-column: min(56vw, 800px);
+}
+
+
+/* ================================================================
+ * 6. Dark-theme adjustments — theme accents and reading sheets.
+ * ================================================================ */
+.dark {
+  /* Flip the contrast ink to the glow paper so links, focus rings and active underlines stay readable. */
+  --theme-ink: #fcf0b1;
+  --selection-foreground: #011e3a;
+
+  --reader-backdrop: oklch(var(--background));
+  --reader-divider: oklch(var(--border));
+  --reader-ink-en: oklch(84% 0 0);
+  --reader-ink-zh: oklch(85% 0 0);
+  --reader-scrollbar: oklch(var(--border));
+  --reader-scrollbar-hover: oklch(0.45 0 0);
+  --shadow-reader-card:
+    0 0 0 1px oklch(100% 0 0 / 0.06),
+    0 1px 2px oklch(0% 0 0 / 0.35),
+    0 10px 24px -14px oklch(0% 0 0 / 0.6);
+  --shadow-reader-card-hover:
+    0 2px 4px oklch(0% 0 0 / 0.4),
+    0 16px 32px -14px oklch(0% 0 0 / 0.65);
+
+  --rail-bar-idle: oklch(62% 0 0);
+  --rail-bar-hover: oklch(82% 0 0);
+  --shadow-rail:
+    0 0 0 1px oklch(100% 0 0 / 0.08),
+    0 2px 4px oklch(0% 0 0 / 0.35),
+    0 12px 24px -12px oklch(0% 0 0 / 0.6);
+}
+.dark .badge--accent { color: #011e3a; }
+
+/* ================================================================
+ * 6b. Dark chromatic correction — upstream's dark palette keeps high lightness and drops chroma
+ *     to pastels (chart series 47–68% of the light chroma, status foregrounds 17–39%).
+ *     Dark surfaces need the opposite: high chroma at lower lightness, equalised by perceived
+ *     luminance (WCAG relative luminance) so hues read at the same brightness: chart fills Y≈0.27
+ *     (~5.1:1 on card), status foregrounds Y≈0.36 (~6.5:1), borders Y≈0.075, surfaces Y≈0.027,
+ *     failed/paused bars Y≈0.182. Chroma is capped per hue at ~90% of the sRGB gamut boundary at
+ *     the solved lightness (yellow/red give less headroom than blue/cyan). Hues and roles are
+ *     unchanged; chart-4 is the neutral slate series and stays as is.
+ * ================================================================ */
+.dark {
+  --chart-1: 0.64 0.118 230;
+  --chart-2: 0.65 0.124 81;
+  --chart-3: 0.649 0.178 252;
+  --chart-5: 0.631 0.107 178;
+  --chart-6: 0.649 0.103 267;
+
+  --status-success: 0.293 0.055 167;
+  --status-success-foreground: 0.695 0.133 166;
+  --status-success-border: 0.414 0.078 166.6;
+  --status-warning: 0.302 0.055 78;
+  --status-warning-foreground: 0.714 0.136 81;
+  --status-warning-border: 0.424 0.081 77.8;
+  --status-danger: 0.306 0.06 15;
+  --status-danger-foreground: 0.73 0.155 15;
+  --status-danger-border: 0.44 0.12 15;
+  --status-info: 0.299 0.06 248.5;
+  --status-info-foreground: 0.71 0.147 248;
+  --status-info-border: 0.421 0.105 248.6;
+
+  /* Paused runtime bar sits on the dark gray track next to the failed red: same relative luminance
+     as `--destructive` (#d63c53, Y 0.182). */
+  --warning: 0.582 0.147 46.71;
+
+  /* Light-filled primary key in dark: like the light-theme near-white key, hover and press step
+     darker so the full-white 1px highlight stays readable (upstream hover lightened it). */
+  --primary-hover: 0.78 0 0;
+  --primary-pressed: 0.72 0 0;
+  /* Danger red leans toward #DC4258; 0.59 instead of 0.607 keeps white button text at 4.54:1. */
+  --destructive: 0.59 0.19 16.9;
+  --bevel-color-danger: oklch(0.47 0.14 15);
+  --danger-ring: oklch(0.24 0.055 15);
+}
+
+/* Light-only neutral track: upstream muted disappears on the nested quiet surfaces; one step darker.
+   Scoped so the dark palette's own --chart-track is not overwritten by a later :root rule. */
+:root:not(.dark) {
+  --chart-track: 0.88 0 0;
+}

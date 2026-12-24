@@ -8,43 +8,41 @@
     "./app": "./src/App.tsx",
     "./platform": "./src/platform.ts",
     "./api": "./src/api/client.ts",
-    "./api/types": "./src/api/types.ts",
+    "./api/types": "./src/model/types.ts",
     "./http": "./src/lib/http.ts",
     "./i18n": "./src/i18n/index.ts",
     "./document-language": "./src/i18n/DocumentLanguage.tsx",
-    "./styles.css": "./src/index.css",
-    "./theme": "./src/theme.ts",
-    "./toast": "./src/lib/toast.ts",
-    "./primitives": "./src/components/ui/index.ts",
-    "./settings": "./src/features/settings/SettingsSection.tsx",
-    "./connections": "./src/features/settings/connections.ts",
-    "./format": "./src/format.ts"
+    "./styles.css": "./src/styles/index.css",
+    "./theme": "./src/hooks/useTheme.ts",
+    "./toast": "./src/components/Toast/Toast.tsx",
+    "./primitives": "./src/components/index.ts",
+    "./settings": "./src/pages/Settings/SettingsSection.tsx",
+    "./connections": "./src/pages/Settings/connections.ts",
+    "./format": "./src/model/format.ts"
   },
   "dependencies": {
-    "@hookform/resolvers": "^7.0.9",
-    "@radix-ui/react-dialog": "^1.3.1",
-    "@radix-ui/react-popper": "^1.4.0",
-    "@radix-ui/react-select": "^2.4.1",
     "@tanstack/react-query": "^5.108.4",
-    "@tanstack/react-virtual": "^3.14.28",
     "@wenyi/shared-schema": "workspace:*",
-    "class-variance-authority": "^0.7.0",
-    "clsx": "^2.1.1",
-    "diff": "^9.0.0",
-    "lucide-react": "^1.83.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "react-dropzone": "^14.2.0",
-    "react-hook-form": "^7.92.0",
-    "react-router-dom": "^7.18.7",
-    "sonner": "^2.0.8",
-    "tailwind-merge": "^2.5.0",
-    "zod": "^3.23.0"
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/jest-dom": "^8.0.0",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.15",
+    "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
-    "typescript": "^5.9.3"
+    "@vitejs/plugin-react": "^5.2.0",
+    "jsdom": "^31.3.0",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
   }
 }

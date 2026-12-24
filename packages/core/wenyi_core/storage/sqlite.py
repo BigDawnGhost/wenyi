@@ -66,7 +66,7 @@ _EVENT_CHAPTER = "json_extract(value, '$.chapter')"
 _EVENT_SEGMENT = "json_extract(value, '$.index')"
 
 # Re-exported: the class moved to locks.py, but callers still import it from here.
-__all__ = ["SCHEMA_VERSION", "SqliteStorage", "StorageBusyError"]
+__all__ = ["SCHEMA_VERSION", "CheckedDatabases", "SqliteStorage", "StorageBusyError"]
 
 
 # SQLite primary result codes. Python 3.10 does not export these constants or
@@ -100,21 +100,69 @@ class _DatabaseBusy(StorageBusyError):
     retryable = True
 
 
+class CheckedDatabases:
+    """Database files whose whole content one process has already checked.
+
+    The check reads every page, so its cost grows with the book. A host that opens
+    short-lived stores shares one instance between them to pay it once per file. A
+    different file at the same path counts as unchecked, and so does a file SQLite
+    has since reported as damaged.
+    """
+
+    def __init__(self) -> None:
+        self._guard = threading.Lock()
+        self._files: dict[str, tuple[int, int]] = {}
+
+    @staticmethod
+    def _identity(path: str) -> tuple[int, int] | None:
+        try:
+            info = os.stat(path)
+        except OSError:
+            return None
+        return info.st_dev, info.st_ino
+
+    def covers(self, path: str) -> bool:
+        identity = self._identity(path)
+        with self._guard:
+            return identity is not None and self._files.get(path) == identity
+
+    def add(self, path: str) -> None:
+        identity = self._identity(path)
+        if identity is not None:
+            with self._guard:
+                self._files[path] = identity
+
+    def discard(self, path: str) -> None:
+        with self._guard:
+            self._files.pop(path, None)
+
+
 class SqliteStorage:
     """One target-isolated local database, safe across threads and processes.
 
     A reentrant mutex serializes writers; readers use per-thread WAL snapshots.
     Nested state locks use savepoints in the same outer transaction, including
     borrowed glossary operations. Closing all connections drains active snapshots.
+
+    Each connection checks the whole file before using it, unless ``checked`` says
+    this process has already done so.
     """
 
-    def __init__(self, run_dir: str, *, create: bool = True, upgrade: bool | None = None):
+    def __init__(
+        self,
+        run_dir: str,
+        *,
+        create: bool = True,
+        upgrade: bool | None = None,
+        checked: CheckedDatabases | None = None,
+    ):
         self.run_dir = os.path.abspath(run_dir)
         self.database_path = os.path.join(self.run_dir, "state.sqlite3")
         self.source_dir = os.path.join(self.run_dir, "source")
         self.reviews_dir = os.path.join(self.run_dir, "reviews")
         self._create = create
         self._upgrade = create if upgrade is None else upgrade
+        self._checked = checked
         # The mutex serializes writers across threads; reads use per-thread
         # connections and a WAL snapshot instead of queueing behind it.
         self._mutex = threading.RLock()
@@ -155,7 +203,7 @@ class SqliteStorage:
         # SQLite exposes the new file before its schema transaction commits.
         # Serialize first opens across instances/processes, including discovery;
         # ordinary reads/writes keep using WAL without holding this OS lock.
-        with self._file_lock(".schema.lock"):
+        with self._file_lock(".schema.lock"), self._reporting_damage():
             conn = self._open_connection()
         # Readers must not take the writer mutex: close_all holds it while
         # draining snapshots, and a first read may still be opening its connection.
@@ -274,8 +322,13 @@ class SqliteStorage:
         return conn
 
     def _check_database_integrity(self, conn: sqlite3.Connection) -> None:
-        """Check each new connection without mistaking an unreadable database for damage."""
+        """Check a new connection without mistaking an unreadable database for damage."""
+        checked = self._checked is not None and self._checked.covers(self.database_path)
         try:
+            if checked:
+                # Reading the header and schema still tells a locked or unreadable file apart.
+                conn.execute("SELECT 1 FROM sqlite_master").fetchone()
+                return
             row = conn.execute("PRAGMA quick_check").fetchone()
         except sqlite3.DatabaseError as error:
             code = _sqlite_primary_error(error)
@@ -284,12 +337,13 @@ class SqliteStorage:
                     f"Local state database is busy: {self.database_path}. "
                     "Wait for the other operation to finish, then retry."
                 ) from error
-            if code not in _CORRUPTION_CODES:
-                raise  # Preserve I/O, permission, and other failures to complete the check.
-            raise self._database_corrupt(str(error)) from error
+            # _connection explains damage; I/O, permission and other failures stay as they are.
+            raise
 
         report = row[0] if row is not None else "SQLite returned no integrity-check result"
         if report == "ok":
+            if self._checked is not None:
+                self._checked.add(self.database_path)
             return
         # SQLite's B-tree check can also include page read failures in a result
         # row. An unreadable page is not proof of damage without a corruption code.
@@ -305,6 +359,18 @@ class SqliteStorage:
                 code="database_integrity_check_failed",
             )
         raise self._database_corrupt(report)
+
+    @contextmanager
+    def _reporting_damage(self) -> Iterator[None]:
+        """Explain damage SQLite finds while the database is in use, and check it again."""
+        try:
+            yield
+        except sqlite3.DatabaseError as error:
+            if _sqlite_primary_error(error) not in _CORRUPTION_CODES:
+                raise
+            if self._checked is not None:
+                self._checked.discard(self.database_path)
+            raise self._database_corrupt(str(error)) from error
 
     def _database_corrupt(self, report: str) -> WenyiError:
         return WenyiError(
@@ -376,7 +442,7 @@ class SqliteStorage:
     @contextmanager
     def state_lock(self) -> Iterator[None]:
         """Commit a short atomic state change; nested failures roll back their savepoint."""
-        with self._mutex:
+        with self._mutex, self._reporting_damage():
             conn = self._connection()
             depth = self._conn_local.depth
             savepoint = f"state_{depth}"
@@ -418,15 +484,16 @@ class SqliteStorage:
                 self._readers += 1
             self._conn_local.read_depth = depth + 1
         try:
-            conn = self._connection()
-            if conn.in_transaction:
-                yield
-                return
-            conn.execute("BEGIN")
-            try:
-                yield
-            finally:
-                conn.rollback()
+            with self._reporting_damage():
+                conn = self._connection()
+                if conn.in_transaction:
+                    yield
+                    return
+                conn.execute("BEGIN")
+                try:
+                    yield
+                finally:
+                    conn.rollback()
         finally:
             with self._connections_guard:
                 self._conn_local.read_depth = depth
@@ -1247,7 +1314,7 @@ class SqliteStorage:
         )
 
     def list_events(self, *, event_type: str | None = None, limit: int = 200) -> list[dict]:
-        with self._mutex:
+        with self._mutex, self._reporting_damage():
             if not self._database_present():
                 return []
             rows = (
@@ -1296,13 +1363,13 @@ class SqliteStorage:
         return GlossaryStore.from_connection(self._connection())
 
     def get_term(self, source: str) -> GlossaryTerm | None:
-        with self._mutex:
+        with self._mutex, self._reporting_damage():
             if not self._database_present():
                 return None
             return self._glossary().get_term(source)
 
     def get_terms(self, sources: list[str]) -> list[GlossaryTerm]:
-        with self._mutex:
+        with self._mutex, self._reporting_damage():
             if not self._database_present():
                 return []
             return self._glossary().get_terms(sources)
@@ -1322,7 +1389,7 @@ class SqliteStorage:
             return self._glossary().upsert_term(term, chapter)
 
     def all_terms(self) -> list[GlossaryTerm]:
-        with self._mutex:
+        with self._mutex, self._reporting_damage():
             if getattr(self._conn_local, "conn", None) is not None:
                 return self._glossary().all_terms()
             if not os.path.isfile(self.database_path):
@@ -1380,13 +1447,13 @@ class SqliteStorage:
             self._glossary().mark_conflicts_resolved(source)
 
     def open_conflicts(self) -> list[dict]:
-        with self._mutex:
+        with self._mutex, self._reporting_damage():
             if not self._database_present():
                 return []
             return self._glossary().open_conflicts()
 
     def stats(self) -> dict[str, int]:
-        with self._mutex:
+        with self._mutex, self._reporting_damage():
             if not self._database_present():
                 return {"terms": 0, "open_conflicts": 0}
             return self._glossary().stats()

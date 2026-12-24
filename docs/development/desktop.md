@@ -107,6 +107,39 @@ command that accepts a provider name and looks up a
 BabelDOC plugin stays in a separate process and communicates over HTTP; do not add
 its AGPL runtime to the main application or Core dependency graph.
 
+## Window chrome
+
+The native host frames the main window in `framed()` in
+[`main.rs`](../../apps/desktop/src/main.rs) and publishes the result before any page script
+runs, as `window.__WENYI_DESKTOP_FRAME__`:
+
+| Platform | Frame | Window |
+| --- | --- | --- |
+| Windows | `translucent` | No native decorations; transparent with an Acrylic backdrop |
+| Linux | `frameless` | No native decorations; opaque |
+| macOS | `native` | Native titlebar and window buttons |
+
+For `translucent` and `frameless`, the [window adapter](../../apps/desktop/frontend/src/window.ts)
+provides `capabilities.window`, and the shared UI draws the titlebar: emblem and wordmark on a
+`data-tauri-drag-region` (drag to move, double-click to maximize) with minimize,
+maximize/restore and close keys at the top right. Close sends the ordinary close request, so
+the tray, hide and quit behaviour is the same as for a native close button. macOS gets no
+`capabilities.window` and the page draws no window keys.
+
+The `window-chrome` capability in [`tauri.conf.json`](../../apps/desktop/tauri.conf.json)
+applies to the main window on Windows and Linux only. It allows dragging, the drag region's
+maximize toggle, minimize, toggle-maximize, close, the maximized query and the background
+colour, plus listening for resize events. Every other native action remains a trusted Wenyi
+command; do not widen this capability for page convenience.
+
+A translucent window boots with a transparent canvas: `index.html` adds `.booting` only for
+the `translucent` frame, so the Acrylic backdrop shows while the engine starts.
+`revealThemeShell()` removes it after the shell's first frame (or when the startup failure
+screen appears) and sets the native background to the theme canvas, so resizing never
+exposes the backdrop. Until the shell mounts, the startup placeholder is the drag region.
+Linux has no Acrylic or Mica; keep its opaque frame rather than depending on a compositor's
+blur.
+
 ## Data-root ownership
 
 One selected root owns the application's local data. Platform defaults and manual
@@ -134,9 +167,9 @@ missing or invalid data falls back to 100%. Zoom is independent of project
 configuration and network availability. The settings row reads the live WebView
 scale. Before persisting a change, the host confirms the scale on the WebView's
 UI thread; failed changes do not overwrite the saved preference. The host never
-resizes the window for zoom. Below the md breakpoint, workspace pages keep their
-desktop columns and scroll inside the content pane; wider viewports and settings
-reflow when a larger scale narrows the available width.
+resizes the window for zoom. At larger scales the shared page reflows inside the
+project sheet, wrapping rows and narrowing columns, and scrolls inside it when the
+width runs out.
 
 The native host also persists the last normal window bounds, maximized state and
 full-screen state in `<data-root>/runtime/window-state.json`. It restores them
@@ -156,7 +189,7 @@ window. Resize and move writes are trailing-debounced until the window settles,
 and identical bounds are not rewritten.
 
 Resolve projects through the
-[catalog's project-directory resolver](../../apps/desktop/backend/wenyi_desktop/local_backend.py#L157),
+[catalog's project-directory resolver](../../apps/desktop/backend/wenyi_desktop/local_backend.py#L187),
 not by concatenating the current root and project ID. Changing the default library
 does not move registered projects; a readable directory suffix is not stronger
 identity evidence than its project marker.
@@ -181,12 +214,20 @@ its WebView. The native `locks/.desktop-instance.lock` and engine
 `locks/.desktop.lock` are separate OS-owned safety checks. Discovery-file existence
 is not proof of a live owner; never delete lock files to bypass one.
 
-The [catalog transaction helper](../../apps/desktop/backend/wenyi_desktop/local_backend.py#L129)
+The [catalog transaction helper](../../apps/desktop/backend/wenyi_desktop/local_backend.py#L159)
 uses short SQLite transactions, WAL and a bounded busy timeout. Read-only status
 queries read committed snapshots without reserving a writer. Do not hold catalog
 write transactions during model requests, vault access, compression or file cleanup.
 Domain state remains in each project's injected `SqliteStorage`; the catalog
 describes scheduling and registered projects, not translation checkpoint authority.
+
+Requests open short-lived stores, so `LocalBackend` shares one `CheckedDatabases`
+between them. The first open of a project database in each process reads the whole
+file with `PRAGMA quick_check`, which takes longer for a longer book; later opens read
+only the header and schema. A different file at the same path is checked in full again.
+When SQLite reports damage during a read or write, the store raises `database_corrupt`
+and the next open repeats the full check. Create project stores through
+`LocalBackend.storage_for`, or every request pays for the full check again.
 
 ## Catalog admission and project import
 
@@ -212,7 +253,7 @@ accepts only a deliberately selected current-format project:
   succeed. Import is not an old-format migration or restoration of the old catalog.
 
 Project databases separately carry `PRAGMA user_version`.
-[Schema checks](../../packages/core/wenyi_core/storage/sqlite.py#L210) reject unknown
+[Schema checks](../../packages/core/wenyi_core/storage/sqlite.py#L384) reject unknown
 newer versions for both reads and writes. Keep the catalog entry visible as
 unavailable while other projects remain usable. Normal HTTP reads may upgrade an
 existing admitted database without creating a missing project; recovery inspection
@@ -234,7 +275,7 @@ scan the event ledger.
 Schema upgrades never bypass catalog or project-marker admission.
 
 Deletion and recovery share directory ownership rules. Preserve the
-[deletion sentinel](../../apps/desktop/backend/wenyi_desktop/local_backend.py#L795):
+[deletion sentinel](../../apps/desktop/backend/wenyi_desktop/local_backend.py#L859):
 mark deletion intent, remove owned files, then remove the catalog row. Interrupted
 deletion must be retryable; neither startup nor explicit import may resurrect a
 directory marked for deletion.
@@ -449,24 +490,27 @@ WebKit engine family through the opt-in `web-webkit` Playwright project
 walkthrough on each supported OS after packaging or major style changes, at
 roughly 1280×800 and 1920×1080:
 
-- [ ] The main layout fills the window without leaking background (`h-dvh`) and
-  survives resize and maximize.
+- [ ] The main layout fills the window without leaking background and survives
+  resize and maximize.
+- [ ] On Windows and Linux, dragging the titlebar moves the window, double-clicking
+  it maximizes, and the minimize, maximize/restore and close keys work; macOS shows
+  its native titlebar and no drawn keys.
 - [ ] Dialog overlays keep the 2px backdrop blur, center their content and
   scroll tall bodies inside the maximum height.
-- [ ] Native `<dialog>` editors (for example the paragraph editor) open and
-  close on Esc/Cancel without losing state, and return focus on close.
+- [ ] Native `<dialog>` forms (for example creating a project or adding a term)
+  open and close on Esc/Cancel without losing state, and return focus on close.
 - [ ] Checkbox and radio controls keep their drawn appearance (checked,
   disabled) in light and dark themes.
 - [ ] The focus ring appears for keyboard focus only (`:focus-visible`).
 - [ ] Native control colors follow the light/dark theme (`color-scheme`).
 - [ ] With `prefers-reduced-motion` enabled, placeholder animations stop.
-- [ ] The brand wordmark font loads without a visible substitute flash.
 - [ ] Select popovers stay inside the window edge.
 
 Platform additions:
 
 - Windows/WebView2: the console shows no CSP violations, and the layout holds
-  at 125% and 150% system scaling.
+  at 125% and 150% system scaling. The window boots over the Acrylic backdrop and
+  then switches to the opaque theme canvas without a white flash.
 - macOS/WKWebView: disclosure chevrons still rotate.
 - Linux/WebKitGTK: the first requests succeed (the timeout/abort path must work
   on this engine family); dialog backdrops still blur — a plain tint means the
@@ -482,7 +526,7 @@ itself.
 1. The installer launches, and the first paint shows the runtime placeholder,
    not a white screen.
 2. After the engine is ready, repeat the common style walkthrough quickly in
-   the packaged app: fonts, viewport layout, dialogs and theme switching.
+   the packaged app: fonts, viewport layout, window keys, dialogs and theme switching.
 3. The first network requests succeed (sign-in, project list); with the network
    cut, the UI reports the request timeout instead of hanging.
 4. Native capability styling works: the diagnostics copy button reports

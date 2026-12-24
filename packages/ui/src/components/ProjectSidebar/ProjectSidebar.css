@@ -1,0 +1,171 @@
+/* Left project sidebar: one card on the canvas, quiet black/white surfaces, theme glow on the book mark. */
+.project-sidebar {
+  /* Row rhythm for the project list and the trailing create action. */
+  --project-row-gap: var(--space-1);
+  flex: 0 0 var(--sidebar-width);
+  width: var(--sidebar-width);
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-2-5);
+  background-color: var(--surface-card);
+  border-radius: var(--shell-radius);
+  box-shadow: var(--shadow-sidebar);
+  color: var(--text-primary);
+  font-size: var(--font-size-sm);
+  overflow: hidden;
+}
+
+.project-sidebar__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 var(--space-2) var(--space-1);
+}
+
+.project-sidebar__title {
+  font-size: var(--font-size-sm);
+  font-weight: var(--weight-semibold);
+  color: var(--text-primary);
+}
+
+.project-sidebar__nav {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--project-row-gap);
+  overflow-y: auto;
+}
+.project-sidebar__status { display: flex; align-items: center; gap: var(--space-2); margin: 0; padding: var(--space-2); }
+
+.project-sidebar__list { flex: none; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--project-row-gap); }
+
+.project-sidebar__row {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  border-radius: var(--radius-lg);
+  transition: background-color var(--duration-motion-fast) var(--ease-standard);
+}
+.project-sidebar__row:hover { background-color: var(--surface-hover); }
+.project-sidebar__row[data-active="true"] {
+  background-color: var(--surface-selected);
+}
+
+/* Dashed create row trailing the project list; the nav flex gap supplies the same spacing as rows. */
+.project-sidebar__create {
+  flex: none;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border: 1px dashed var(--line);
+  border-radius: var(--radius-lg);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-motion-fast) var(--ease-standard),
+    border-color var(--duration-motion-fast) var(--ease-standard),
+    color var(--duration-motion-fast) var(--ease-standard),
+    transform var(--duration-motion-fast) var(--ease-standard);
+}
+.project-sidebar__create:hover { border-color: var(--line-strong); background-color: var(--surface-hover); color: var(--text-primary); }
+.project-sidebar__create:active { transform: scale(0.98); }
+.project-sidebar__create:focus-visible { box-shadow: var(--focus-ring); }
+.project-sidebar__create-icon {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background-color: var(--surface-quiet);
+  color: var(--text-secondary);
+}
+
+/* Sidebar foot: global settings key. */
+.project-sidebar__foot { flex: none; padding-top: var(--space-2); border-top: 1px solid var(--line-subtle); }
+.project-sidebar__settings {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--control-height-sm);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+  transition:
+    background-color var(--duration-motion-fast) var(--ease-standard),
+    color var(--duration-motion-fast) var(--ease-standard);
+}
+.project-sidebar__settings:hover { background-color: var(--surface-hover); color: var(--text-primary); }
+.project-sidebar__settings:focus-visible { box-shadow: var(--focus-ring); }
+
+.project-sidebar__item {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.project-sidebar__item:focus-visible { box-shadow: var(--focus-ring); }
+/* A project whose folder is not reachable stays listed (its menu still works) but cannot open. */
+.project-sidebar__row[data-unavailable="true"] .project-sidebar__item { cursor: default; opacity: 0.6; }
+
+/* The book mark carries the same status tones as the project-bar status key. */
+.project-sidebar__icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  margin-top: 1px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background-color: var(--surface-card);
+  color: var(--text-secondary);
+  transition:
+    background-color var(--duration-motion-fast) var(--ease-standard),
+    border-color var(--duration-motion-fast) var(--ease-standard),
+    color var(--duration-motion-fast) var(--ease-standard),
+    box-shadow var(--duration-motion-fast) var(--ease-standard),
+    transform var(--duration-motion-fast) var(--ease-standard);
+}
+.project-sidebar__icon[data-tone="error"] { border-color: var(--status-danger-line); background-color: var(--status-danger-surface); color: var(--status-danger-text); }
+.project-sidebar__icon[data-tone="warning"] { border-color: var(--status-warning-line); background-color: var(--status-warning-surface); color: var(--status-warning-text); }
+.project-sidebar__icon[data-tone="done"] { border-color: var(--status-success-line); background-color: var(--status-success-surface); color: var(--status-success-text); }
+.project-sidebar__icon[data-tone="active"] { border-color: var(--status-info-line); background-color: var(--status-info-surface); color: var(--status-info-text); }
+.project-sidebar__row:hover .project-sidebar__icon { box-shadow: var(--shadow-e1); }
+.project-sidebar__item:active .project-sidebar__icon { transform: scale(0.94); }
+
+.project-sidebar__main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.project-sidebar__name { font-size: var(--font-size-sm); font-weight: var(--weight-medium); color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-sidebar__meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+@media (prefers-reduced-motion: reduce) {
+  .project-sidebar__create,
+  .project-sidebar__settings { transition: none; }
+  .project-sidebar__create:active { transform: none; }
+}

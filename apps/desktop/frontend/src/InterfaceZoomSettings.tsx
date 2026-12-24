@@ -1,8 +1,8 @@
 import { useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useI18n } from "@wenyi/ui/i18n";
-import { Button, Select, SelectItem } from "@wenyi/ui/primitives";
-import { SettingsRow, SETTINGS_CONTROL_CLASSNAME } from "@wenyi/ui/settings";
+import { Button, Notice, Select } from "@wenyi/ui/primitives";
+import { SettingsRow, SettingsRowDetail, SETTINGS_CONTROL_CLASSNAME } from "@wenyi/ui/settings";
 import { toast } from "@wenyi/ui/toast";
 import { useDesktopI18n } from "./i18n";
 
@@ -45,7 +45,7 @@ function useApplyZoom(reportError?: () => void) {
 
 export function useInterfaceZoomReset() {
   const { t } = useDesktopI18n();
-  const { mutate } = useApplyZoom(() => toast.error(t("zoom.failed"), { id: "desktop-zoom-reset" }));
+  const { mutate } = useApplyZoom(() => toast.error(t("zoom.failed")));
   useEffect(() => {
     function reset(event: KeyboardEvent) {
       if (event.key !== "0" || event.ctrlKey === event.metaKey ||
@@ -73,39 +73,29 @@ export function InterfaceZoomSettings() {
   const current = preference.data;
   if (current === null) return null;
 
-  // Keep the whole selector on the visible side when page zoom narrows the viewport.
+  const options = presets.map(percent => ({ value: String(percent), label: `${percent}%` }));
   return (
-    <SettingsRow
-      label={t("zoom.setting")}
-      htmlFor="interface-zoom"
-      description={<span className="block max-w-80">{t("zoom.help")}</span>}
-      controlClassName="max-w-none basis-full justify-start lg:basis-auto lg:justify-end"
-      control={
-        <div className="w-full max-w-80">
-          <Select
-            id="interface-zoom"
-            className={SETTINGS_CONTROL_CLASSNAME}
-            disabled={current === undefined}
-            value={current === undefined ? "" : String(current)}
-            valueLabel={current === undefined ? "—" : undefined}
-            onValueChange={(value) => {
-              const percent = presets.find(option => String(option) === value);
-              if (percent !== undefined) change.mutate(percent);
-            }}
-          >
-            {presets.map(percent => (
-              <SelectItem key={percent} value={String(percent)}>{percent}%</SelectItem>
-            ))}
-          </Select>
-        </div>
-      }
-      detail={preference.isError ? <div className="flex items-center gap-3">
-        <p role="alert" className="text-sm text-destructive">{t("zoom.readFailed")}</p>
-        <Button variant="outline" size="sm" disabled={preference.isFetching}
-          onClick={() => void preference.refetch()}>{common("common.retry")}</Button>
-      </div> : change.isError ? <p role="alert" className="max-w-80 text-sm text-destructive">
-        {t("zoom.failed")}
-      </p> : undefined}
-    />
+    <SettingsRow label={t("zoom.setting")} htmlFor="interface-zoom">
+      <Select
+        id="interface-zoom"
+        label={t("zoom.setting")}
+        className={SETTINGS_CONTROL_CLASSNAME}
+        disabled={current === undefined}
+        // Until the live scale is read, the trigger names no preset.
+        value={current === undefined ? "" : String(current)}
+        options={current === undefined ? [{ value: "", label: "—" }, ...options] : options}
+        onValueChange={(value) => {
+          const percent = presets.find(option => String(option) === value);
+          if (percent !== undefined) change.mutate(percent);
+        }}
+      />
+      {(preference.isError || change.isError) && <SettingsRowDetail>
+        {preference.isError ? <Notice>
+          <span>{t("zoom.readFailed")}</span>{" "}
+          <Button size="sm" variant="ghost" busy={preference.isFetching}
+            onClick={() => void preference.refetch()}>{common("common.retry")}</Button>
+        </Notice> : <Notice>{t("zoom.failed")}</Notice>}
+      </SettingsRowDetail>}
+    </SettingsRow>
   );
 }

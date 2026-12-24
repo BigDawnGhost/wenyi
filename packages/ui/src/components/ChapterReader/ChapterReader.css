@@ -1,0 +1,29 @@
+.chapter-reader { display: flex; flex-direction: column; }
+.reader-status { padding: var(--space-2) 0; }
+
+.rv-cards {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--reader-card-gap);
+  /* Fill backwards only: a lingering forwards transform keeps the cards composited and blurs text. */
+  animation: reader-enter var(--duration-motion-slow) var(--ease-decelerate) backwards;
+}
+
+/* One window block of cards; it keeps the card gap so a collapsed spacer measures the same. */
+.rv-block { display: flex; flex-direction: column; gap: var(--reader-card-gap); }
+.rv-block--pending { overflow: hidden; }
+.rv-spacer { flex: none; }
+
+.rv-footer { display: flex; flex-direction: column; align-items: center; gap: var(--space-1); padding-top: var(--space-3); }
+.rv-more { margin: 0; text-align: center; font-size: var(--font-size-xs); color: var(--text-faint); }
+
+@keyframes reader-enter {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rv-cards { animation: none; }
+}

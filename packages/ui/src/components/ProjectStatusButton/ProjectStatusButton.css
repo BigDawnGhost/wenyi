@@ -1,0 +1,130 @@
+/* Project status key: a raised rounded-rectangle button (tonal icon + caret) whose details pop
+   below on hover, focus or click. */
+.project-status { position: relative; display: inline-flex; flex: none; }
+
+.project-status__button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  height: var(--control-height-xs);
+  padding: 0 var(--space-1-5) 0 var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background-color: var(--surface-card);
+  color: var(--text-secondary);
+  line-height: 0;
+  cursor: pointer;
+  box-shadow: var(--shadow-e1);
+  transition:
+    background-color var(--duration-motion-fast) var(--ease-standard),
+    border-color var(--duration-motion-fast) var(--ease-standard),
+    color var(--duration-motion-fast) var(--ease-standard),
+    box-shadow var(--duration-motion-fast) var(--ease-standard),
+    transform var(--duration-motion-fast) var(--ease-standard);
+}
+.project-status__button .project-status__icon { display: block; width: var(--icon-size); height: var(--icon-size); }
+.project-status__button .project-status__caret {
+  display: block;
+  width: var(--icon-size-xs);
+  height: var(--icon-size-xs);
+  transition: transform var(--duration-motion-fast) var(--ease-standard);
+}
+.project-status[data-open="true"] .project-status__caret { transform: rotate(180deg); }
+.project-status__button:hover { background-color: var(--surface-hover); border-color: var(--line-strong); color: var(--text-primary); box-shadow: var(--shadow-e2); }
+.project-status__button:active { transform: translateY(1px); box-shadow: none; }
+.project-status__button:focus-visible { box-shadow: var(--focus-ring); }
+
+.project-status[data-tone="error"] .project-status__button { background-color: var(--status-danger-surface); border-color: var(--status-danger-line); color: var(--status-danger-text); }
+.project-status[data-tone="warning"] .project-status__button { background-color: var(--status-warning-surface); border-color: var(--status-warning-line); color: var(--status-warning-text); }
+.project-status[data-tone="done"] .project-status__button { background-color: var(--status-success-surface); border-color: var(--status-success-line); color: var(--status-success-text); }
+.project-status[data-tone="active"] .project-status__button { background-color: var(--status-info-surface); border-color: var(--status-info-line); color: var(--status-info-text); }
+/* Tonal keys keep their hue on hover: deepen the tint instead of washing it grey. */
+.project-status[data-tone="error"] .project-status__button:hover { background-color: color-mix(in oklab, var(--status-danger-surface) 86%, var(--status-danger-text)); border-color: var(--status-danger-line); color: var(--status-danger-text); }
+.project-status[data-tone="warning"] .project-status__button:hover { background-color: color-mix(in oklab, var(--status-warning-surface) 86%, var(--status-warning-text)); border-color: var(--status-warning-line); color: var(--status-warning-text); }
+.project-status[data-tone="done"] .project-status__button:hover { background-color: color-mix(in oklab, var(--status-success-surface) 86%, var(--status-success-text)); border-color: var(--status-success-line); color: var(--status-success-text); }
+.project-status[data-tone="active"] .project-status__button:hover { background-color: color-mix(in oklab, var(--status-info-surface) 86%, var(--status-info-text)); border-color: var(--status-info-line); color: var(--status-info-text); }
+
+/* Rounded popover opening straight down from the key. */
+.project-status__tip {
+  position: absolute;
+  top: calc(100% + var(--space-2));
+  left: 0;
+  z-index: 60;
+  width: max-content;
+  min-width: 220px;
+  max-width: min(340px, calc(100vw - var(--space-8)));
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2-5);
+  padding: var(--space-3) var(--space-3-5);
+  border-radius: var(--radius-xl);
+  background-color: var(--surface-popover);
+  box-shadow: var(--shadow-e4);
+  color: var(--text-primary);
+  animation: project-status-pop var(--duration-motion-normal) var(--ease-decelerate) both;
+}
+.project-status__tip-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-4); }
+.project-status__tip-label { font-size: var(--font-size-sm); font-weight: var(--weight-semibold); color: var(--text-primary); white-space: nowrap; }
+.project-status__tip-percent { font-size: var(--font-size-xs); color: var(--text-secondary); white-space: nowrap; }
+.project-status__stage { margin: 0; font-size: var(--font-size-xs); line-height: var(--leading-5); color: var(--text-secondary); }
+
+.project-status__phases {
+  list-style: none;
+  margin: 0;
+  padding: var(--space-2) 0 0;
+  border-top: 1px solid var(--line-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1-5);
+}
+.project-status__phases li { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-4); font-size: var(--font-size-xs); line-height: var(--leading-5); color: var(--text-secondary); }
+.project-status__phases li > span:first-child { color: var(--text-primary); font-weight: var(--weight-medium); }
+.project-status__phases li[data-state="done"] > span:last-child { color: var(--status-success-text); }
+.project-status__phases li[data-state="running"] > span:last-child { color: var(--status-info-text); }
+.project-status__phases li[data-state="paused"] > span:last-child { color: var(--status-warning-text); }
+.project-status__phases li[data-state="failed"] > span:last-child { color: var(--status-danger-text); }
+
+.project-status__error {
+  margin: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2-5);
+  border: 1px solid var(--status-danger-line);
+  border-radius: var(--radius-lg);
+  background-color: var(--status-danger-surface);
+  color: var(--status-danger-text);
+  font-size: var(--font-size-xs);
+  line-height: var(--leading-5);
+  overflow-wrap: anywhere;
+}
+.project-status__error .icon { flex: none; margin-top: var(--space-0-5); }
+
+/* The one task action the project offers, right-aligned under a hairline. */
+.project-status__actions {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: var(--space-2-5);
+  border-top: 1px solid var(--line-subtle);
+}
+
+.project-status__spin { animation: project-status-spin 1s linear infinite; }
+
+@keyframes project-status-pop {
+  from { opacity: 0; transform: translateY(-4px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes project-status-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (max-width: 760px) {
+  .project-status__tip { left: auto; right: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .project-status__button,
+  .project-status__caret { transition: none; }
+  .project-status__tip { animation: none; }
+  .project-status__spin { animation: none; }
+}

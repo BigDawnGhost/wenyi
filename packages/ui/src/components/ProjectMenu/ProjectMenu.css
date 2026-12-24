@@ -1,0 +1,69 @@
+/* Overflow menu for one sidebar project row. */
+.project-menu { flex: none; align-self: stretch; display: flex; align-items: center; }
+
+.project-menu__trigger {
+  width: var(--control-height-sm);
+  height: var(--control-height-sm);
+  margin-right: var(--space-1);
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: transparent;
+  color: var(--text-secondary);
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-motion-fast) var(--ease-standard),
+    color var(--duration-motion-fast) var(--ease-standard),
+    transform var(--duration-motion-fast) var(--ease-standard);
+}
+.project-menu__trigger:hover,
+.project-menu__trigger[aria-expanded="true"] { background-color: var(--surface-hover); color: var(--text-primary); }
+.project-menu__trigger:active { transform: scale(0.94); }
+.project-menu__trigger:focus-visible { box-shadow: var(--focus-ring); }
+.project-menu__trigger .icon { width: 18px; height: 18px; stroke-width: 2.2; }
+
+/* Fixed-positioned portal panel: never clipped by the sidebar scroll container or its padding. */
+.project-menu__panel {
+  position: fixed;
+  z-index: 80;
+  width: 128px;
+  padding: var(--space-1);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  background-color: var(--surface-popover);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-e4);
+  animation: select-pop var(--duration-motion-normal) var(--ease-decelerate) both;
+}
+
+.project-menu__item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  height: var(--control-height-sm);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: transparent;
+  font: inherit;
+  font-size: var(--font-size-sm);
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--duration-motion-fast) var(--ease-standard);
+}
+.project-menu__item:hover { background-color: var(--surface-hover); }
+.project-menu__item:active { background-color: var(--surface-selected); }
+.project-menu__item.is-danger { color: var(--status-danger-text); }
+.project-menu__item.is-danger:hover { background-color: var(--status-danger-surface); }
+.project-menu__item:focus-visible { box-shadow: var(--focus-ring); }
+
+@media (prefers-reduced-motion: reduce) {
+  .project-menu__trigger,
+  .project-menu__item { transition: none; }
+  .project-menu__trigger:active { transform: none; }
+  .project-menu__panel { animation: none; }
+}

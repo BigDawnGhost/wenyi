@@ -1,0 +1,3 @@
+/* Empty sheet: the placeholder sits in the optical centre of the sheet. */
+.no-project-view { align-items: center; justify-content: center; }
+.no-project-view .empty-state { gap: var(--space-3); }

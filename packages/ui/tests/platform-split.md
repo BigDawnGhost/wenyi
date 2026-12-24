@@ -1,67 +1,60 @@
 # Frontend platform split verification
 
-The Web and Desktop production entries now configure the same `PlatformServices`
-contract before mounting the shared React application. Native IPC, lifecycle
-bootstrap, credential APIs and credential copy are Desktop-only modules. The Web
-build rejects native modules and native credential text in its actual output.
+The Web and Desktop entries configure the same `PlatformServices` contract
+(`packages/ui/src/platform/contracts.ts`) before mounting the shared hash-routed
+app (`@wenyi/ui/app`). Native IPC, the runtime bootstrap gate, window chrome,
+credential storage, native saving and the Desktop settings sections (zoom,
+notifications, MinerU, BabelDOC, diagnostics, updates) are Desktop-only modules
+handed to the shared UI as capabilities. The Web build rejects all of them in its
+actual output.
 
-## Commands and results
+## What the boundary suites assert
+
+`pnpm test:frontend-boundaries` runs `packages/ui/tests/*.test.mjs` with
+`node --test`. Build both hosts first: the bundle checks read `dist/`.
+
+| Suite | Rule |
+| --- | --- |
+| `platform-boundaries` | Shared source never contains native markers, `localStorage`/`sessionStorage`, `fetch`, `WebSocket`, `@tauri-apps/*` or host/test imports. Module names stay distinct case-insensitively. Web `dist` has no native markers and no sandbox; Desktop `dist` has its adapters and no mock platform. Each lazy view of `App.tsx` stays its own chunk in both builds. |
+| `public-surface` | Hosts import shared UI only through explicit `package.json` exports. `model/types.ts` and `platform/contracts.ts` are type-only. E2E helpers in `tests/e2e` and the sandbox fixtures never sniff the host or import an app; host specs open the app through those helpers, never import the other host, and each host registers the shared proofreading benchmark. |
+| `routing-rules` | `<Suspense>` appears only in App's view gates, `HostBoundary` and the provider dialog's credential slot, and App's gates never wrap the shell (titlebar, sidebars, project bar). Every `lazy()` has a gate or a warm-up, and Desktop warms its credential chunks. `VIEWS` in `hooks/useRoute.ts`, the six `ViewSwitch` tabs and App's branches agree; the settings sidebar lists every `SETTINGS_SECTIONS` id and `SettingsView` mounts each one. Lazy views are page modules nobody imports statically. |
+| `style-guardrails` | Component CSS reads tokens for colours, radii and durations (only `styles/tokens.css` holds literals; loop periods of infinite animations are exempt), never transitions `all`, and has no Tailwind directives. Scripts use plain class-name strings: no `cn()`/`clsx`, no Tailwind utilities that no stylesheet defines, no literal colours, no fixed inline layout values. Known violations sit in a `BASELINE` list that may only shrink. No Tailwind/PostCSS config or dependency returns. |
+| `bundle-size` | Every production chunk of both hosts stays within Vite's 500 kB warning limit. |
+| `error-decoding` | HTTP and socket failures decode into one error envelope with localized copy and deadlines. |
+
+## Commands
 
 Run from the repository root:
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm -C apps/web typecheck
-pnpm -C apps/desktop/frontend typecheck
-pnpm -C apps/web exec tsc -p tests/tsconfig.json
-pnpm -C apps/desktop/frontend exec tsc -p tests/tsconfig.json
-PLAYWRIGHT_CHROMIUM_EXECUTABLE=/usr/bin/chromium pnpm -C apps/web test:e2e --workers=4
-PLAYWRIGHT_CHROMIUM_EXECUTABLE=/usr/bin/chromium pnpm -C apps/desktop/frontend test:e2e --workers=4
-PERF_PARAGRAPHS=5000 PLAYWRIGHT_CHROMIUM_EXECUTABLE=/usr/bin/chromium pnpm -C apps/web test:e2e tests/proofreading-performance.spec.ts --workers=1
-pnpm -C apps/web build
-pnpm -C apps/desktop/frontend build
+pnpm -C apps/web typecheck && pnpm -C apps/web typecheck:tests
+pnpm -C apps/desktop/frontend typecheck && pnpm -C apps/desktop/frontend typecheck:tests
+pnpm test:frontend-unit
+pnpm -C apps/web build && pnpm -C apps/desktop/frontend build
 pnpm test:frontend-boundaries
+pnpm -C apps/web test:e2e
+pnpm -C apps/desktop/frontend test:e2e
+# Nightly benchmark (single worker); PERF_PARAGRAPHS defaults to 20000.
+PLAYWRIGHT_PERF=1 pnpm -C apps/web test:e2e --project=performance --no-deps
+PLAYWRIGHT_PERF=1 pnpm -C apps/desktop/frontend test:e2e --project=desktop-performance --no-deps
 ```
 
-- Frozen workspace installation and both source/test typechecks passed.
-- Web E2E: **101 passed**.
-- Desktop E2E against its own Vite server: **29 passed**.
-- The 5,000-paragraph proofreading run: **2 passed**. Both the 2,000- and
-  5,000-paragraph checks retained `pollRenders=0` and `openRenders=1`.
-- The two initially failing sidebar checks measured the full-width lazy-route
-  placeholder. They now wait for the actual expanded sidebar before measuring;
-  no sidebar layout behavior was changed.
-- The Web Docker COPY inputs were reproduced in an isolated scratch workspace
-  without a Desktop package. Offline frozen filtered installation and Web build
-  succeeded. No Docker image or container runtime was exercised.
+Set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to use a system Chromium instead of the
+Playwright download.
 
-## Chunk accounting
+## E2E layout
 
-Before migration, `pnpm -C apps/web build` built one mixed-platform entry.
-The table records Vite's decimal kB, uncompressed JavaScript / gzip JavaScript.
-These are emitted chunk sizes, not measured startup time or total network bytes.
-
-| Chunk | Mixed-platform baseline | Split Web | Split Desktop |
-| --- | ---: | ---: | ---: |
-| Entry | 423.59 / 133.86 | 419.37 / 131.47 | 425.61 / 133.82 |
-| CreateProject | 10.39 / 3.86 | 9.58 / 3.49 | 9.58 / 3.50 |
-| ExportPage | 7.29 / 2.67 | 7.02 / 2.52 | 7.02 / 2.52 |
-| InterfaceSettingsPage | 15.52 / 4.85 | 12.81 / 4.16 | 12.81 / 4.16 |
-| ProofreadingPage | 19.97 / 6.45 | 19.97 / 6.45 | 19.97 / 6.45 |
-| DesktopCredential | included in settings | absent | 2.78 / 1.11 |
-
-The native credential field remains lazy. Desktop has an intentionally larger
-entry than Web because it owns the native capabilities and startup gate.
-This split is an isolation change, not a claim of a new performance improvement.
-
-**Final asset verification passed:** the original brand PNG was moved unchanged
-to `packages/ui/src/assets/wenyi-emblem.png`. Both production builds completed
-without missing-asset warnings and emitted the same 623.72 kB image.
-`pnpm test:frontend-boundaries` passed all three checks, including the assertions
-that both builds contain the shared PNG. The table above records these complete
-builds; the image is not omitted to reduce the reported output size.
-
-The optional production comparison script is now
-`apps/desktop/frontend/tests/measure-desktop.mjs`; it accepts separate Web and
-Desktop output directories. It reports transferred JavaScript without asserting
-that Desktop must be smaller than Web.
+- `packages/ui/sandbox/fixtures.ts` is the one fixture table. `fakeApi(page,
+  overrides, apiOrigin)` answers `/api/*` (Web) or the Desktop service origin,
+  applies writes so a reload sees them, and records every request.
+- `packages/ui/tests/e2e/app.ts` opens the app for either host (`openApp`) and
+  holds the role-based locators the specs share.
+- `apps/web/tests/*.spec.ts` cover the shared behaviour on the Web host.
+- `apps/desktop/frontend/tests/desktop.ts` installs the native globals and a
+  recording `__TAURI_INTERNALS__`; the Desktop specs cover the bootstrap gate,
+  window keys, native export, the Desktop settings sections and foreground
+  reconciliation.
+- `packages/ui/tests/e2e/proofreading-performance.ts` is the shared benchmark that
+  both hosts register; their playwright configs run it only with
+  `PLAYWRIGHT_PERF=1`.

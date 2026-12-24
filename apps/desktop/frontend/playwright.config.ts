@@ -36,7 +36,8 @@ export default defineConfig({
       : {},
   },
   webServer: {
-    command: "./node_modules/.bin/vite --host 127.0.0.1 --port 4174",
+    // --bypass-lock: a developer's own dev server for this app must not block the test server.
+    command: "./node_modules/.bin/vite --host 127.0.0.1 --port 4174 --strictPort --bypass-lock",
     url: "http://127.0.0.1:4174",
     reuseExistingServer: !process.env.CI,
   },

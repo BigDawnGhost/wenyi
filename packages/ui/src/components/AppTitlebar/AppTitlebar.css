@@ -1,0 +1,52 @@
+/* Custom frameless titlebar: a quiet canvas strip above the shell with the wenyi emblem +
+   wordmark on the left. The right side is reserved for the fixed caption controls. */
+.app-titlebar {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: var(--titlebar-height);
+  padding-left: var(--space-3-5);
+  padding-right: calc(var(--titlebar-control-width) * 3 + var(--titlebar-control-gap) * 2 + var(--space-2));
+  background-color: var(--surface-canvas);
+  color: var(--text-primary);
+}
+
+/* Without a drawn titlebar (browser tab, native macOS titlebar) the shell is the first child and
+   keeps the same gap above its cards as along its other edges. */
+.app-shell:first-child { padding-top: var(--shell-gap); }
+
+.app-titlebar__drag {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: center;
+}
+
+/* The brand is dragged, not clicked: let pointer events fall through to the drag region. */
+.app-titlebar__brand {
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 100%;
+}
+
+.app-titlebar__mark {
+  flex: none;
+  display: block;
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+  filter: grayscale(1);
+}
+.dark .app-titlebar__mark { filter: grayscale(1) invert(1); }
+
+.app-titlebar__word {
+  font-size: var(--font-size-sm);
+  font-weight: var(--weight-semibold);
+  line-height: 1;
+  letter-spacing: var(--tracking-wide);
+  color: var(--text-primary);
+}

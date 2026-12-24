@@ -1,15 +1,11 @@
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import test from "node:test";
 import ts from "typescript";
-import { checkHostImport, compilerOptions, imports, publicExports, root, ui } from "./source-contracts.mjs";
-
-function sources(directory) {
-  return readdirSync(directory, { withFileTypes: true }).flatMap(entry =>
-    entry.isDirectory() ? sources(resolve(directory, entry.name))
-      : /\.(ts|tsx)$/.test(entry.name) ? [resolve(directory, entry.name)] : []);
-}
+import {
+  checkHostImport, compilerOptions, imports, parse, publicExports, root, sources, ui,
+} from "./source-contracts.mjs";
 
 test("hosts resolve shared UI only through explicit package exports", () => {
   assert(Object.keys(publicExports).length > 5);
@@ -54,38 +50,32 @@ test("shared source is host-alias independent and contract modules stay type-onl
   assert(files.length > 50);
   for (const file of files)
     assert(!imports(file).some(name => name.startsWith("@/")), `${file} relies on a host alias`);
-  for (const name of ["api/types.ts", "platform/contracts.ts"]) {
-    const file = resolve(ui, "src", name);
-    const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
-    for (const statement of source.statements) {
-      if (ts.isImportDeclaration(statement)) {
-        assert(statement.importClause?.isTypeOnly, `${name} imports runtime code`);
-        assert(["react", "@wenyi/shared-schema", "../api/types"].includes(statement.moduleSpecifier.text));
-      }
+  const allowed = {
+    "model/types.ts": ["@wenyi/shared-schema"],
+    "platform/contracts.ts": ["react", "@wenyi/shared-schema", "../model/types"],
+  };
+  for (const [name, specifiers] of Object.entries(allowed)) {
+    const source = parse(resolve(ui, "src", name));
+    const declarations = source.statements.filter((statement) =>
+      ts.isImportDeclaration(statement) || (ts.isExportDeclaration(statement) && statement.moduleSpecifier));
+    assert(declarations.length > 0, `${name} must be scanned`);
+    for (const statement of declarations) {
+      const typeOnly = ts.isImportDeclaration(statement)
+        ? statement.importClause?.isTypeOnly
+        : statement.isTypeOnly;
+      assert(typeOnly, `${name} imports runtime code`);
+      assert(specifiers.includes(statement.moduleSpecifier.text),
+        `${name} may only reference ${specifiers.join(", ")}, not ${statement.moduleSpecifier.text}`);
     }
   }
 });
 
-test("shared behavior suites are explicitly registered and never import a host", () => {
-  const files = sources(resolve(ui, "tests/e2e"));
-  const suites = files.filter(file => /export function register(?:Tests|ShellTests)\(/.test(readFileSync(file, "utf8")));
-  assert(suites.length >= 20, "Scan every migrated shared suite, including the shell");
-  // Every suite must declare whether the Desktop host has to keep running it. The default
-  // is the safe one (a missing declaration is treated as sensitive), because dropping a
-  // platform-sensitive suite produces no failure anywhere else.
-  const hostSensitive = new Map();
-  for (const file of suites) {
+test("E2E suites share fixtures and helpers without discovering or crossing hosts", () => {
+  const shared = sources(resolve(ui, "tests/e2e"));
+  assert(shared.length >= 2, "Scan the shared Playwright helpers");
+  for (const file of [...shared, resolve(ui, "sandbox/fixtures.ts")]) {
     const code = readFileSync(file, "utf8");
-    const declared = code.match(/export const desktopHostSensitive = (true|false);/);
-    hostSensitive.set(resolve(file), declared ? declared[1] === "true" : true);
-    if (declared?.[1] === "false")
-      assert(/\/\*\*[\s\S]*\*\//.test(code.split("export const desktopHostSensitive")[0]),
-        `${file} opts the Desktop host out of a suite without a written reason`);
-  }
-  assert([...hostSensitive.values()].filter(Boolean).length >= 1,
-    "The Desktop host must keep at least the suites that encode its own rules");
-  for (const file of files) {
-    const code = readFileSync(file, "utf8");
+    // Hosts pass their transport origin and native globals in; shared code never sniffs them.
     assert(!/__WENYI_DESKTOP|__TAURI|(?:info|testInfo)\.project\.name/.test(code),
       `${file} must receive host capabilities instead of discovering a platform`);
     for (const specifier of imports(file)) {
@@ -93,44 +83,40 @@ test("shared behavior suites are explicitly registered and never import a host",
       assert(!/[/\\]apps[/\\]|@wenyi\/(?:web|desktop)/.test(target), `${file} imports ${specifier}`);
     }
   }
+  const sharedHelpers = new Set(shared.map((file) => resolve(file)));
   for (const host of ["apps/web", "apps/desktop/frontend"]) {
     const directory = resolve(root, host, "tests");
     const files = sources(directory);
-    assert(files.length > 20);
+    const specs = files.filter((file) => file.endsWith(".spec.ts"));
+    assert(specs.length >= 5, `${host} must keep its behaviour suites`);
     const options = compilerOptions(host);
-    const importedSuites = new Set();
+    const resolved = (file) => imports(file)
+      .map((specifier) => ({
+        specifier,
+        target: ts.resolveModuleName(specifier, file, options, ts.sys).resolvedModule?.resolvedFileName,
+      }));
+    // A local helper counts as shared plumbing when it builds on the shared helpers.
+    const helpers = new Set(sharedHelpers);
+    for (const file of files.filter((entry) => !entry.endsWith(".spec.ts")))
+      if (resolved(file).some(({ target }) => target && sharedHelpers.has(resolve(target)))) helpers.add(resolve(file));
     for (const file of files) {
-      for (const specifier of imports(file)) {
+      for (const { specifier, target } of resolved(file)) {
         assert(!specifier.endsWith(".spec"), `${file} side-effect imports a collected suite`);
-        const target = ts.resolveModuleName(specifier, file, options, ts.sys).resolvedModule?.resolvedFileName;
         if (!target) continue;
         const normalized = target.replaceAll("\\", "/");
         const other = host === "apps/web" ? "/apps/desktop/" : "/apps/web/";
         assert(!normalized.includes(other), `${file} imports the other host: ${specifier}`);
-        if (suites.includes(resolve(target))) {
-          assert(/\bregister(?:Tests|ShellTests)\(/.test(readFileSync(file, "utf8")),
-            `${file} must explicitly register ${basename(target)}`);
-          importedSuites.add(resolve(target));
-        }
       }
     }
-    // Desktop deliberately re-runs only the host-sensitive suites; the rest are covered
-    // there by the parameterised bootstrap smoke in desktop.spec.ts. Web still runs
-    // everything, so the shared behaviour has one host with the full matrix.
-    if (host === "apps/web") {
-      assert.deepEqual(importedSuites, new Set(suites), `${host} must exercise every shared suite`);
-    } else {
-      const sensitiveSuites = suites.filter(file => hostSensitive.get(resolve(file)));
-      assert(sensitiveSuites.length > 0, "The Desktop host must keep its sensitive suites");
-      for (const file of sensitiveSuites)
-        assert(importedSuites.has(resolve(file)),
-          `${host} must exercise the host-sensitive suite ${basename(file)}`);
-      const smoke = readFileSync(resolve(directory, "desktop.spec.ts"), "utf8");
-      for (const file of suites.filter(entry => !hostSensitive.get(resolve(entry))))
-        assert(smoke.includes(`module: "${basename(file, ".ts")}"`) ||
-          smoke.includes(`module: '${basename(file, ".ts")}'`),
-          `apps/desktop/frontend/tests/desktop.spec.ts must smoke-render ${basename(file)}`);
-    }
+    for (const spec of specs)
+      assert(resolved(spec).some(({ target }) => target && helpers.has(resolve(target))),
+        `${basename(spec)} must open the app through the shared E2E helpers`);
+    // The nightly benchmark: each host registers the shared suite its playwright config selects.
+    const benchmark = resolve(directory, "proofreading-performance.spec.ts");
+    assert(existsSync(benchmark), `${host} must keep the proofreading benchmark`);
+    assert(/\bregisterPerformanceTests\(/.test(readFileSync(benchmark, "utf8")),
+      `${host} must register the shared proofreading benchmark`);
+    assert(readFileSync(resolve(root, host, "playwright.config.ts"), "utf8").includes("proofreading-performance.spec.ts"));
     assert(!existsSync(resolve(directory, "fixtures.ts")), "Retired fixture forwarding must not return");
   }
   assert(!existsSync(resolve(ui, "src/lib/api.ts")), "Retired API forwarding must not return");

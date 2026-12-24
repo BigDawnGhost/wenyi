@@ -1,0 +1,66 @@
+/* Floating locator on the left edge of the workbench, vertically centred. */
+.chapter-rail {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--rail-offset-x);
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+}
+
+/* The locator pill: transparent at rest, one white rounded rectangle with a soft shadow when expanded. */
+.chapter-rail-pill {
+  position: relative;
+  border-radius: var(--rail-radius);
+  background-color: transparent;
+  box-shadow: none;
+  pointer-events: auto;
+  /* Collapsed state: fade out more gently when the pointer leaves the pill. */
+  transition:
+    background-color var(--rail-fade-out-transition) ease,
+    box-shadow var(--rail-fade-out-transition) ease;
+}
+
+.chapter-rail-pill[data-expanded="true"] {
+  background-color: var(--rail-pill);
+  box-shadow: var(--shadow-rail);
+  transition:
+    background-color var(--rail-fade-transition) ease,
+    box-shadow var(--rail-fade-transition) ease;
+}
+
+/* The list is its own scroll container: exactly nine rows visible. The native scrollbar is
+   hidden; RailScrollOverlay draws the draggable indicator inside the pill instead. */
+.chapter-rail-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rail-row-gap);
+  width: var(--rail-width);
+  max-height: calc(
+    var(--rail-visible-rows) * var(--rail-row-height) +
+    (var(--rail-visible-rows) - 1) * var(--rail-row-gap) +
+    2 * var(--rail-padding-y)
+  );
+  margin: 0;
+  padding: var(--rail-padding-y) var(--rail-padding-x);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  border-radius: var(--rail-radius);
+  list-style: none;
+  background-color: transparent;
+  pointer-events: auto;
+}
+.chapter-rail-list::-webkit-scrollbar { display: none; }
+
+@media (max-width: 1100px) {
+  .chapter-rail { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chapter-rail-pill,
+  .chapter-rail-pill[data-expanded="true"] { transition: none; }
+}

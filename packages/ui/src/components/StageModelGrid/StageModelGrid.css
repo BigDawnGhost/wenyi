@@ -1,0 +1,147 @@
+/* Stage-model assignment tiles: live model summary strip + three phase groups of quiet tiles. */
+.stage-model { display: flex; flex-direction: column; gap: var(--space-3); }
+.stage-model-empty { margin: 0; font-size: var(--font-size-xs); line-height: var(--leading-5); color: var(--text-secondary); }
+
+.stage-model-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1-5) var(--space-2);
+  padding-bottom: var(--space-2-5);
+  border-bottom: 1px solid var(--line-subtle);
+}
+.stage-model-summary__label { font-size: var(--font-size-xs); color: var(--text-faint); }
+.stage-model-chip {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-width: 0;
+  gap: var(--space-1-5);
+  height: 24px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-pill);
+  background-color: var(--surface-quiet);
+  font-size: 11px;
+  line-height: 1;
+  color: var(--text-secondary);
+}
+.stage-model-chip__dot { width: 5px; height: 5px; border-radius: 50%; background-color: var(--text-faint); flex: none; }
+.stage-model-chip__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: 11px; color: var(--text-primary); }
+.stage-model-chip__count {
+  padding-left: var(--space-1-5);
+  border-left: 1px solid var(--line-subtle);
+  color: var(--text-faint);
+}
+
+/* Three phase groups (prepare / translate / review): numbered tiny head, tiles under it. */
+.stage-model-groups { display: flex; flex-direction: column; gap: var(--space-3-5); }
+.stage-model-group { display: flex; flex-direction: column; gap: var(--space-2); }
+.stage-model-group__head { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.stage-model-group__idx {
+  flex: none;
+  font-size: 10px;
+  font-weight: var(--weight-medium);
+  letter-spacing: var(--tracking-wide);
+  color: var(--text-faint);
+}
+.stage-model-group__title {
+  flex: none;
+  font-size: var(--font-size-xs);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-4);
+  letter-spacing: var(--tracking-wide);
+  color: var(--text-primary);
+}
+.stage-model-group__count {
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-pill);
+  background-color: var(--surface-quiet);
+  font-size: 10px;
+  line-height: 14px;
+  color: var(--text-faint);
+}
+
+.stage-model-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 198px), 1fr));
+  gap: var(--space-2);
+}
+.stage-model-tile {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2-5) var(--space-2-5);
+  border: 1px solid transparent;
+  border-radius: var(--radius-lg);
+  background-color: var(--surface-quiet);
+  transition:
+    border-color var(--duration-motion-fast) var(--ease-standard),
+    box-shadow var(--duration-motion-fast) var(--ease-standard);
+}
+.stage-model-tile:hover,
+.stage-model-tile:focus-within {
+  border-color: var(--line-subtle);
+  box-shadow: var(--shadow-e1);
+}
+.stage-model-tile__meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding-left: 2px;
+}
+.stage-model-tile__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-size-xs);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-4);
+  color: var(--text-primary);
+}
+.stage-model-tile__code {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: var(--leading-4);
+  color: var(--text-faint);
+}
+.stage-model-tile__select .select__trigger {
+  height: var(--control-height-sm);
+  font-size: var(--font-size-xs);
+  background-color: var(--surface-card);
+}
+
+/* Read-only tiles show the selection as quiet text at the control's height. */
+.stage-model-tile__value {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  min-height: var(--control-height-sm);
+  padding: 0 var(--space-2-5);
+  border-radius: var(--radius-md);
+  background-color: var(--surface-card);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  color: var(--text-primary);
+}
+.stage-model-tile__thinking.stage-model-tile__value { min-height: var(--control-height-xs); font-family: inherit; color: var(--text-secondary); }
+.stage-model-tile__thinking .select__trigger { height: var(--control-height-xs); }
+
+@media (max-width: 760px) {
+  .stage-model-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 168px), 1fr)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .stage-model-tile { transition: none; }
+}

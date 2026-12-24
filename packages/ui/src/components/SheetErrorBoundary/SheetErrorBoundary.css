@@ -1,0 +1,13 @@
+/* A failed sheet is a dead end, not content: centred in the sheet like an empty state. */
+.sheet-failure { align-items: center; justify-content: center; padding: var(--view-padding-y) var(--view-padding-x); }
+.sheet-failure__body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  max-width: 420px;
+  text-align: center;
+  color: var(--text-secondary);
+}
+.sheet-failure__body > .icon { width: 32px; height: 32px; color: var(--status-danger-text); }
+.sheet-failure__text { margin: 0; font-size: var(--font-size-sm); line-height: var(--leading-5); }
