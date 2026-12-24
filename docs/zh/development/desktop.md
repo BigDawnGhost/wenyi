@@ -154,7 +154,7 @@ Wayland 合成器不提供也不接受全局窗口位置，因此仍会恢复尺
 调整窗口后的写入会等到操作停止后再执行，并跳过没有变化的几何状态。
 
 项目必须经
-[目录库的项目路径解析器](../../../apps/desktop/backend/wenyi_desktop/local_backend.py#L157)
+[目录库的项目路径解析器](../../../apps/desktop/backend/wenyi_desktop/local_backend.py#L187)
 定位，不能直接拼接当前根目录和项目 ID。修改默认项目库不会搬迁已登记项目；
 目录名中的可读后缀不能覆盖项目标记提供的身份。
 
@@ -173,10 +173,16 @@ SQLite 锁、占位文件及分时复制的 WAL 可能破坏一致性。应用�
 不替换 WebView。原生 `locks/.desktop-instance.lock` 与引擎 `locks/.desktop.lock`
 是两个独立的 OS 所有权检查。发现文件存在不代表进程仍在运行；禁止删锁绕过活跃所有者。
 
-[目录库事务辅助方法](../../../apps/desktop/backend/wenyi_desktop/local_backend.py#L129)
+[目录库事务辅助方法](../../../apps/desktop/backend/wenyi_desktop/local_backend.py#L159)
 使用短 SQLite 事务、WAL 和有界 busy timeout。只读状态查询读取已提交快照，不预占写锁。
 模型请求、凭据库访问、压缩和文件清理期间不能持有目录库写事务。领域状态仍由各项目
 注入的 `SqliteStorage` 管理；目录库描述调度和已登记项目，不是翻译检查点的权威来源。
+
+每个请求都会打开短期使用的存储，因此 `LocalBackend` 让它们共用一个 `CheckedDatabases`。
+每个进程首次打开某个项目数据库时用 `PRAGMA quick_check` 读取整个文件，书越长耗时越长；
+之后打开只读取文件头和表结构。同一路径换成另一个文件后会重新完整检查。读写过程中 SQLite
+报告损坏时，存储抛出 `database_corrupt`，下次打开再次完整检查。项目存储必须通过
+`LocalBackend.storage_for` 创建，否则每个请求又会重复完整检查。
 
 ## 目录库准入与项目导入
 
@@ -197,7 +203,7 @@ SQLite 锁、占位文件及分时复制的 WAL 可能破坏一致性。应用�
   两者都成功后才删除选定的原目录。导入不等于旧格式迁移或旧目录库恢复。
 
 项目数据库另外通过 `PRAGMA user_version` 记录版本。
-[模式校验](../../../packages/core/wenyi_core/storage/sqlite.py#L210)对未知新版同时拒绝读写；
+[模式校验](../../../packages/core/wenyi_core/storage/sqlite.py#L384)对未知新版同时拒绝读写；
 目录记录保留并标记不可用，其他项目不受影响。普通 HTTP 读取允许升级已准入且存在的
 数据库，不创建缺失的项目；恢复检查不执行升级。版本 2 修正紧凑段落统计，包含标题段、
 排除空白原文，空字符串译文视为已翻译。manifest、统计和 Review 状态在同一 WAL
@@ -211,7 +217,7 @@ SQLite 锁、占位文件及分时复制的 WAL 可能破坏一致性。应用�
 模式升级不能绕过目录库或项目标记的准入检查。
 
 删除与恢复必须共享目录所有权规则。保留
-[删除标记](../../../apps/desktop/backend/wenyi_desktop/local_backend.py#L795)顺序：
+[删除标记](../../../apps/desktop/backend/wenyi_desktop/local_backend.py#L859)顺序：
 先记录删除意图，再清理拥有的文件，最后删除目录库记录。中断删除应可重试；
 启动和显式导入均不能复活已有删除标记的目录。
 

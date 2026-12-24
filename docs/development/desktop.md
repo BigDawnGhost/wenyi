@@ -189,7 +189,7 @@ window. Resize and move writes are trailing-debounced until the window settles,
 and identical bounds are not rewritten.
 
 Resolve projects through the
-[catalog's project-directory resolver](../../apps/desktop/backend/wenyi_desktop/local_backend.py#L157),
+[catalog's project-directory resolver](../../apps/desktop/backend/wenyi_desktop/local_backend.py#L187),
 not by concatenating the current root and project ID. Changing the default library
 does not move registered projects; a readable directory suffix is not stronger
 identity evidence than its project marker.
@@ -214,12 +214,20 @@ its WebView. The native `locks/.desktop-instance.lock` and engine
 `locks/.desktop.lock` are separate OS-owned safety checks. Discovery-file existence
 is not proof of a live owner; never delete lock files to bypass one.
 
-The [catalog transaction helper](../../apps/desktop/backend/wenyi_desktop/local_backend.py#L129)
+The [catalog transaction helper](../../apps/desktop/backend/wenyi_desktop/local_backend.py#L159)
 uses short SQLite transactions, WAL and a bounded busy timeout. Read-only status
 queries read committed snapshots without reserving a writer. Do not hold catalog
 write transactions during model requests, vault access, compression or file cleanup.
 Domain state remains in each project's injected `SqliteStorage`; the catalog
 describes scheduling and registered projects, not translation checkpoint authority.
+
+Requests open short-lived stores, so `LocalBackend` shares one `CheckedDatabases`
+between them. The first open of a project database in each process reads the whole
+file with `PRAGMA quick_check`, which takes longer for a longer book; later opens read
+only the header and schema. A different file at the same path is checked in full again.
+When SQLite reports damage during a read or write, the store raises `database_corrupt`
+and the next open repeats the full check. Create project stores through
+`LocalBackend.storage_for`, or every request pays for the full check again.
 
 ## Catalog admission and project import
 
@@ -245,7 +253,7 @@ accepts only a deliberately selected current-format project:
   succeed. Import is not an old-format migration or restoration of the old catalog.
 
 Project databases separately carry `PRAGMA user_version`.
-[Schema checks](../../packages/core/wenyi_core/storage/sqlite.py#L210) reject unknown
+[Schema checks](../../packages/core/wenyi_core/storage/sqlite.py#L384) reject unknown
 newer versions for both reads and writes. Keep the catalog entry visible as
 unavailable while other projects remain usable. Normal HTTP reads may upgrade an
 existing admitted database without creating a missing project; recovery inspection
@@ -267,7 +275,7 @@ scan the event ledger.
 Schema upgrades never bypass catalog or project-marker admission.
 
 Deletion and recovery share directory ownership rules. Preserve the
-[deletion sentinel](../../apps/desktop/backend/wenyi_desktop/local_backend.py#L795):
+[deletion sentinel](../../apps/desktop/backend/wenyi_desktop/local_backend.py#L859):
 mark deletion intent, remove owned files, then remove the catalog row. Interrupted
 deletion must be retryable; neither startup nor explicit import may resurrect a
 directory marked for deletion.

@@ -23,7 +23,12 @@ from wenyi_core.review.models import ReviewOutcome
 from wenyi_core.review.run_store import ReviewRunStore
 from wenyi_core.storage.protocol import Storage
 from wenyi_core.storage.run_store import RunStore, source_sha256
-from wenyi_core.storage.sqlite import SCHEMA_VERSION, SqliteStorage, StorageBusyError
+from wenyi_core.storage.sqlite import (
+    SCHEMA_VERSION,
+    CheckedDatabases,
+    SqliteStorage,
+    StorageBusyError,
+)
 
 
 @pytest.fixture
@@ -1247,7 +1252,9 @@ def test_chapter_snapshot_releases_reader_after_load_error(store, document):
     assert store.exists()
 
 
-def test_open_can_retry_after_a_real_sqlite_exclusive_lock(store):
+@pytest.mark.parametrize("checked", [None, CheckedDatabases()], ids=["unchecked", "checked"])
+def test_open_can_retry_after_a_real_sqlite_exclusive_lock(tmp_path, checked):
+    store = SqliteStorage(str(tmp_path / "run"), checked=checked)
     store.write_artifact("probe.json", {"value": 1})
     store.close_all()
     database = Path(store.database_path)
@@ -1266,6 +1273,7 @@ def test_open_can_retry_after_a_real_sqlite_exclusive_lock(store):
         locker.rollback()
     assert database.read_bytes() == before
     assert store.read_artifact("probe.json") == {"value": 1}
+    store.close_all()
 
 
 def _stub_quick_check(monkeypatch, outcome):
@@ -1383,6 +1391,38 @@ def test_open_rejects_a_database_corrupted_beyond_its_header(tmp_path):
     storage.write_artifact("chapters/ch0.json", {"text": "word " * 8192})
     storage.close_all()
     database = run_dir / "state.sqlite3"
+    _damage_artifact_table(database)
+    with closing(sqlite3.connect(database)) as connection:
+        assert connection.execute("PRAGMA quick_check").fetchone()[0] != "ok"
+    broken = SqliteStorage(str(run_dir), create=False)
+    with pytest.raises(WenyiError, match="corrupted") as raised:
+        broken._connection()
+    assert raised.value.code == "database_corrupt"
+
+
+@pytest.fixture
+def full_checks(monkeypatch):
+    """Record each whole-file check without replacing it."""
+    checks = []
+    check = sqlite3.Connection.execute
+
+    class CountingConnection(sqlite3.Connection):
+        def execute(self, sql, parameters=()):
+            if sql == "PRAGMA quick_check":
+                checks.append(sql)
+            return check(self, sql, parameters)
+
+    connect = sqlite3.connect
+    monkeypatch.setattr(
+        sqlite3,
+        "connect",
+        lambda *args, **kwargs: connect(*args, **kwargs, factory=CountingConnection),
+    )
+    return checks
+
+
+def _damage_artifact_table(database: Path) -> None:
+    """Break the table in place, so the file keeps its identity, header and schema."""
     with closing(sqlite3.connect(database)) as connection:
         page_size = connection.execute("PRAGMA page_size").fetchone()[0]
         root_page = connection.execute(
@@ -1390,13 +1430,71 @@ def test_open_rejects_a_database_corrupted_beyond_its_header(tmp_path):
         ).fetchone()[0]
     with database.open("r+b") as handle:
         handle.seek((root_page - 1) * page_size)
-        handle.write(b"\x00")  # An invalid B-tree page type, with the database header intact.
-    with closing(sqlite3.connect(database)) as connection:
-        assert connection.execute("PRAGMA quick_check").fetchone()[0] != "ok"
-    broken = SqliteStorage(str(run_dir), create=False)
-    with pytest.raises(WenyiError, match="corrupted") as raised:
-        broken._connection()
+        handle.write(b"\x00")  # An invalid B-tree page type.
+
+
+def test_stores_sharing_checked_databases_check_each_file_once(tmp_path, full_checks):
+    checked = CheckedDatabases()
+    first = SqliteStorage(str(tmp_path / "first"), checked=checked)
+    first.write_artifact("probe.json", {"value": 1})
+    # Another thread's connection and a later store of the same project both reuse the result.
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        assert pool.submit(first.read_artifact, "probe.json").result() == {"value": 1}
+    first.close_all()
+    with closing(SqliteStorage(first.run_dir, create=False, checked=checked)) as reader:
+        assert reader.read_artifact("probe.json") == {"value": 1}
+    assert len(full_checks) == 1
+
+    SqliteStorage(str(tmp_path / "second"), checked=checked).close_all()
+    assert len(full_checks) == 2
+    # A store that shares nothing keeps checking for itself.
+    SqliteStorage(first.run_dir).close_all()
+    assert len(full_checks) == 3
+
+
+def test_a_replaced_database_is_checked_again(tmp_path, full_checks):
+    checked = CheckedDatabases()
+    store = SqliteStorage(str(tmp_path / "run"), checked=checked)
+    store.close_all()
+    replacement = SqliteStorage(str(tmp_path / "replacement"))
+    replacement.close_all()
+    full_checks.clear()
+
+    os.replace(replacement.database_path, store.database_path)
+    with closing(SqliteStorage(store.run_dir, create=False, checked=checked)) as reader:
+        assert reader.read_artifact("probe.json") is None
+    assert len(full_checks) == 1
+
+
+@pytest.mark.parametrize(
+    "use",
+    [
+        lambda store: store.read_artifact("probe.json"),
+        lambda store: store.write_artifact("probe.json", {"value": 2}),
+    ],
+    ids=["read", "write"],
+)
+def test_damage_found_after_the_check_is_explained_and_checked_again(tmp_path, full_checks, use):
+    checked = CheckedDatabases()
+    store = SqliteStorage(str(tmp_path / "run"), checked=checked)
+    store.write_artifact("probe.json", {"value": 1})
+    store.close_all()
+    _damage_artifact_table(Path(store.database_path))
+    full_checks.clear()
+
+    with closing(SqliteStorage(store.run_dir, create=False, checked=checked)) as damaged:
+        with pytest.raises(WenyiError, match="known-good project backup") as raised:
+            use(damaged)
+        assert raised.value.code == "database_corrupt"
+        assert isinstance(raised.value.__cause__, sqlite3.DatabaseError)
+    assert full_checks == []
+
+    # The next open no longer trusts the earlier result and refuses the file itself.
+    with closing(SqliteStorage(store.run_dir, create=False, checked=checked)) as damaged:
+        with pytest.raises(WenyiError) as raised:
+            damaged._connection()
     assert raised.value.code == "database_corrupt"
+    assert len(full_checks) == 1
 
 
 def _batch_chapters(count: int) -> list[Chapter]:
