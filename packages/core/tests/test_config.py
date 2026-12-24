@@ -240,5 +240,14 @@ class TestShippedDefaultConfig(unittest.TestCase):
         )
 
 
+@pytest.mark.parametrize("folder", ["docs", "docs/zh"])
+def test_documented_single_model_configuration_is_complete(folder):
+    page = Path(__file__).parents[3] / folder / "reference/configuration.md"
+    section = page.read_text(encoding="utf-8").split('<a id="one-model"></a>')[1]
+    example = yaml.safe_load(section.split("```yaml\n")[1].split("```")[0])
+    config = Config.model_validate(example)
+    assert {route.model for route in config.llm.routes.values()} == {"local/YOUR_MODEL"}
+
+
 if __name__ == "__main__":
     unittest.main()

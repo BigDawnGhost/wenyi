@@ -112,7 +112,8 @@ All other keywords are settings of the official workflow, for example `polish=Fa
 `review=False` or `translation_mode="three_draft_synthesis"`. They are listed in the
 [configuration reference](../../reference/configuration.md#pipeline), and the
 [translation pipeline](../../guide/pipeline.md) explains what they cost. A
-[PDF can keep its pages](pdf.md#in-the-built-in-workflow) with two of them.
+[PDF can keep its pages](pdf.md#in-the-built-in-workflow) with two of them. Pass them here even if
+the engine comes from `Engine.from_config`, which does not read the `pipeline` section.
 
 The program sets `review=False`. Without it, the workflow also reviews and corrects the
 book, which takes considerably more requests.

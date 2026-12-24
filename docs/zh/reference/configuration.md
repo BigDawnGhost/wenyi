@@ -127,6 +127,45 @@ llm:
 其他提供商没有内置预设，需要显式配置模型。
 预设不会向远端查询能力。
 
+<a id="one-model"></a>
+
+### 所有阶段使用同一个模型
+
+不用预设时，每个阶段都要写一条路由，即使它们使用同一个模型。
+下面是连接自建服务的完整 `llm` 部分：
+
+```yaml
+llm:
+  providers:
+    local:
+      kind: openai-compatible
+      base_url: http://127.0.0.1:8000/v1
+      api_key_env: LOCAL_MODEL_KEY
+  models:
+    local/YOUR_MODEL: {}
+  routes:
+    language.detect: {model: local/YOUR_MODEL}
+    analysis.style: {model: local/YOUR_MODEL}
+    synopsis.chapter: {model: local/YOUR_MODEL}
+    synopsis.book: {model: local/YOUR_MODEL}
+    translation.body: {model: local/YOUR_MODEL}
+    translation.title: {model: local/YOUR_MODEL}
+    polish.body: {model: local/YOUR_MODEL}
+    glossary.extract: {model: local/YOUR_MODEL}
+    glossary.align_history: {model: local/YOUR_MODEL}
+    glossary.note: {model: local/YOUR_MODEL}
+    annotation.align: {model: local/YOUR_MODEL}
+    review.scan: {model: local/YOUR_MODEL}
+    review.verify: {model: local/YOUR_MODEL}
+    review.arbitrate: {model: local/YOUR_MODEL}
+    review.fix: {model: local/YOUR_MODEL}
+    autofix.verify: {model: local/YOUR_MODEL}
+    autofix.fix: {model: local/YOUR_MODEL}
+```
+
+把地址和模型名换成你自己的。服务不需要 Key 时，去掉 `api_key_env`。
+使用[有默认地址的提供商](#provider-options)时，修改 `kind` 并去掉 `base_url`。
+
 <a id="model-profiles"></a>
 
 ### 连接、模型配置与路由

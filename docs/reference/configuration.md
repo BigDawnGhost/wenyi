@@ -137,6 +137,45 @@ one connection named after the provider, one registered model, and a separate ro
 Other provider kinds have no built-in preset: configure explicit profiles.
 Presets do not query the remote service for capabilities.
 
+<a id="one-model"></a>
+
+### One model for every operation
+
+Without a preset, every operation needs a route, also when it uses the same model as the others.
+This is a complete `llm` section for a server of your own:
+
+```yaml
+llm:
+  providers:
+    local:
+      kind: openai-compatible
+      base_url: http://127.0.0.1:8000/v1
+      api_key_env: LOCAL_MODEL_KEY
+  models:
+    local/YOUR_MODEL: {}
+  routes:
+    language.detect: {model: local/YOUR_MODEL}
+    analysis.style: {model: local/YOUR_MODEL}
+    synopsis.chapter: {model: local/YOUR_MODEL}
+    synopsis.book: {model: local/YOUR_MODEL}
+    translation.body: {model: local/YOUR_MODEL}
+    translation.title: {model: local/YOUR_MODEL}
+    polish.body: {model: local/YOUR_MODEL}
+    glossary.extract: {model: local/YOUR_MODEL}
+    glossary.align_history: {model: local/YOUR_MODEL}
+    glossary.note: {model: local/YOUR_MODEL}
+    annotation.align: {model: local/YOUR_MODEL}
+    review.scan: {model: local/YOUR_MODEL}
+    review.verify: {model: local/YOUR_MODEL}
+    review.arbitrate: {model: local/YOUR_MODEL}
+    review.fix: {model: local/YOUR_MODEL}
+    autofix.verify: {model: local/YOUR_MODEL}
+    autofix.fix: {model: local/YOUR_MODEL}
+```
+
+Replace the address and the model name. Leave out `api_key_env` if the server needs no key. For
+a [provider with a default endpoint](#provider-options), change `kind` and leave out `base_url`.
+
 <a id="model-profiles"></a>
 
 ### Connections, profiles, and routes
