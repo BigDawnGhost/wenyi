@@ -9,11 +9,19 @@ SDK，不能把它当作不受信任代码的安全边界。
 `wenyi_core/editing/` 负责版本、合并和独立运行；`formats/edit/` 把单元绑定到读写容器与 XML 的
 [EPUB 原生引擎](architecture.md#epub-原生引擎)；
 `storage/workspace.py` 负责本地存储和发布恢复。既有直接写入命令不自动变成版本提交。
-本接口不接入 Web/Desktop。CLI 随发行包提供仓库的 `wenyi-editor` Skill 和按任务读取的参考文件。
+本接口不接入 Web/Desktop。给 agent 的指导见 `wenyi` Skill，它在[单独的仓库](https://github.com/BigDawnGhost/wenyi-skill)中维护。
 
-每项事实只在一处维护。[SDK 参考页](../sdk/reference/editing.md)负责调用方式、返回字段和限制；
-Skill 负责判断、顺序和批准，只点名需要的调用。`skill install` 把参考页作为 `references/api.md`
-装进 Skill，没有本仓库或网络的 agent 也能读到同一份文字。修改时改参考页，不另存副本。
+每项事实只在一处维护：
+
+- **程序**保证必须成立的规则，例如保护原书正文、发布前需要确认。
+- **文档**说明命令、调用和限制，人和 agent 读同一份。
+- **Skill** 是给代人办事的 agent 的实战说明：走哪条路、先后顺序、怎样算好、什么时候要问。
+
+代码一改就可能出错的内容，或人自己操作时也需要的内容，写进文档。Skill 只重复日常要用的
+命令和短程序，其余链接到在线文档。
+
+本仓库不包含 Skill，也不负责安装它。改动 Skill 中写到的命令或调用，或移动它链接的
+页面和标题时，要同步更新它。
 
 在 `editing/` 中，`models.py` 定义请求和版本记录，`snapshot.py` 冻结内容和稳定位置，
 `workspace.py` 管理版本序列和回放，`query.py` 查询事实和差异，`operations.py` 应用明确指定的修改。

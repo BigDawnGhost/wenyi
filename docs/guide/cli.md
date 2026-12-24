@@ -364,3 +364,5 @@ naming, style preservation, PDF requirements, and unsupported combinations.
 
 The [CLI reference](../reference/cli.md) covers every command, model checks, diagnostic
 logs, machine-readable output, and exit codes.
+
+Coding agents can run these commands for you with the separate [wenyi-skill](https://github.com/BigDawnGhost/wenyi-skill).

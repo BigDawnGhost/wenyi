@@ -10,13 +10,22 @@ EPUB revisions. `wenyi_core/editing/` owns versions, merging and private workflo
 `formats/edit/` binds units to the [native EPUB engine](architecture.md#native-epub-engine),
 which reads and writes the archive and XML, and `storage/workspace.py` handles local
 persistence and recovery. Existing direct writes do not automatically become commits.
-Web and Desktop are outside this interface. The CLI ships the repository's `wenyi-editor`
-skill with task-specific references.
+Web and Desktop are outside this interface. Agents get guidance from the
+`wenyi` skill, which has [its own repository](https://github.com/BigDawnGhost/wenyi-skill).
 
-Each fact has one home. The [SDK reference](../sdk/reference/editing.md) owns calls, result
-fields and limits. The skill owns judgment, order and approvals and only names the calls it
-needs. `skill install` adds the reference page to the skill as `references/api.md`, so an
-agent without this repository or a network reads the same text. Change the page, not a copy.
+Each fact has one home:
+
+- **The program** enforces what must hold, such as protected prose and confirmed publication.
+- **The documentation** explains commands, calls and limits, for people and agents alike.
+- **The skill** is a practical guide for an agent that works for somebody: which way to go,
+  in which order, what a good result looks like, when to ask.
+
+A sentence that a code change can make wrong, or that a person needs too, belongs in the
+documentation. The skill repeats only the commands and short programs of everyday work and links
+to the online pages for the rest.
+
+This repository neither contains nor installs the skill. Update the skill when you change a
+command or call it shows, or move a page or heading it links to.
 
 Within `editing/`, `models.py` defines requests and revision records, `snapshot.py` freezes
 content and stable locations, `workspace.py` manages history and replay, `query.py` exposes

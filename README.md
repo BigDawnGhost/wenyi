@@ -104,6 +104,8 @@ See the [CLI guide](docs/guide/cli.md) for Windows commands and other providers.
 
 The same translation engine can be used from Python, for your own formats and workflows: [Python SDK](docs/sdk/index.md).
 
+Coding agents can work with Wenyi through the separate [wenyi-skill](https://github.com/BigDawnGhost/wenyi-skill).
+
 ## Supported formats
 
 | Input | Export | What to expect |

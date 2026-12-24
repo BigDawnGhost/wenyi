@@ -27,7 +27,7 @@ BabelDOC 保持外部 HTTP 服务，不成为 Core 的 AGPL 依赖。
 ## 内容编辑与格式边界
 
 CLI 负责运行和监管内置翻译流程。开发者和 Agent 通过 Python SDK 组合定制操作。
-新增 SDK 方法不意味着要增加同名 CLI 命令。编辑 Skill 说明何时使用哪种入口、
+新增 SDK 方法不意味着要增加同名 CLI 命令。[`wenyi` Skill](https://github.com/BigDawnGhost/wenyi-skill) 说明何时使用哪种入口、
 何时请求批准；Skill 和脚本本身都不是授权边界。
 
 | 归属 | 职责 |
