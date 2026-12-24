@@ -188,7 +188,7 @@ DOCX 与其他书籍共享准备、术语、润色、审校和续跑流程。
 
 ### MinerU
 
-CLI 首次转换要求环境变量 `MINERU_API_KEY`。
+CLI 首次转换需要 `MINERU_API_KEY`，来自环境变量或 [`.env` 文件](../guide/cli.md#api-keys)。
 文译通过 MinerU 的 Content List V2 和图片生成原文 EPUB，再走常规 EPUB 翻译流程。
 项目原件仍是 PDF。CLI 的派生 EPUB 缓存在
 `state/<book>/targets/<target-language>/source/<source-sha256>/converted.epub`。

@@ -50,7 +50,8 @@ and direct Core configuration validation reject unknown fields.
   queued snapshots retain their old IDs. Referenced registrations cannot be
   deleted until those references are changed.
 
-CLI/Web keys come only from environment variables. Desktop additionally supports
+Web keys come only from environment variables. The CLI also reads them from a
+[`.env` file](../guide/cli.md#api-keys) beside the configuration. Desktop additionally supports
 manual credentials, automatically using the OS credential store when available,
 otherwise session-only memory. Never put real keys in YAML, URLs, model options,
 or shared files. Credential entry, saving, and reset procedures belong in the

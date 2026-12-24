@@ -60,7 +60,8 @@ Real translations need an API key. The programs here use DeepSeek:
 export DEEPSEEK_API_KEY="YOUR_DEEPSEEK_API_KEY"
 ```
 
-In PowerShell: `$env:DEEPSEEK_API_KEY = "YOUR_DEEPSEEK_API_KEY"`. The text you translate is sent to
+In PowerShell: `$env:DEEPSEEK_API_KEY = "YOUR_DEEPSEEK_API_KEY"`. If you keep the key in a `.env` file
+instead, start your programs with `uv run --env-file .env`. The text you translate is sent to
 the model provider, and requests cost money.
 
 The three values in `wy.Engine("deepseek", "en", "zh")` are the model, the language of the source and
