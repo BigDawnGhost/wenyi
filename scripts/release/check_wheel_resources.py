@@ -47,12 +47,11 @@ def verify_sdist(path: Path, package: str) -> None:
 
 
 def verify_wheel(wheel: Path, package: str) -> None:
-    resource_root = ROOT / "packages/core/wenyi_core/i18n/data"
-    expected = {
-        "wenyi_core/i18n/data/" + path.relative_to(resource_root).as_posix()
-        for path in resource_root.rglob("*")
-        if path.is_file()
-    }
+    core = ROOT / "packages/core"
+    language, vocabulary = (
+        {path.relative_to(core).as_posix() for path in (core / name).rglob("*") if path.is_file()}
+        for name in ("wenyi_core/i18n/data", "wenyi_core/text/vocabulary")
+    )
     with ZipFile(wheel) as archive:
         members = set(archive.namelist())
         (metadata_path,) = (name for name in members if name.endswith(".dist-info/METADATA"))
@@ -65,8 +64,10 @@ def verify_wheel(wheel: Path, package: str) -> None:
         )
         if package != "wenyi-core":
             return
-        if not expected or not expected <= members:
+        if not language or not language <= members:
             raise ValueError(f"{wheel.name}: missing Core language resources")
+        if not vocabulary or not vocabulary <= members:
+            raise ValueError(f"{wheel.name}: missing the tokenizer vocabulary or its license")
         native = "wenyi_core/formats/markup/_epub_native"
         known = {native + ".abi3.so", native + ".pyd"} & members
         if len(known) != 1:

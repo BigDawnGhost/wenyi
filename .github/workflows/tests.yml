@@ -203,8 +203,6 @@ jobs:
         run: uv sync --locked --all-packages --group dev --python ${{ matrix.python-version }}
       - name: Test the native EPUB engine
         run: cargo test --locked --manifest-path packages/core/rust/Cargo.toml
-      - name: Prepare token-budget vocabulary
-        run: uv run --no-sync python -c "import tiktoken; tiktoken.get_encoding('cl100k_base')"
       - name: Python style
         run: |
           uv run --no-sync ruff check packages/core packages/cli packages/backend apps/api apps/desktop/backend scripts

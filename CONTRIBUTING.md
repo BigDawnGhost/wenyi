@@ -132,7 +132,6 @@ From the repository root:
 
 ```bash
 uv sync --locked --all-packages --group dev
-uv run --no-sync python -c "import tiktoken; tiktoken.get_encoding('cl100k_base')"
 uv run --no-sync pytest -q -n auto -m "not integration"  # No external test services.
 uv run --no-sync pytest -q -n 2 -m integration           # Isolated service tests.
 uv run --no-sync pytest -q -n auto                       # Full collection.
@@ -140,7 +139,7 @@ uv run --no-sync pytest -q -n auto                       # Full collection.
 
 Scale the run to the risk instead of always running everything. A change confined to one domain needs that domain's tests plus the suite that surrounds it; run the whole collection once when a batch is finished, and once more before pushing. Keep `-n auto`: the full collection takes roughly 80-120 s in parallel versus several minutes serially. Integration is capped at two workers because it holds real PostgreSQL and Redis connections.
 
-The vocabulary preparation command downloads `cl100k_base` if it is not cached yet; prepare it while online before running offline tests. Tests keep the real tokenizer rather than replacing token-budget semantics with a fake. CI prepares the vocabulary before regression steps, so cold downloads do not consume local-job test timeouts.
+Tests keep the real tokenizer rather than replacing token-budget semantics with a fake. Its `cl100k_base` vocabulary is part of Core, so they need no download.
 
 API tests that depend on the `pg_pool` fixture (including indirect dependencies) automatically receive the `integration` marker. Parameters that request PostgreSQL fixtures dynamically must mark that parameter explicitly; file-storage cases remain offline. Local SQLite, subprocess, crash-recovery, and workflow tests stay in the offline suite.
 

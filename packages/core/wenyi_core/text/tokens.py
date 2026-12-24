@@ -5,22 +5,40 @@ budget, and the translations of the parts are joined again, the same way everywh
 
 Uses a fixed tiktoken encoding (``cl100k_base``) as a universal estimator so batch
 sizes track model context more closely than raw character counts, without binding
-to any one provider's private tokenizer.
+to any one provider's private tokenizer. Its vocabulary is part of this package: counting
+never downloads anything.
 """
 
 from __future__ import annotations
 
 import re
 import unicodedata
+from base64 import b64decode
 from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Iterable, Sequence
 from functools import lru_cache
+from importlib.resources import files
+from threading import Lock
 from typing import TYPE_CHECKING, TypeVar
 
 if TYPE_CHECKING:
     import tiktoken
 
 ENCODING_NAME = "cl100k_base"
+# The definition tiktoken gives this encoding. ``tiktoken.get_encoding`` would download the
+# vocabulary into a temporary folder on first use, without a message or a timeout.
+_PATTERN = (
+    r"""'(?i:[sdmt]|ll|ve|re)|[^\r\n\p{L}\p{N}]?+\p{L}++|\p{N}{1,3}+"""
+    r"""| ?[^\s\p{L}\p{N}]++[\r\n]*+|\s++$|\s*[\r\n]|\s+(?!\S)|\s"""
+)
+_SPECIAL_TOKENS = {
+    "<|endoftext|>": 100257,
+    "<|fim_prefix|>": 100258,
+    "<|fim_middle|>": 100259,
+    "<|fim_suffix|>": 100260,
+    "<|endofprompt|>": 100276,
+}
+_ENCODING_LOCK = Lock()
 _T = TypeVar("_T")
 
 # Common sentence-ending punctuation used for splitting long paragraphs.
@@ -29,12 +47,24 @@ _SENT_SPLIT = re.compile(r"(?<=[。．.!！？!?…\n])")
 _SENTENCE_END = ".!?…\"'”’)"
 
 
-@lru_cache(maxsize=1)
 def _encoding() -> "tiktoken.Encoding":
+    with _ENCODING_LOCK:  # Concurrent first calls wait for one encoding.
+        return _load_encoding()
+
+
+@lru_cache(maxsize=1)
+def _load_encoding() -> "tiktoken.Encoding":
     # Imported on first use: loading the vocabulary costs far more than a CLI start.
     import tiktoken
 
-    return tiktoken.get_encoding(ENCODING_NAME)
+    vocabulary = files("wenyi_core.text") / "vocabulary" / f"{ENCODING_NAME}.tiktoken"
+    entries = (line.split() for line in vocabulary.read_bytes().splitlines())
+    return tiktoken.Encoding(
+        ENCODING_NAME,
+        pat_str=_PATTERN,
+        mergeable_ranks={b64decode(token): int(rank) for token, rank in entries},
+        special_tokens=_SPECIAL_TOKENS,
+    )
 
 
 def count_tokens(text: str) -> int:

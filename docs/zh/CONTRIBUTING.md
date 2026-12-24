@@ -105,7 +105,6 @@ Python 包版本由仓库 Git 标签生成：标签构建显示正式版本，�
 
 ```bash
 uv sync --locked --all-packages --group dev
-uv run --no-sync python -c "import tiktoken; tiktoken.get_encoding('cl100k_base')"
 uv run --no-sync pytest -q -n auto -m "not integration"  # No external test services.
 uv run --no-sync pytest -q -n 2 -m integration           # Isolated service tests.
 uv run --no-sync pytest -q -n auto                       # Full collection.
@@ -113,7 +112,7 @@ uv run --no-sync pytest -q -n auto                       # Full collection.
 
 按风险决定验证范围，而不是每次都跑全量。只改动单个领域时，跑该领域测试及其周边套件即可；一个批次收尾时跑一次全量，push 前再跑一次。请保留 `-n auto`：全量并行约 80-120 秒，串行需数分钟。`integration` 限两个 worker，因为它持有真实的 PostgreSQL 与 Redis 连接。
 
-词表准备命令在缓存缺失时下载 `cl100k_base`；离线测试前先联网准备。测试保留真实 tokenizer，不用 fake 替换 token 预算语义。CI 在回归步骤之前准备词表，避免首次下载占用本地任务测试的超时预算。
+测试保留真实 tokenizer，不用 fake 替换 token 预算语义。`cl100k_base` 词表随 Core 提供，无需下载。
 
 依赖 `pg_pool` fixture 的 API 测试（包括间接依赖）会自动获得 `integration` 标记。动态请求 PostgreSQL fixture 的参数需要显式标记该参数，文件存储用例仍属于离线测试。SQLite、子进程、崩溃恢复和本地工作流测试保留在离线测试集中。
 

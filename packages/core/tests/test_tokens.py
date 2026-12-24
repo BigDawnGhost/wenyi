@@ -1,8 +1,66 @@
 """Token counting, lossless splitting, joining and budget grouping with the real tokenizer."""
 
+import os
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from threading import Barrier
+
 import pytest
+import tiktoken
 import wenyi_core as wy
+from tiktoken.load import load_tiktoken_bpe
+from tiktoken_ext import openai_public
+from wenyi_core.text import tokens
 from wenyi_core.text.tokens import count_tokens, group_by_budget, split_balanced_tokens
+
+VOCABULARY = Path(tokens.__file__).parent / "vocabulary" / f"{tokens.ENCODING_NAME}.tiktoken"
+
+
+def test_first_count_needs_neither_a_network_nor_a_cache(tmp_path):
+    """A new process has no encoding yet, and a refused proxy exposes any download."""
+    cache = tmp_path / "cache"
+    env = {k: v for k, v in os.environ.items() if not k.lower().endswith("_proxy")}
+    env |= {"TIKTOKEN_CACHE_DIR": str(cache), "HTTPS_PROXY": "http://127.0.0.1:1"}
+    code = "from wenyi_core.text.tokens import count_tokens; print(count_tokens('Hello 中文'))"
+    result = subprocess.run(
+        [sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=60
+    )
+    assert (result.returncode, result.stdout.strip()) == (0, "3"), result.stderr[-2000:]
+    assert not cache.exists()
+
+
+def test_packaged_encoding_is_the_one_tiktoken_defines(monkeypatch):
+    """Batch boundaries belong to cache identity, so nothing about the encoding may drift."""
+    monkeypatch.setenv("TIKTOKEN_CACHE_DIR", "")  # Read the packaged file, not a cached copy.
+    monkeypatch.setattr(
+        openai_public,
+        "load_tiktoken_bpe",
+        lambda url, expected_hash: load_tiktoken_bpe(str(VOCABULARY), expected_hash),
+    )
+    expected = tiktoken.Encoding(**openai_public.ENCODING_CONSTRUCTORS[tokens.ENCODING_NAME]())
+    actual = tokens._encoding()
+    for name in ("name", "_pat_str", "_special_tokens", "_mergeable_ranks"):
+        # Not a bare comparison: pytest would render a diff of 100,000 entries.
+        same = getattr(actual, name) == getattr(expected, name)
+        assert same, f"{name} differs from tiktoken's definition"
+
+
+def test_concurrent_first_counts_build_one_encoding(monkeypatch):
+    built = []
+    build = tiktoken.Encoding
+    monkeypatch.setattr(tiktoken, "Encoding", lambda *a, **k: built.append(1) or build(*a, **k))
+    tokens._load_encoding.cache_clear()
+    start = Barrier(4)
+
+    def count(_):
+        start.wait(timeout=10)
+        return count_tokens("Hello 中文")
+
+    with ThreadPoolExecutor(4) as pool:
+        assert list(pool.map(count, range(4))) == [3] * 4
+    assert len(built) == 1
 
 
 @pytest.mark.parametrize(

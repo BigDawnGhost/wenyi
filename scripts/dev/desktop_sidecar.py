@@ -30,15 +30,12 @@ EXCLUDED_MODULES = ("wenyi_api", "wenyi_cli", "psycopg", "psycopg_pool", "arq", 
 def verify_bundle(directory: Path) -> None:
     internal = directory / "_internal"
     assert internal.is_dir(), "Expected onedir _internal beside the executable"
-    cache = internal / "tiktoken_cache"
-    assert cache.is_dir() and any(p.is_file() and p.stat().st_size for p in cache.iterdir()), (
-        "Missing bundled tiktoken vocabulary"
-    )
-    resources = ROOT / "packages/core/wenyi_core/i18n/data"
-    expected = [p.relative_to(resources) for p in resources.rglob("*") if p.is_file()]
-    assert expected
-    for resource in expected:
-        assert (internal / "wenyi_core/i18n/data" / resource).is_file(), resource
+    core = ROOT / "packages/core"
+    for directory in ("wenyi_core/i18n/data", "wenyi_core/text/vocabulary"):
+        expected = [p.relative_to(core) for p in (core / directory).rglob("*") if p.is_file()]
+        assert expected, directory
+        for resource in expected:
+            assert (internal / resource).is_file(), resource
     assert any((internal / "wenyi_core/formats/markup").glob("_epub_native.*")), (
         "Missing bundled EPUB extension"
     )
@@ -250,14 +247,6 @@ def build() -> None:
     if expected_version:
         for package in ("wenyi-core", "wenyi-backend", "wenyi-desktop"):
             assert version(package) == expected_version, f"{package} version drift"
-    # Use the isolated build venv, never a developer's already-warm cache.
-    cache = Path(sys.prefix) / "share/tiktoken"
-    assert not cache.exists(), "Expected a clean build vocabulary cache"
-    os.environ["TIKTOKEN_CACHE_DIR"] = str(cache)
-    import tiktoken
-    from wenyi_core.text.tokens import ENCODING_NAME
-
-    tiktoken.get_encoding(ENCODING_NAME)
     subprocess.run(
         [
             sys.executable,
@@ -295,8 +284,6 @@ def build() -> None:
             "tiktoken_ext",
             "--collect-submodules",
             "keyring.backends",
-            "--add-data",
-            f"{cache}{os.pathsep}tiktoken_cache",
             *(argument for module in EXCLUDED_MODULES for argument in ("--exclude-module", module)),
             str(ROOT / "scripts/dev/desktop_entry.py"),
         ],

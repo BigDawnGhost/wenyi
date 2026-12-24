@@ -92,6 +92,9 @@ CI 检查 Core 和 CLI 的分发包（含修复后的平台 wheel）的许可元
 工具链自带这些文件；若发行版单独打包，请将 `WENYI_RUST_LICENSE_DIR` 指向与编译器版本匹配的
 `share/doc/rust` 对应目录。平台 wheel 修复工具若加入未经许可检查的动态库，CI 会阻止上传。
 
+Core 还在 `wenyi_core/text/vocabulary/` 中附带 tiktoken 的 `cl100k_base` 词表及其 MIT 许可证。
+Core 测试会将它与已安装 tiktoken 中的定义和哈希比对。请勿改动该文件：批次边界以及已保存进度的复用都依赖它。
+
 只有独立的 `publish-core` 和 `publish-cli` 作业获得 `id-token: write`。
 每个作业下载已经验证的产物，不检出或执行仓库构建代码，通过各自的环境身份只上传对应包。
 CLI 必须等 Core 上传成功后再执行。Fork 的 Release 不会执行本仓库的上传作业。
