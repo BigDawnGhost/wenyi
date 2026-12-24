@@ -47,6 +47,10 @@ export const desktopFixtures: Record<string, unknown> = {
       system_storage_available: true, requires_key: true,
     },
   },
+  "/desktop/external-credentials/mineru": {
+    mode: "manual", storage: null, available: false, environment: "MINERU_API_KEY",
+    system_storage_available: true, requires_key: true,
+  },
   "/desktop/plugins/babeldoc": {
     enabled: false, installed: false, supported: true, phase: "disabled", version: null,
     downloaded: 0, total: null, error: null, latest_version: null, update_available: false,

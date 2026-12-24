@@ -26,17 +26,6 @@ vi.mock("../../api", () => ({ api }));
 vi.mock("../../api/client", () => ({ api }));
 vi.mock("../../hooks/useActiveProject", () => ({ useActiveProjectId: () => "p1" }));
 vi.mock("../../hooks/useWorkflow", () => ({ useWorkflow: () => ({ busy: workflow.busy }) }));
-// The shared edit keys belong to another area; a stand-in exposes the same props as buttons.
-vi.mock("../../components/EditTools/EditTools", () => ({
-  EditTools: (props: { label: string; editing: boolean; onEdit: () => void; onSave?: () => void; saveBlocked?: string | null }) => (
-    <div role="toolbar" aria-label="edit">
-      <button type="button" onClick={props.onEdit}>Edit {props.label}</button>
-      {props.editing ? (
-        <button type="button" disabled={Boolean(props.saveBlocked)} onClick={props.onSave}>Save {props.label}</button>
-      ) : null}
-    </div>
-  ),
-}));
 
 const term = (source: string, target: string) => ({
   source,
@@ -125,28 +114,131 @@ describe("glossary", () => {
 });
 
 describe("style analysis", () => {
-  it("saves edited fields over the latest document and keeps unknown fields", async () => {
-    api.updateAnalysis.mockResolvedValue({ ok: true });
+  it("saves an edited field over the latest document and keeps every other field", async () => {
+    // A small server: two fields left one after the other must both survive.
+    const server = { tone: "calm", genre: "mystery", custom_field: { kept: true }, book_synopsis: "A train." };
+    api.getAnalysis.mockImplementation(async () => ({ analysis: { ...server }, chapter_digests: [] }));
+    api.updateAnalysis.mockImplementation(async (_pid: string, analysis: object) => void Object.assign(server, analysis));
     renderView("style");
     await screen.findByText("calm");
 
-    fireEvent.click(screen.getByRole("button", { name: /^Edit/ }));
-    fireEvent.change(screen.getByRole("textbox", { name: "Tone" }), { target: { value: "tense" } });
-    fireEvent.click(screen.getByRole("button", { name: /^Save/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit style analysis" }));
+    const [tone, genre] = [screen.getByRole("textbox", { name: "Tone" }), screen.getByRole("textbox", { name: "Genre" })];
+    fireEvent.change(tone, { target: { value: "tense" } });
+    fireEvent.blur(tone);
+    fireEvent.change(genre, { target: { value: "thriller" } });
+    fireEvent.blur(genre);
+    fireEvent.click(screen.getByRole("button", { name: "Finish editing style analysis" }));
 
-    await waitFor(() =>
-      expect(api.updateAnalysis).toHaveBeenCalledWith("p1", {
-        tone: "tense",
-        genre: "mystery",
-        custom_field: { kept: true },
-        book_synopsis: "A train.",
-      }),
-    );
+    await waitFor(() => expect(api.updateAnalysis).toHaveBeenCalledTimes(2));
+    expect(server).toEqual({ tone: "tense", genre: "thriller", custom_field: { kept: true }, book_synopsis: "A train." });
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(screen.getByText("thriller")).toBeInTheDocument();
+  });
+
+  it("keeps the field of a failed save open after editing is finished", async () => {
+    api.updateAnalysis.mockRejectedValueOnce(new ApiError({ status: 500, detail: "disk full" })).mockResolvedValue({ ok: true });
+    renderView("style");
+    await screen.findByText("calm");
+    fireEvent.click(screen.getByRole("button", { name: "Edit style analysis" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Tone" }), { target: { value: "tense" } });
+    fireEvent.blur(screen.getByRole("textbox", { name: "Tone" }));
+    fireEvent.click(screen.getByRole("button", { name: "Finish editing style analysis" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Not saved: disk full");
+    expect(screen.getByRole("textbox")).toHaveValue("tense");
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(screen.queryByRole("textbox")).not.toBeInTheDocument());
   });
 
   it("shows an empty state before preparation instead of an error", async () => {
     api.getAnalysis.mockRejectedValue(new ApiError({ status: 409, detail: "Prepare the book before viewing the analysis" }));
     renderView("summary");
     expect(await screen.findByText("No analysis yet")).toBeInTheDocument();
+  });
+});
+
+describe("summaries", () => {
+  const payload = (digest: string) => ({
+    analysis: { book_synopsis: "A train." },
+    chapter_digests: [{ index: 0, title: "One", digest }, { index: 1, title: "", digest: "" }],
+  });
+  const row = (name: string) => screen.getByRole("listitem", { name });
+
+  it("lists the synopsis and every chapter with its text in place", async () => {
+    api.getAnalysis.mockResolvedValue(payload("Snow."));
+    renderView("summary");
+    await screen.findByText("A train.");
+    expect(screen.getAllByRole("listitem").map((item) => item.querySelector("h3")?.textContent)).toEqual(["Book synopsis", "One", "Chapter 2"]);
+    expect(row("One")).toHaveTextContent("Snow.");
+    expect(row("Chapter 2")).toHaveTextContent("No summary for this chapter yet");
+    expect(within(row("Book synopsis")).queryByRole("button", { name: /Go to chapter/ })).not.toBeInTheDocument();
+  });
+
+  const edit = async (title: string, value: string) => {
+    fireEvent.click(await screen.findByRole("button", { name: `Edit summary: ${title}` }));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value } });
+    return screen.getByRole("textbox");
+  };
+
+  it("edits an entry in its row and returns focus to its edit key", async () => {
+    api.getAnalysis.mockResolvedValue(payload("Snow."));
+    renderView("summary");
+    fireEvent.click(await screen.findByRole("button", { name: "Edit summary: One" }));
+    expect(within(row("One")).getByRole("textbox")).toHaveFocus();
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Edit summary: One" })).toHaveFocus();
+    expect(api.updateDigest).not.toHaveBeenCalled();
+  });
+
+  it("saves an entry when another one is opened", async () => {
+    api.getAnalysis.mockResolvedValue(payload("Snow."));
+    api.updateDigest.mockResolvedValue({ ok: true });
+    renderView("summary");
+    fireEvent.blur(await edit("One", "Heavy snow."));
+    fireEvent.click(screen.getByRole("button", { name: "Edit summary: Book synopsis" }));
+    expect(within(row("Book synopsis")).getByRole("textbox")).toHaveFocus();
+    expect(row("One")).toHaveTextContent("Heavy snow.");
+    await waitFor(() => expect(api.updateDigest).toHaveBeenCalledExactlyOnceWith("p1", 0, "Heavy snow."));
+  });
+
+  it("saves an entry when the page is left", async () => {
+    api.getAnalysis.mockResolvedValue(payload("Snow."));
+    api.updateDigest.mockResolvedValue({ ok: true });
+    const view = renderView("summary");
+    await edit("One", "Heavy snow.");
+    view.unmount();
+    await waitFor(() => expect(api.updateDigest).toHaveBeenCalledExactlyOnceWith("p1", 0, "Heavy snow."));
+  });
+
+  it("keeps the draft in its row after a failed save so it can be retried", async () => {
+    api.getAnalysis.mockResolvedValue(payload("Snow."));
+    api.updateDigest.mockRejectedValueOnce(new ApiError({ status: 500, detail: "disk full" })).mockResolvedValue({ ok: true });
+    renderView("summary");
+    fireEvent.blur(await edit("One", "Heavy snow."));
+    expect(await within(row("One")).findByRole("alert")).toBeInTheDocument();
+    expect(screen.getByRole("textbox")).toHaveValue("Heavy snow.");
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Saved")).toBeInTheDocument();
+    expect(api.updateDigest).toHaveBeenLastCalledWith("p1", 0, "Heavy snow.");
+  });
+
+  it("shows the newer saved text beside the draft and writes only after a choice", async () => {
+    api.getAnalysis.mockResolvedValueOnce(payload("Snow.")).mockResolvedValue(payload("Rain."));
+    api.updateDigest.mockResolvedValue({ ok: true });
+    renderView("summary");
+    fireEvent.blur(await edit("One", "Heavy snow."));
+    expect(await within(row("One")).findByText("Rain.")).toBeInTheDocument();
+    expect(api.updateDigest).not.toHaveBeenCalled();
+    expect(screen.getByRole("textbox")).toHaveValue("Heavy snow.");
+    fireEvent.click(screen.getByRole("button", { name: "Use my edit" }));
+    await waitFor(() => expect(api.updateDigest).toHaveBeenCalledWith("p1", 0, "Heavy snow."));
+  });
+
+  it("refuses edits while a run is active", async () => {
+    workflow.busy = true;
+    renderView("summary");
+    expect(await screen.findByRole("button", { name: "Edit summary: One" })).toBeDisabled();
   });
 });

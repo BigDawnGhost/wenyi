@@ -97,6 +97,5 @@ describe("ChapterReader", () => {
     fireEvent.click(await screen.findByText("Source 1"));
     fireEvent.click(screen.getByRole("button", { name: "Edit translation" }));
     await waitFor(() => expect(screen.getByRole("textbox")).toBeDisabled());
-    expect(screen.getByRole("button", { name: "Save translation" })).toBeDisabled();
   });
 });

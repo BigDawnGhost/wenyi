@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useIsMutating } from "@tanstack/react-query";
 import { api } from "../../api";
+import { AutosaveNote } from "../../components/AutosaveNote/AutosaveNote";
 import { Notice } from "../../components/Notice/Notice";
 import { availableSettingsSections } from "../../components/SettingsSidebar/sections";
 import { useAsync } from "../../hooks/useAsync";
+import { useUnsavedDrafts } from "../../hooks/useAutosave";
 import { hashFor, type SettingsSectionId } from "../../hooks/useRoute";
 import { useI18n } from "../../i18n";
 import { errorMessage } from "../../lib/error-codes";
@@ -15,7 +17,6 @@ import { GeneralCard } from "./GeneralCard";
 import { HostBoundary } from "./HostBoundary";
 import { PdfCard } from "./PdfCard";
 import { ProvidersCard } from "./ProvidersCard";
-import { SaveBar } from "./SaveBar";
 import { StageModelsCard } from "./StageModelsCard";
 import { useGlobalSettings } from "./useGlobalSettings";
 import { WorkflowCard } from "./WorkflowCard";
@@ -33,7 +34,7 @@ function LoadError({ error, onRetry }: { error: unknown; onRetry: () => void }) 
   );
 }
 
-/** One section's cards; inactive sections stay mounted (hidden) so their unsaved edits survive. */
+/** One section's cards; inactive sections stay mounted (hidden) so what was typed there survives. */
 function SectionGroup({ id, active, children }: { id: SettingsSectionId; active: SettingsSectionId; children: ReactNode }) {
   return (
     <div className="settings-group" data-section={id} hidden={id !== active}>
@@ -45,8 +46,8 @@ function SectionGroup({ id, active, children }: { id: SettingsSectionId; active:
 /**
  * Global settings, one section at a time: the settings sidebar picks the section and this sheet
  * shows it under the section's name. General applies at once on this device; export, stage
- * models, workflow and PDF collect changes for the shared save bar; connections save from their
- * dialog; Advanced edits the whole YAML on its own; host sections (diagnostics, updates) follow.
+ * models, workflow and PDF save each change as it is made; connections save from their dialog;
+ * Advanced saves the whole YAML on leaving the field; host sections (diagnostics, updates) follow.
  * Every section stays mounted while settings load, reload or switch, so a host section never
  * remounts, takes focus or drops what was typed into it.
  */
@@ -69,9 +70,9 @@ export function SettingsView({ section = "general" }: { section?: SettingsSectio
   }, [section]);
 
   const loaded = !!settings.saved;
-  const busy = settings.pending !== undefined;
-  const unsaved = settings.formDirty || settings.yamlDirty;
-  const formDisabled = !loaded || installing || busy || settings.yamlDirty;
+  const { form, yaml, savingProvider } = settings;
+  const formDisabled = !loaded || installing || savingProvider || yaml.unsaved;
+  const unsaved = useUnsavedDrafts();
 
   return (
     <div className="view settings-view">
@@ -79,21 +80,16 @@ export function SettingsView({ section = "general" }: { section?: SettingsSectio
         <div className="view-wrap">
           <header className="settings-head">
             <h1 ref={heading} tabIndex={-1}>{title}</h1>
-            <span className="text-caption text-faint">{t("globalSettings.subtitle")}</span>
           </header>
           {settings.query.error ? <LoadError error={settings.query.error} onRetry={settings.query.reload} /> : null}
           {capabilities.error ? <LoadError error={capabilities.error} onRetry={capabilities.reload} /> : null}
-          {settings.yamlDirty ? (
+          <AutosaveNote edit={form} blocked={formDisabled} returnFocus={() => heading.current} />
+          {yaml.held && section !== "advanced" ? (
             <Notice tone="info">
-              {t("globalSettings.formBlocked")}
-              {section !== "advanced" ? (
-                <>
-                  {" "}
-                  <a className="link" href={hashFor({ name: "settings", section: "advanced" })}>
-                    {t("settings.finishYamlChanges")}
-                  </a>
-                </>
-              ) : null}
+              {t("globalSettings.formBlocked")}{" "}
+              <a className="link" href={hashFor({ name: "settings", section: "advanced" })}>
+                {t("globalSettings.openAdvanced")}
+              </a>
             </Notice>
           ) : null}
 
@@ -103,7 +99,7 @@ export function SettingsView({ section = "general" }: { section?: SettingsSectio
               <ExportCard settings={settings} disabled={formDisabled} />
             </SectionGroup>
             <SectionGroup id="providers" active={section}>
-              <ProvidersCard settings={settings} capabilities={capabilities.data} blocked={installing || busy || unsaved} />
+              <ProvidersCard settings={settings} capabilities={capabilities.data} blocked={installing || savingProvider || form.unsaved || yaml.unsaved} />
             </SectionGroup>
             <SectionGroup id="defaults" active={section}>
               <StageModelsCard
@@ -132,13 +128,11 @@ export function SettingsView({ section = "general" }: { section?: SettingsSectio
             {Updates ? (
               <SectionGroup id="updates" active={section}>
                 <HostBoundary>
-                  <Updates blocked={!loaded || unsaved || busy || mutations > 0} onInstalling={setInstalling} />
+                  <Updates blocked={!loaded || unsaved || savingProvider || mutations > 0} onInstalling={setInstalling} />
                 </HostBoundary>
               </SectionGroup>
             ) : null}
           </div>
-
-          <SaveBar settings={settings} disabled={!loaded || installing || busy} onDone={() => heading.current?.focus()} />
         </div>
       </div>
     </div>

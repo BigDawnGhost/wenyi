@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Notice } from "../../components/Notice/Notice";
 import { useI18n, type Locale } from "../../i18n";
-import { errorMessage, isErrorEnvelope } from "../../lib/error-codes";
+import { errorMessage, rejectionDetail } from "../../lib/error-codes";
 
 /** Global settings live outside the project views, at `#/settings`. */
 export const openGlobalSettings = () => {
@@ -29,9 +29,7 @@ export function FailureNotice({ error, onRetry }: { error: unknown; onRetry?: ()
   const { t } = useI18n();
   if (!error) return null;
   const message = errorMessage(error, t);
-  const envelope = isErrorEnvelope(error) ? error : undefined;
-  const explain = envelope && (envelope.code === "invalid_configuration" || envelope.status === 422);
-  const detail = explain && envelope.detail && envelope.detail !== message ? envelope.detail : undefined;
+  const detail = rejectionDetail(error, message);
   return (
     <Notice>
       <span>{message}</span>

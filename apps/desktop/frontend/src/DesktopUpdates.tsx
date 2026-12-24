@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Button, Notice, UiIcon } from "@wenyi/ui/primitives";
-import { SettingsSection } from "@wenyi/ui/settings";
+import { Button, Notice } from "@wenyi/ui/primitives";
+import { SettingsRows, SettingsSection } from "@wenyi/ui/settings";
 import { IpcErrorCodes } from "@wenyi/shared-schema";
 import { useDesktopI18n } from "./i18n";
 import { useCredentialSafety } from "./updateSafety";
@@ -100,65 +100,64 @@ export function DesktopUpdates({ blocked, onInstalling }: {
   const moving = data?.phase === "checking" || data?.phase === "downloading" || data?.phase === "installing";
   const checking = pending === "check" || data?.phase === "checking";
   const downloading = pending === "download" || data?.phase === "downloading";
+  const installable = data?.mode === "automatic" &&
+    (data.phase === "ready" || failure === "busy" || failure === "install_failed");
+  // Nothing has happened yet in "idle", and a failure has its own notice below.
+  const state = data && data.phase !== "idle" && !(data.phase === "error" && failure)
+    ? t(`updates.${data.phase}`) : undefined;
   return (
-    <SettingsSection
-      id="desktop-updates"
-      title={t("updates.title")}
-      meta={t("updates.currentVersion", { version: data?.currentVersion || "—" })}
-    >
-      <div className="desktop-panel" data-testid="desktop-updates">
-        {data && moving ? (
-          <TransferStatus
-            label={t(`updates.${data.phase}`)}
-            statusDetail={data.version ? t("updates.version", { version: data.version }) : undefined}
-            transfer={data.phase === "downloading" ? { downloaded: data.downloaded, total: data.total } : {}}
-          />
-        ) : data && (
-          <div className="desktop-status">
-            <span role="status" className="desktop-status__label">{t(`updates.${data.phase}`)}</span>
-            {data.version && <span className="desktop-status__detail">{t("updates.version", { version: data.version })}</span>}
-          </div>
-        )}
-        {data?.mode !== "automatic" && <p className="desktop-hint">{t("updates.manual")}</p>}
-        {failure && <Notice>{t(`updates.${failure}`)}</Notice>}
-        <div className="desktop-actions">
-          <Button icon={<UiIcon name="refresh" className="icon--sm" />}
-            busy={checking} disabled={!checking && active} onClick={() => void run("check")}>
-            {t(failure ? "updates.retry" : "updates.check")}
-          </Button>
-          {data?.mode === "automatic" && (data.phase === "available" || failure === "download_failed") && (
-            <Button variant="primary" icon={<UiIcon name="download" className="icon--sm" />}
-              busy={downloading} disabled={!downloading && active}
-              onClick={() => void run("download")}>{t("updates.download")}</Button>
-          )}
-          {data?.mode === "automatic" && (data.phase === "ready" || failure === "busy" || failure === "install_failed") && (
-            <Button variant="primary" id={installId} busy={locked} disabled={!locked && (active || unsafe)}
-              onClick={() => setConfirm(true)}>{t("updates.install")}</Button>
-          )}
-          <Button variant="ghost" disabled={locked || !data?.version} onClick={() => setNotesOpen(true)}>
-            {t("updates.viewNotes")}
-          </Button>
-        </div>
-        {unsafe && <p className="desktop-hint" data-tone="warning">{t("updates.unsaved")}</p>}
-        {confirm && (
-          <div role="alertdialog" aria-label={t("updates.install")} aria-describedby={`${ids}-confirm-text`}
-            className="desktop-confirm"
-            onKeyDown={(event) => { if (event.key === "Escape" && !locked) cancelConfirm(); }}>
-            <p id={`${ids}-confirm-text`} className="desktop-confirm__text">{t("updates.confirm")}</p>
-            <div className="desktop-confirm__actions">
-              <Button size="sm" disabled={locked} onClick={cancelConfirm}>{t("updates.cancel")}</Button>
-              <Button size="sm" variant="primary" id={confirmId} disabled={active || unsafe}
-                onClick={() => void run("install")}>{t("updates.confirmInstall")}</Button>
-            </div>
-          </div>
-        )}
-        <ReleaseNotes
-          open={notesOpen}
-          onClose={() => setNotesOpen(false)}
-          version={data?.version}
-          notes={data?.notes}
+    <SettingsSection id="desktop-updates" title={t("updates.title")}>
+      <SettingsRows>
+        <TransferStatus
+          label={t("updates.currentVersion", { version: data?.currentVersion || "—" })}
+          description={<>
+            <span role="status">{state}</span>
+            {data?.version && <> {t("updates.version", { version: data.version })}</>}
+            {data && data.mode !== "automatic" && <span className="desktop-line">{t("updates.manual")}</span>}
+          </>}
+          progressLabel={state ?? ""}
+          transfer={!data || !moving ? undefined
+            : data.phase === "downloading" ? { downloaded: data.downloaded, total: data.total } : {}}
+          actions={<>
+            {data?.version && (
+              <Button size="sm" variant="ghost" disabled={locked} onClick={() => setNotesOpen(true)}>
+                {t("updates.viewNotes")}
+              </Button>
+            )}
+            <Button size="sm" busy={checking} disabled={!checking && active} onClick={() => void run("check")}>
+              {t(failure ? "updates.retry" : "updates.check")}
+            </Button>
+            {data?.mode === "automatic" && (data.phase === "available" || failure === "download_failed") && (
+              <Button size="sm" variant="primary" busy={downloading} disabled={!downloading && active}
+                onClick={() => void run("download")}>{t("updates.download")}</Button>
+            )}
+            {installable && (
+              <Button size="sm" variant="primary" id={installId} busy={locked} disabled={!locked && (active || unsafe)}
+                onClick={() => setConfirm(true)}>{t("updates.install")}</Button>
+            )}
+          </>}
         />
-      </div>
+      </SettingsRows>
+      {failure && <Notice>{t(`updates.${failure}`)}</Notice>}
+      {installable && unsafe && <Notice tone="info">{t("updates.unsaved")}</Notice>}
+      {confirm && (
+        <div role="alertdialog" aria-label={t("updates.install")} aria-describedby={`${ids}-confirm-text`}
+          className="desktop-confirm"
+          onKeyDown={(event) => { if (event.key === "Escape" && !locked) cancelConfirm(); }}>
+          <p id={`${ids}-confirm-text`} className="desktop-confirm__text">{t("updates.confirm")}</p>
+          <div className="desktop-confirm__actions">
+            <Button size="sm" disabled={locked} onClick={cancelConfirm}>{t("updates.cancel")}</Button>
+            <Button size="sm" variant="primary" id={confirmId} disabled={active || unsafe}
+              onClick={() => void run("install")}>{t("updates.confirmInstall")}</Button>
+          </div>
+        </div>
+      )}
+      <ReleaseNotes
+        open={notesOpen}
+        onClose={() => setNotesOpen(false)}
+        version={data?.version}
+        notes={data?.notes}
+      />
     </SettingsSection>
   );
 }

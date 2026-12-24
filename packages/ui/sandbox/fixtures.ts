@@ -598,6 +598,19 @@ function mutate(
     writes[key] = { ...chapter, segments };
     return ok({ ok: true });
   }
+  const analysis = path.match(/^(\/projects\/[^/]+)\/(?:analysis|chapter-digests\/(\d+))$/);
+  if (verb === "PUT" && analysis) {
+    const key = `${analysis[1]}/analysis`;
+    const saved = read(data, key) as { chapter_digests: { index: number }[] } | undefined;
+    if (!saved) return null;
+    writes[key] = analysis[2] === undefined
+      ? { ...saved, ...body() }
+      : {
+        ...saved,
+        chapter_digests: saved.chapter_digests.map((entry) => (entry.index === Number(analysis[2]) ? { ...entry, ...body() } : entry)),
+      };
+    return ok({ ok: true });
+  }
   const title = path.match(/^(\/projects\/[^/]+)\/chapters\/(\d+)\/title$/);
   if (verb === "PUT" && title) {
     const { title_translated } = body() as { title_translated: string };

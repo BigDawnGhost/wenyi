@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button, Checkbox, Dialog, Notice } from "@wenyi/ui/primitives";
-import { SettingsRow } from "@wenyi/ui/settings";
+import { SettingsRow, SettingsRowDetail } from "@wenyi/ui/settings";
 import { useDesktopI18n } from "./i18n";
 import {
   notificationPermission,
@@ -22,11 +22,7 @@ export function NotificationSettings() {
 
   // Failures wrap under the row so the hairline rhythm of the section is kept.
   return (
-    <SettingsRow
-      label={t("notifications.setting")}
-      htmlFor="status-notifications"
-      description={t("notifications.settingHelp")}
-    >
+    <SettingsRow label={t("notifications.setting")} htmlFor="status-notifications">
       <Checkbox
         asSwitch
         id="status-notifications"
@@ -35,14 +31,14 @@ export function NotificationSettings() {
         disabled={preference.data === undefined || preference.isFetching || save.isPending}
         onCheckedChange={(enabled) => save.mutate(enabled)}
       />
-      {(preference.error || save.error) && <div className="desktop-row-detail">
+      {(preference.error || save.error) && <SettingsRowDetail>
         {preference.error && <Notice>
           <span>{t("notifications.loadFailed")}</span>{" "}
           <Button size="sm" variant="ghost" busy={preference.isFetching}
             onClick={() => void preference.refetch()}>{t("notifications.retry")}</Button>
         </Notice>}
         {save.error && <Notice>{t("notifications.saveFailed")}</Notice>}
-      </div>}
+      </SettingsRowDetail>}
     </SettingsRow>
   );
 }

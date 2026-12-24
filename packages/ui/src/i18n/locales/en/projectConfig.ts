@@ -3,25 +3,17 @@ const projectConfig = {
   "projectConfig.title": "Project settings",
   "projectConfig.loading": "Loading settings…",
   "projectConfig.retry": "Retry",
-  "projectConfig.precedence":
-    "Precedence: project settings › global settings › built-in defaults. Once saved, the values on this page stay fixed for this project and stop following global settings; providers and models are still managed in global settings.",
+  "projectConfig.precedence": "Changes here pin this project to its own values; it no longer follows global settings.",
   "projectConfig.openGlobal": "Open global settings",
   "projectConfig.readOnlyBusy":
     "A task is running for this project, so its settings are read-only. Pause it or wait for it to finish; new and resumed tasks use the saved settings.",
-  "projectConfig.unsaved": "Unsaved changes",
-  "projectConfig.saving": "Saving…",
   "projectConfig.saved": "Project settings saved",
   "projectConfig.yamlLocksForm":
-    "The advanced YAML has unsaved changes; save or discard them before using the other controls.",
+    "The advanced YAML has changes that could not be saved. Finish them before using the other controls.",
 
   "projectConfig.tools.label": "Project settings actions",
-  "projectConfig.tools.discard": "Discard changes",
   "projectConfig.tools.check": "Check model connectivity",
-  "projectConfig.tools.save": "Save settings",
-  "projectConfig.reason.noChanges": "No unsaved changes",
-  "projectConfig.reason.busy": "A task is running",
-  "projectConfig.reason.saving": "Saving",
-  "projectConfig.reason.saveFirst": "The check uses the saved settings; save or discard your changes first",
+  "projectConfig.reason.saveFirst": "The check uses the saved settings; wait until your changes are saved",
 
   "projectConfig.stageModels": "Stage models",
   "projectConfig.operationCount": "{count} operations",
@@ -31,7 +23,6 @@ const projectConfig = {
   "projectConfig.manageModels": "Manage models in global settings",
 
   "projectConfig.workflow": "Translation workflow",
-  "projectConfig.workflowMeta": "New and resumed tasks use the saved settings",
   "projectConfig.flag.book_understanding": "Whole-book pre-reading",
   "projectConfig.flag.polish": "Polishing",
   "projectConfig.flag.review": "Whole-book review",
@@ -39,10 +30,9 @@ const projectConfig = {
   "projectConfig.polishLocked": "Three-draft synthesis always polishes.",
   "projectConfig.translationMode": "Translation mode",
   "projectConfig.mode.standard": "Standard translation",
-  "projectConfig.modeLocked": "Chosen at creation. Create a new project to change it.",
+  "projectConfig.fixedAtCreation": "Fixed when the project is created",
 
   "projectConfig.export": "Export preferences",
-  "projectConfig.exportMeta": "This project only · overrides the global export preferences",
   "projectConfig.bilingualOrder": "Bilingual order",
   "projectConfig.targetFirst": "Translation first",
   "projectConfig.sourceFirst": "Source first",
@@ -50,30 +40,22 @@ const projectConfig = {
   "projectConfig.preserveStyle": "Keep source styling in bilingual layouts",
 
   "projectConfig.routes": "Model routes",
-  "projectConfig.routesMeta": "Saved settings · {count} operations",
-  "projectConfig.routesSavedOnly": "Shows the saved routes; your edits appear here after saving.",
   "projectConfig.defaultEndpoint": "Provider default endpoint",
   "projectConfig.routeFallbacks": "Fallbacks: {models}",
 
   "projectConfig.yaml": "Advanced YAML",
-  "projectConfig.yamlMeta": "Project YAML",
-  "projectConfig.yamlEdited": "Edited, not saved",
   "projectConfig.yamlLabel": "YAML configuration",
   "projectConfig.yamlHint":
     "Project values only: the llm section accepts just routes and budget; providers and models are registered in global settings.",
-  "projectConfig.yamlLockedByForm":
-    "Other controls have unsaved changes; save or discard them before editing YAML.",
+  "projectConfig.yamlLockedByForm": "A setting above could not be saved. Finish it before editing the YAML.",
 
   "projectConfig.connectivity": "Model connectivity",
-  "projectConfig.connectivityMeta": "Latest check",
-  "projectConfig.connectivityHelp":
-    "A pre-flight check of the API credentials and output limits of every operation in the chosen workflow; no model request is sent.",
+  "projectConfig.connectivityHelp": "Checks credentials and output limits only; no model request is sent.",
   "projectConfig.checkScope": "Check scope",
   "projectConfig.scope.prepare": "Preparation",
   "projectConfig.scope.translate": "Translation",
   "projectConfig.scope.review": "Review",
-  "projectConfig.connectivityEmpty":
-    "No connectivity results yet. Press “Check model connectivity” on the right and each route's result is listed here.",
+  "projectConfig.connectivityEmpty": "Not checked yet.",
   "projectConfig.checking": "Checking…",
   "projectConfig.elapsed": "{seconds}s",
   "projectConfig.checkPassed": "Check passed: {count} operations are ready.",
@@ -86,8 +68,6 @@ const projectConfig = {
   "projectConfig.column.result": "Result",
 
   "projectConfig.lastRun": "Last run",
-  "projectConfig.lastRunHelp":
-    "The cards below come from the event log: they record the settings and model calls of the last run, not the current settings.",
   "projectConfig.snapshot": "Run configuration snapshot",
   "projectConfig.snapshotMeta": "Recorded {time}",
   "projectConfig.snapshotEmpty": "No run configuration snapshot yet",
@@ -99,7 +79,6 @@ const projectConfig = {
   "projectConfig.on": "On",
   "projectConfig.off": "Off",
   "projectConfig.lastModels": "Models in the last run",
-  "projectConfig.lastModelsMeta": "From the routing plan and observed calls",
   "projectConfig.planModel": "Translation model (routing plan)",
   "projectConfig.planAt": "Routing plan recorded",
   "projectConfig.observedModels": "Observed models",

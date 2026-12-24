@@ -75,35 +75,50 @@ const polishSwitch = () => screen.getByRole("switch", { name: "Polishing" });
 const tool = (name: string) => within(screen.getByRole("toolbar")).getByRole("button", { name });
 
 describe("ConfigView", () => {
-  it("saves an edited switch as the project document", async () => {
+  it("saves a switch as soon as it changes", async () => {
     api.saveConfig.mockResolvedValue({ ...config, effective: { ...config.effective, pipeline: { polish: true } } });
     renderView();
-    await screen.findByText(/Precedence: project settings/);
-    expect(tool("Save settings")).toHaveAttribute("aria-disabled", "true");
-
+    await screen.findByText(/Changes here pin this project/);
     fireEvent.click(polishSwitch());
-    expect(tool("Save settings")).not.toHaveAttribute("aria-disabled");
-    fireEvent.click(tool("Save settings"));
 
     await waitFor(() => expect(api.saveConfig).toHaveBeenCalledTimes(1));
     const [pid, body] = api.saveConfig.mock.calls[0];
     expect(pid).toBe("p1");
     expect(JSON.parse(body).pipeline.polish).toBe(true);
-    expect(await screen.findByText("Run configuration snapshot")).toBeInTheDocument();
+    await waitFor(() => expect(tool("Check model connectivity")).not.toHaveAttribute("aria-disabled"));
+    expect(polishSwitch()).toBeChecked();
   });
 
-  it("keeps the edit and explains a rejected configuration", async () => {
+  it("sends changes made during a save after it, one write at a time", async () => {
+    let answer: (value: ProjectConfig) => void = () => undefined;
+    api.saveConfig.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    api.saveConfig.mockImplementation(async (_pid: string, body: string) => ({ ...config, effective: JSON.parse(body) }));
+    renderView();
+    await screen.findByText(/Changes here pin this project/);
+    fireEvent.click(polishSwitch());
+    fireEvent.click(screen.getByRole("switch", { name: "Whole-book review" }));
+    expect(api.saveConfig).toHaveBeenCalledTimes(1);
+
+    answer({ ...config, effective: JSON.parse(api.saveConfig.mock.calls[0][1]) });
+    await waitFor(() => expect(api.saveConfig).toHaveBeenCalledTimes(2));
+    expect(JSON.parse(api.saveConfig.mock.calls[1][1]).pipeline).toMatchObject({ polish: true, review: false });
+  });
+
+  it("keeps a rejected change with the reason until it is retried or discarded", async () => {
     api.saveConfig.mockRejectedValue(
       Object.assign(new Error("422"), { status: 422, code: "invalid_configuration", detail: "pipeline.polish: bad" }),
     );
     renderView();
-    await screen.findByText(/Precedence: project settings/);
+    await screen.findByText(/Changes here pin this project/);
     fireEvent.click(polishSwitch());
-    fireEvent.click(tool("Save settings"));
 
     expect(await screen.findByText("pipeline.polish: bad")).toBeInTheDocument();
     expect(polishSwitch()).toBeChecked();
-    expect(tool("Save settings")).not.toHaveAttribute("aria-disabled");
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(api.saveConfig).toHaveBeenCalledTimes(2));
+    fireEvent.click(await screen.findByRole("button", { name: "Discard my edit" }));
+    expect(polishSwitch()).not.toBeChecked();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
   });
 
   it("is read-only while a task runs", async () => {
@@ -112,13 +127,12 @@ describe("ConfigView", () => {
     expect(await screen.findByText(/A task is running for this project/)).toBeInTheDocument();
     expect(polishSwitch()).toBeDisabled();
     expect(screen.getByRole("textbox", { name: "YAML configuration" })).toHaveAttribute("readonly");
-    expect(tool("Save settings")).toHaveAttribute("aria-disabled", "true");
   });
 
   it("lists every operation a passed model check covered", async () => {
     api.checkModels.mockResolvedValue({ valid: true, operations: ["translation.body"] });
     renderView();
-    await screen.findByText(/Precedence: project settings/);
+    await screen.findByText(/Changes here pin this project/);
     fireEvent.click(tool("Check model connectivity"));
 
     await waitFor(() => expect(api.checkModels).toHaveBeenCalledWith("p1", "translate"));

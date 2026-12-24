@@ -11,7 +11,7 @@ export function ExportCard({ editor, disabled }: { editor: ConfigEditor; disable
   const prefs = outputPreferences(editor.effective);
   const set = (key: string, value: unknown) => editor.change(withField(editor.effective, "output", key, value));
   return (
-    <ConfigCard title={t("projectConfig.export")} meta={t("projectConfig.exportMeta")}>
+    <ConfigCard title={t("projectConfig.export")}>
       <div className="config-prefs">
         <div className="config-pref-row">
           <span>{t("projectConfig.bilingualOrder")}</span>

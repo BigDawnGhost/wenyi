@@ -1,12 +1,7 @@
 /* View-switch → 配置: one single-column page of project config cards. */
 .config-wrap { max-width: 880px; }
-.config-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-3);
-  flex-wrap: wrap;
-}
+/* The heading only receives focus programmatically, after a failed save was dealt with. */
+.config-head h1:focus { outline: none; }
 .config-head h1 {
   margin: 0;
   font-size: var(--font-size-xl);
@@ -126,8 +121,7 @@
 .config-yaml__summary:hover { background-color: var(--surface-hover); }
 .config-yaml__summary:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--theme-ink); }
 .config-yaml__summary::-webkit-details-marker { display: none; }
-.config-yaml__summary .card__meta { margin-left: auto; }
-.config-yaml__caret { color: var(--text-faint); transition: transform var(--duration-motion-fast) var(--ease-standard); }
+.config-yaml__caret { margin-left: auto; color: var(--text-faint); transition: transform var(--duration-motion-fast) var(--ease-standard); }
 .config-yaml[open] .config-yaml__caret { transform: rotate(180deg); }
 .config-yaml__body { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3) var(--space-4) var(--space-4); }
 .config-yaml__code { width: 100%; min-height: 180px; margin: 0; }

@@ -326,8 +326,6 @@ const en = {
   "settings.currentStyle": "Current style",
   "createProject.literaryGenre": "Literary",
   "createProject.academicGenre": "Academic",
-  "settings.promptGenreLocked":
-    "Chosen at creation and used for preparation, translation, polishing and review. Create a new project to change it.",
   "createProject.projectName": "Project name",
   "createProject.sourceLanguage": "Source language",
   "createProject.targetLanguage": "Target language",
@@ -459,9 +457,6 @@ const en = {
   "proofreading.timeNotRecorded": "Time not recorded",
   "proofreading.beforeChange": "Before this change",
   "proofreading.useVersion": "Use this version as a draft",
-  "proofreading.changedWhileEditing":
-    "This paragraph has changed since you opened it. Your draft is preserved. Load the latest version before saving.",
-  "proofreading.loadLatest": "Load latest translation",
   "proofreading.unsavedChanges": "Unsaved changes",
   "proofreading.diffChanges": "Highlight changes",
   "proofreading.diffFullText": "Full texts",
@@ -483,7 +478,6 @@ const en = {
     "Recorded review notes for this chapter",
   "review.noNotesRecordedCheckTheWholeBook":
     "No notes recorded. Check the whole-book review page for the run status.",
-  "review.translationSaved": "Translation saved",
   "review.editTranslation": "Edit translation",
   "common.saving": "Saving…",
   "review.saveTranslation": "Save translation",
@@ -514,7 +508,6 @@ const en = {
     "Apply autofixes to the saved translation after review",
   "settings.paragraphAnnotationAlignment": "Paragraph annotation alignment",
   "settings.projectSettingsSaved": "Project settings saved",
-  "settings.finishYamlChanges": "Apply or discard your YAML changes in Advanced.",
   "settings.tokensPerBatch": "Tokens per batch",
   "settings.tokensPerParagraph": "Tokens per paragraph",
   "settings.reviewConcurrency": "Review concurrency",
@@ -543,7 +536,6 @@ const en = {
   "style.wholeBookSynopsis": "Whole-book synopsis",
   "style.noChapterSummariesYetEnableBookUnderstanding":
     "No chapter summaries yet",
-  "style.chapterSummarySaved": "Chapter summary saved",
   "style.clickToAddASummary": "Click to add a summary",
   "style.chapterSummary": "Chapter {chapter} summary",
   "style.saveSummary": "Save summary",
@@ -654,9 +646,6 @@ const en = {
   "contents.notTranslated": "No translation yet",
   "contents.noEntries": "No matching entries.",
   "contents.search": "Search original or translated titles",
-  "contents.changedWhileEditing":
-    "This title has changed. Your draft is preserved; load the latest version before saving.",
-  "contents.loadLatest": "Load latest title",
   "contents.saved": "Title saved",
   "modelList.fetch": "Fetch models",
   "modelList.count": "{count} models available",

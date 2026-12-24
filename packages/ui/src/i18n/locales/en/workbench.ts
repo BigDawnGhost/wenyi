@@ -30,6 +30,7 @@ const workbench = {
   "workbench.card.issueStripMany": "Review note · {type} and {count} in total",
   "workbench.card.suggestionInline": " Suggestion: {suggestion}",
   "workbench.card.edit": "Edit translation",
+  "workbench.card.unsaved": "Your edit of this paragraph is not saved yet. Click to see why.",
   "workbench.card.history": "Revision history",
   "workbench.card.drafts": "Precision drafts",
   "workbench.card.issues": "Review issues",
@@ -47,21 +48,16 @@ const workbench = {
   "workbench.copy.targetDone": "Translation copied",
   "workbench.copy.sourceDone": "Source copied",
 
-  "workbench.editor.label": "Translation draft",
+  "workbench.editor.label": "Translation",
   "workbench.editor.placeholder": "Enter the translation…",
-  "workbench.editor.unsaved": "Draft not saved yet",
-  "workbench.editor.revert": "Revert",
-  "workbench.editor.save": "Save translation",
+  "workbench.editor.place": "Chapter {chapter}, paragraph {paragraph}",
   "workbench.editor.untranslated": "This paragraph has not been translated yet. It can be edited once its translation is saved.",
   "workbench.editor.prepareFirst": "Prepare the book before editing translations.",
-  "workbench.editor.latest": "Latest saved translation: {text}",
-  "workbench.editor.keepDraft": "Keep my draft",
-  "workbench.editor.conflict": "This paragraph was changed elsewhere and its latest translation could not be loaded. Your draft is kept.",
 
   "workbench.history.loading": "Loading revision history…",
   "workbench.history.empty": "No revisions recorded yet.",
   "workbench.history.title": "Revision history ({count}, newest first)",
-  "workbench.history.useAsDraft": "Use as draft",
+  "workbench.history.useAsDraft": "Use this version",
   "workbench.history.diff": "Compare changes",
   "workbench.history.noTarget": "(No translation)",
   "workbench.history.emptyTarget": "(Empty)",
@@ -88,7 +84,7 @@ const workbench = {
 
   "workbench.chapters.label": "Chapter directory",
   "workbench.chapters.heading": "Chapters ({count})",
-  "workbench.chapters.stats": "{count} chapters · {saved} / {total} paragraphs saved",
+  "workbench.chapters.stats": "{saved} of {total} paragraphs saved",
   "workbench.chapters.search": "Search chapters",
   "workbench.chapters.searchPlaceholder": "Search source or translated titles…",
   "workbench.chapters.clearSearch": "Clear chapter search",
@@ -105,7 +101,6 @@ const workbench = {
   "workbench.chapters.editTitle": "Edit the translated title of chapter {number}",
   "workbench.chapters.titleField": "Translated title of chapter {number}",
   "workbench.chapters.titlePlaceholder": "Translated title",
-  "workbench.chapters.latest": "Latest saved title: {title}",
   "workbench.chapters.prepareFirst": "Prepare the book before editing chapter titles.",
   "workbench.chapters.busy": "A task is running. Pause it or wait for it to finish before editing titles.",
 
@@ -174,11 +169,8 @@ const workbench = {
   "workbench.review.summary.glossary_alert_count": "Glossary alerts",
 
   "workbench.editTools.toolbar": "{label} actions",
-  "workbench.editTools.cancel": "Cancel editing",
   "workbench.editTools.edit": "Edit {label}",
-  "workbench.editTools.editing": "Editing {label}",
-  "workbench.editTools.editingHint": "Editing; use ✕ above to leave",
-  "workbench.editTools.save": "Save {label}",
+  "workbench.editTools.done": "Finish editing {label}",
 } as const;
 
 export default workbench;

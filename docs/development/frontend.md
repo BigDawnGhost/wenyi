@@ -56,9 +56,9 @@ not called, so there is no implicit browser fallback. The
 | `window` | Frameless window keys on Windows and Linux | Titlebar and window keys |
 | `library` | Folder picker, location check, project import | Folder choice and **Import existing project** in the create dialog |
 | `generalSettings` | Interface zoom and notification rows | Extra rows in the General settings section |
-| `credentials` | Key vault field and connection list | Desktop connection list instead of environment-variable names |
+| `credentials` | Key vault field and connection cards | Desktop connection cards instead of environment-variable names |
 | `externalCredentials` | MinerU key row | Row in the PDF section |
-| `plugins` | BabelDOC plugin panel and licence | Group in the PDF section |
+| `plugins` | BabelDOC plugin panel and licence | Second card in the PDF section |
 | `diagnostics`, `updates` | Diagnostics and About panels, render-failure hook | Their own settings sections; export key on the failure screen |
 | `saveExport` | Save picker before an export is queued | **Generate and save…** instead of a browser download |
 
@@ -126,11 +126,27 @@ in [`sections.ts`](../../packages/ui/src/components/SettingsSidebar/sections.ts)
 
 `#/settings/mineru` and `#/settings/plugins` open `pdf`; an unknown section, or one the host
 does not offer, opens `general`. `SettingsView` renders every section as a `settings-group`
-and hides the inactive ones without unmounting them, so unsaved edits survive a section
-change. Its `h1` is the section name, and the first card's own title is hidden so later
-cards read as subheadings. One save bar covers all form sections. The Advanced YAML editor
-saves on its own; while it has unsaved changes the forms are locked and a notice links to
-Advanced, and form edits lock the YAML in turn. Connection changes save immediately.
+and hides the inactive ones without unmounting them, so form state survives a section
+change. Its `h1` is the section name, so the first card's whole head is hidden and later
+cards read as subheadings.
+
+Build every section, host panels included, from
+[`SettingsSection.tsx`](../../packages/ui/src/pages/Settings/SettingsSection.tsx): one card per
+group of settings, and one row per setting with its label, live value or limit on the left and
+its controls on the right. Use small buttons. A refresh key, version or action belongs in the
+row it concerns, never in the first card's head. Progress, confirmations and failures go below
+the row at full width.
+
+API keys on the page use Desktop's
+[`KeyEntry`](../../apps/desktop/frontend/src/KeyEntry.tsx). A key is written only on Enter or
+with the submit key, not while typing or on leaving the field. A refused key stays in the field
+with the reason so it can be sent again, and a typed key blocks installing an update. A stored
+key appears only as configured, and focus returns to the key's own row after a save, removal or
+cancel.
+
+Controls and the Advanced YAML editor [save
+themselves](#autosave) as two separate drafts; while one of them is unsaved the other is
+locked, and a notice in the forms links to Advanced. Connections save from their dialog.
 
 ## Data loading
 
@@ -177,14 +193,39 @@ review runs and deletion. Reading, copying and exporting stay available.
 `useTaskControl(pid)` is the single start, pause and resume control used by the status key
 and the overview's task key.
 
+### Autosave
+
+Edits have no save button. Every editable value goes through `useAutosave` in
+[`useAutosave.ts`](../../packages/ui/src/hooks/useAutosave.ts), and `AutosaveNote` shows its
+status, failure and conflict. Only dialogs keep a confirm key.
+
+| `pause` | Used for | Saves |
+| --- | --- | --- |
+| `0` | Switches, selects and other form controls | At once |
+| `PROSE_PAUSE_MS` (5 s) | Translations, style and summaries | After typing stops, on leaving the field and on Ctrl/⌘+Enter |
+| `null` | YAML and chapter titles | On leaving the field; Enter also saves a title |
+
+Keep the prose pause long: the backend adds a revision and an event for every saved paragraph.
+
+- Leaving a field, closing its editor or switching views saves it. A write in flight finishes
+  after its editor is gone and continues with whatever was typed meanwhile; writes of one
+  value never overlap.
+- A failed or conflicting save is `held`: the draft stays for the next visit until the user
+  retries, chooses or discards it, and a toast reports it if the editor has gone. Mark the
+  place of a held draft with `useHeldDraft`. A `project_busy` refusal retries by itself.
+- Drafts live in memory for the session, never in browser storage. `useUnsavedGuard` asks
+  before the window closes, and deleting a project calls `forgetDrafts`.
+- Pass `loaded: false` while `saved` is a stand-in, so a kept draft is not compared with it.
+
 ### Concurrent edits
 
 | Write | Guard | On conflict |
 | --- | --- | --- |
 | Paragraph translation | `expected_target`; `null` (untranslated) differs from `""` | Keep the draft; offer the latest text or keep the draft |
-| Chapter title | `expected_title_translated` | Keep the draft and show the latest title |
-| Global settings | `revision` (`settings_conflict`) | Reload, keep the edits on top, save against the new revision |
-| Style and summaries | Re-read before saving, change only edited fields | Show the latest text and ask for a second save |
+| Chapter title | `expected_title_translated` | Keep the draft; offer the latest title or keep the draft |
+| Global settings | `revision` (`settings_conflict`) | Reload, lay the changed fields on top and save again; ask when both changed the same field or the YAML |
+| Project configuration | None on the server; compared with the values last read | Same as global settings |
+| Style and summaries | Re-read before saving, change only edited fields; writes of one project are queued | Keep the draft; offer the latest text or keep the draft |
 
 Never overwrite another writer's change silently.
 
@@ -196,8 +237,8 @@ Never overwrite another writer's change silently.
   objects or tracebacks.
 - Show read failures inline with `ErrorNotice` (`role="alert"`, optional retry) in the region
   that failed, next to any data still held.
-- During a write, set `busy` on the `Button`. A failed write keeps the user's input on
-  screen for a retry; a successful one refreshes the affected queries.
+- During a write started by a `Button`, set its `busy`. A failed write keeps the user's input
+  for a retry; a successful one refreshes the affected queries.
 - `toast.success`, `toast.info`, `toast.warning` and `toast.error` feed the single
   `ToastHost` at the bottom of the window, shown for 1, 5, 10 and 10 seconds. A toast
   complements an inline error; it does not replace one that a form needs.
@@ -311,6 +352,8 @@ operation names); reuse them where the meaning matches, but add new keys to an a
   `translate()` serves code outside React. Never translate module-level constants at import.
 - Translate `aria-label`s and titles as well. Keep the same interpolation names in both
   languages.
+- Write secondary text only for what the title and control do not show: a limit, a
+  consequence, a reason or a live value. Do not restate a label or name a value's scope.
 - The interface locale is separate from the book's languages. User content, backend
   identifiers and server messages are shown as they are.
 - Desktop-only panels use the host catalog in `apps/desktop/frontend/src/i18n.ts`.

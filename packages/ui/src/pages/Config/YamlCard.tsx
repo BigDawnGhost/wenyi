@@ -1,40 +1,56 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { AutosaveNote } from "../../components/AutosaveNote/AutosaveNote";
 import { UiIcon } from "../../components/UiIcon/UiIcon";
 import { useI18n } from "../../i18n";
-import { FailureNotice } from "./ConfigParts";
 import type { ConfigEditor } from "./useConfigEditor";
 
 /**
- * The project document as YAML. Editing it pins the other controls until the text is saved or
- * discarded; while those controls hold a draft, or a task runs, the text stays readable but
- * read-only. A rejected save keeps the text and shows the server's explanation right below it.
+ * The project document as YAML, saved on leaving the field. It is read-only while a task runs or
+ * a change made with the other controls is not saved. A refused document stays here with the
+ * server's explanation below it.
  */
-export function YamlCard({ editor, readOnly, onRetry }: { editor: ConfigEditor; readOnly: boolean; onRetry: () => void }) {
+export function YamlCard({ editor, savedYaml, readOnly }: { editor: ConfigEditor; savedYaml: string; readOnly: boolean }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
-  const failure = editor.failure?.fromYaml ? editor.failure.error : undefined;
-  // A failed YAML save opens the editor so the explanation and the text are visible together.
+  const textarea = useRef<HTMLTextAreaElement>(null);
+  const { yaml, form } = editor;
+  // A refused document opens the card so the explanation and the text are visible together.
   useEffect(() => {
-    if (failure) setOpen(true);
-  }, [failure]);
+    if (yaml.held) setOpen(true);
+  }, [yaml.held]);
   return (
     <details className="card ov-usage config-yaml" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary className="config-yaml__summary">
         <span className="card__title">{t("projectConfig.yaml")}</span>
-        <span className="card__meta">{t(editor.yamlDirty ? "projectConfig.yamlEdited" : "projectConfig.yamlMeta")}</span>
         <UiIcon name="chevron-down" className="icon--sm config-yaml__caret" />
       </summary>
       <div className="config-yaml__body">
-        <p className="config-empty">{t(editor.formDirty ? "projectConfig.yamlLockedByForm" : "projectConfig.yamlHint")}</p>
+        <p className="config-empty">{t(form.held ? "projectConfig.yamlLockedByForm" : "projectConfig.yamlHint")}</p>
         <textarea
+          ref={textarea}
           className="textarea textarea--code config-yaml__code"
           aria-label={t("projectConfig.yamlLabel")}
+          aria-describedby="config-yaml-note"
           spellCheck={false}
-          value={editor.yaml}
-          readOnly={readOnly || editor.saving || editor.formDirty}
-          onChange={(event) => editor.editYaml(event.target.value)}
+          value={yaml.value}
+          readOnly={readOnly || form.unsaved}
+          onChange={(event) => yaml.change(event.target.value)}
+          onBlur={yaml.leave}
+          onKeyDown={(event) => {
+            if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+              event.preventDefault();
+              yaml.save();
+            }
+          }}
         />
-        <FailureNotice error={failure} onRetry={readOnly ? undefined : onRetry} />
+        <AutosaveNote
+          edit={yaml}
+          id="config-yaml-note"
+          hint="leave"
+          latest={savedYaml}
+          blocked={readOnly}
+          returnFocus={() => textarea.current}
+        />
       </div>
     </details>
   );

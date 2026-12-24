@@ -1,170 +1,160 @@
-import { useState } from "react";
-import { AnalysisConflict, fieldText, saveAnalysisEdits, saveChapterDigest } from "../../api/analysis-edits";
+import { useEffect, useId, useRef, useState } from "react";
+import { useAnalysisText, type AnalysisItem } from "../../hooks/useAnalysisText";
 import { useI18n } from "../../i18n";
-import { errorMessage } from "../../lib/error-codes";
-import type { AnalysisPayload, ChapterDigest } from "../../model/types";
-import { EmptyState } from "../EmptyState/EmptyState";
-import { EditTools } from "../EditTools/EditTools";
+import type { AnalysisPayload } from "../../model/types";
+import { AutosaveNote } from "../AutosaveNote/AutosaveNote";
+import { Button } from "../Button/Button";
 import { Notice } from "../Notice/Notice";
-import { toast } from "../Toast/Toast";
+import { UiIcon } from "../UiIcon/UiIcon";
 import "./SummaryPanel.css";
 
-const chapterNo = (index: number) => String(index + 1).padStart(2, "0");
+/** The analysis field that holds the whole-book synopsis. */
+const SYNOPSIS = "book_synopsis";
 
-type Pick = "book" | number;
+type PanelProps = {
+  projectId: string;
+  data: AnalysisPayload;
+  /** Why the summaries cannot be edited right now (a run owns the project). */
+  blockedReason?: string;
+  onSaved: (payload: AnalysisPayload) => void;
+};
 
 /**
- * Library → 概要: one pill per summary — the whole-book synopsis first, then every chapter digest.
- * Picking a pill shows it below in a raised reading sheet; chapter entries also carry the jump
- * link into the workbench. The floating edit key swaps the reading sheet into an editor with the
- * same paper typography; the synopsis saves into the analysis document, a chapter digest through
- * its own endpoint. Other pills wait while an edit is open.
+ * Library → 概要: one scrolling list with the whole-book synopsis first, then every chapter
+ * digest with its text in place. An entry edits inside its row and saves itself; opening another
+ * closes it. Chapter entries also link into the workbench.
  */
-export function SummaryPanel({
+export function SummaryPanel({ onGoChapter, ...props }: PanelProps & { onGoChapter: (chapterIndex: number) => void }) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState<AnalysisItem | null>(null);
+  const entry = (item: AnalysisItem, title: string, chapter?: number) => (
+    <SummaryItem
+      key={item}
+      {...props}
+      item={item}
+      number={chapter === undefined ? undefined : chapter + 1}
+      title={title}
+      open={open === item}
+      onOpen={() => setOpen(item)}
+      onClose={() => setOpen((current) => (current === item ? null : current))}
+      onGoChapter={chapter === undefined ? undefined : () => onGoChapter(chapter)}
+    />
+  );
+
+  return (
+    <section className="summary-panel">
+      <ul className="summary-list">
+        {entry(SYNOPSIS, t("library.summary.book"))}
+        {props.data.chapter_digests.map(({ index, title }) =>
+          entry(index, title || t("library.chapterNumber", { chapter: index + 1 }), index),
+        )}
+      </ul>
+    </section>
+  );
+}
+
+function SummaryItem({
   projectId,
   data,
   blockedReason,
   onSaved,
+  item,
+  number,
+  title,
+  open,
+  onOpen,
+  onClose,
   onGoChapter,
-}: {
-  projectId: string;
-  data: AnalysisPayload;
-  blockedReason?: string;
-  onSaved: (payload: AnalysisPayload) => void;
-  onGoChapter: (chapterIndex: number) => void;
+}: PanelProps & {
+  item: AnalysisItem;
+  /** Chapter number; absent for the whole-book synopsis. */
+  number?: number;
+  title: string;
+  open: boolean;
+  onOpen: () => void;
+  onClose: () => void;
+  onGoChapter?: () => void;
 }) {
   const { t } = useI18n();
-  const [picked, setPicked] = useState<Pick>("book");
-  const [editing, setEditing] = useState(false);
-  const [base, setBase] = useState("");
-  const [draft, setDraft] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-
-  const digests: ChapterDigest[] = data.chapter_digests;
-  const bookText = fieldText(data.analysis.book_synopsis);
-  const chapter = picked === "book" ? undefined : digests.find((entry) => entry.index === picked);
-  const rawText = chapter ? chapter.digest || "" : bookText;
-  const chapterTitle = (entry: ChapterDigest) => entry.title || t("library.chapterNumber", { chapter: entry.index + 1 });
-
-  const pick = (next: Pick) => {
-    if (editing) return;
-    setPicked(next);
-    setError("");
-  };
-
-  const save = async () => {
-    if (saving || draft === base || blockedReason) return;
-    setSaving(true);
-    setError("");
-    try {
-      const payload = chapter
-        ? await saveChapterDigest(projectId, chapter.index, base, draft)
-        : await saveAnalysisEdits(projectId, { book_synopsis: base }, { book_synopsis: draft });
-      onSaved(payload);
-      setEditing(false);
-      toast.success(chapter ? t("style.chapterSummarySaved") : t("library.summary.saved"));
-    } catch (failure) {
-      if (failure instanceof AnalysisConflict) {
-        onSaved(failure.latest);
-        const latest = chapter
-          ? failure.latest.chapter_digests.find((entry) => entry.index === chapter.index)?.digest ?? ""
-          : fieldText(failure.latest.analysis.book_synopsis);
-        setBase(latest);
-        setError(t("library.analysis.conflict"));
-      } else setError(errorMessage(failure, t));
-    } finally {
-      setSaving(false);
-    }
-  };
+  const titleId = useId();
+  const noteId = useId();
+  const editKey = useRef<HTMLButtonElement>(null);
+  const field = useRef<HTMLTextAreaElement>(null);
+  const blocked = blockedReason !== undefined;
+  const edit = useAnalysisText({ projectId, data, item, label: title, blocked, onSaved });
+  // An edit that could not be saved keeps its row open until the person has dealt with it.
+  const editing = open || edit.held;
+  const wasEditing = useRef(false);
+  // Closing the editor removes the focused control: hand focus back to the key that opened it,
+  // unless the person already moved on to another one.
+  useEffect(() => {
+    const left = document.activeElement === null || document.activeElement === document.body;
+    if (wasEditing.current && !editing && left) editKey.current?.focus({ preventScroll: true });
+    wasEditing.current = editing;
+  }, [editing]);
 
   return (
-    <section className="summary-panel">
-      <div className="summary-pills" role="group" aria-label={t("library.summary.pick")}>
-        <button
-          type="button"
-          className="summary-pill"
-          aria-pressed={!chapter}
-          disabled={editing && Boolean(chapter)}
-          title={t("library.summary.book")}
-          onClick={() => pick("book")}
-        >
-          <span className="summary-pill__title">{t("library.summary.book")}</span>
-        </button>
-        {digests.map((entry) => (
+    <li className="summary-item" aria-labelledby={titleId}>
+      <span className="summary-item__num text-tabular">{number === undefined ? "" : String(number).padStart(2, "0")}</span>
+      <h3 className="summary-item__title" id={titleId}>{title}</h3>
+      {editing ? null : (
+        <div className="summary-item__actions">
+          {onGoChapter ? (
+            <button type="button" className="link-btn" aria-describedby={titleId} onClick={onGoChapter}>
+              {t("library.summary.goChapter")}
+            </button>
+          ) : null}
           <button
-            key={entry.index}
+            ref={editKey}
             type="button"
-            className="summary-pill"
-            aria-pressed={chapter?.index === entry.index}
-            disabled={editing && chapter?.index !== entry.index}
-            title={chapterTitle(entry)}
-            onClick={() => pick(entry.index)}
+            className="icon-button"
+            aria-label={t("library.summary.edit", { title })}
+            title={blockedReason ?? t("library.summary.edit", { title })}
+            disabled={blocked}
+            onClick={onOpen}
           >
-            <span className="summary-pill__num text-tabular">{chapterNo(entry.index)}</span>
-            <span className="summary-pill__title">{chapterTitle(entry)}</span>
+            <UiIcon name="edit" />
           </button>
-        ))}
-      </div>
-      {error ? <Notice>{error}</Notice> : null}
-      {editing && blockedReason ? <Notice tone="info">{blockedReason}</Notice> : null}
-      <div className="summary-detail" role="region" aria-label={t("library.summary.content")} data-editing={editing ? "true" : undefined}>
-        <div className="summary-detail__head">
-          <div className="summary-detail__heading">
-            {chapter ? (
-              <h3 className="summary-detail__title">
-                <span className="summary-detail__num text-tabular">{chapterNo(chapter.index)}</span>
-                <span>{chapterTitle(chapter)}</span>
-              </h3>
-            ) : (
-              <h3 className="summary-detail__title">{t("library.summary.book")}</h3>
-            )}
-            {chapter && !editing ? (
-              <button type="button" className="link-btn summary-detail__link" onClick={() => onGoChapter(chapter.index)}>
-                {t("library.summary.goChapter")}
-              </button>
-            ) : null}
-          </div>
         </div>
-        <div key={chapter ? chapter.index : "book"} className="summary-detail__scroll">
-          {editing ? (
-            <div className="summary-editor-wrap">
+      )}
+      <div className="summary-item__body">
+        {editing ? (
+          <>
+            {blockedReason ? <Notice tone="info">{blockedReason}</Notice> : null}
+            {/* The wrapper mirrors the draft, so the field is always as tall as its text. */}
+            <div className="summary-editor" data-value={edit.value}>
               <textarea
-                className="summary-editor"
+                ref={field}
+                className="textarea summary-editor__input"
                 aria-label={t("library.summary.editor")}
-                value={draft}
-                readOnly={saving}
-                autoFocus
+                aria-describedby={`${titleId} ${noteId}`}
+                value={edit.value}
+                readOnly={blocked}
+                autoFocus={open}
                 placeholder={t("library.summary.placeholder")}
-                onChange={(event) => setDraft(event.target.value)}
+                onChange={(event) => edit.change(event.target.value)}
+                onBlur={edit.leave}
+                onKeyDown={(event) => {
+                  if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+                    event.preventDefault();
+                    edit.save();
+                  }
+                }}
               />
             </div>
-          ) : rawText.trim() ? (
-            <p className="summary-detail__text">{rawText}</p>
-          ) : (
-            <EmptyState icon="book" title={chapter ? t("library.summary.chapterEmpty") : t("library.summary.bookEmpty")} />
-          )}
-        </div>
+            <div className="summary-item__foot">
+              <div className="summary-item__note">
+                <AutosaveNote edit={edit} id={noteId} hint="pause" latest={edit.savedText} blocked={blocked} returnFocus={() => field.current} />
+              </div>
+              {edit.held ? null : <Button variant="outline" size="sm" onClick={onClose}>{t("library.summary.done")}</Button>}
+            </div>
+          </>
+        ) : edit.value.trim() ? (
+          <p className="summary-item__text" data-selectable>{edit.value}</p>
+        ) : (
+          <p className="summary-item__text is-empty">{number === undefined ? t("library.summary.bookEmpty") : t("library.summary.chapterEmpty")}</p>
+        )}
       </div>
-      <EditTools
-        label={t("library.summary.subject")}
-        editing={editing}
-        saving={saving}
-        saveBlocked={blockedReason ?? (draft !== base ? null : t("library.edit.unchanged"))}
-        editBlocked={blockedReason ?? null}
-        onEdit={() => {
-          setBase(rawText);
-          setDraft(rawText);
-          setError("");
-          setEditing(true);
-        }}
-        onCancel={() => {
-          setEditing(false);
-          setError("");
-        }}
-        onSave={() => void save()}
-      />
-      <p className="summary-panel__hint">{t("library.summary.hint")}</p>
-    </section>
+    </li>
   );
 }

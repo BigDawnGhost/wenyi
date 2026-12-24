@@ -62,9 +62,7 @@
 .export-edition__opt:hover { border-color: var(--line-strong); }
 .export-edition__opt[data-checked="true"] { background-color: var(--surface-selected); border-color: var(--line-strong); }
 .export-edition__opt:has(input:focus-visible) { box-shadow: var(--focus-ring); }
-.export-edition__text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.export-edition__text strong { font-size: var(--font-size-xs); font-weight: var(--weight-medium); line-height: var(--leading-4); color: var(--text-primary); }
-.export-edition__text span { font-size: var(--font-size-xs); line-height: var(--leading-4); color: var(--text-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.export-edition__text { min-width: 0; font-size: var(--font-size-xs); font-weight: var(--weight-medium); line-height: var(--leading-4); color: var(--text-primary); }
 
 .export-hint { margin: 0; font-size: var(--font-size-xs); line-height: var(--leading-5); color: var(--text-faint); }
 .export-actions { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; margin-top: auto; padding-top: var(--space-1); }

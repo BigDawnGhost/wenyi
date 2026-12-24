@@ -82,7 +82,7 @@
 .cp-row__edit[aria-disabled="true"]:hover { background-color: transparent; color: var(--text-faint); }
 .cp-row__edit[aria-disabled="true"]:active { transform: none; }
 
-/* Inline title editor: saves with the title it started from; a stale title shows the latest value. */
+/* Inline title editor: it saves itself, so below the field there is only its note. */
 .cp-row--editing {
   align-items: flex-start;
   padding: var(--space-2);
@@ -94,9 +94,7 @@
 .cp-row__edit-form { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: var(--space-1-5); }
 .cp-row__orig { font-size: var(--font-size-xs); color: var(--text-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cp-row__input { height: var(--control-height-sm); font-size: var(--font-size-xs); }
-.cp-row__edit-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; }
 .cp-row__note { margin: 0; font-size: var(--font-size-xs); line-height: var(--leading-5); color: var(--text-secondary); overflow-wrap: anywhere; }
-.cp-row__edit-actions { display: flex; align-items: center; gap: var(--space-2); margin-left: auto; }
 .link-btn { border: 0; background: transparent; padding: 0; color: var(--text-link); font: inherit; font-size: var(--font-size-xs); cursor: pointer; white-space: nowrap; }
 .link-btn:hover { text-decoration: underline; text-underline-offset: 3px; }
 

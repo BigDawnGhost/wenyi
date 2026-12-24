@@ -89,3 +89,9 @@ export function errorMessage(
   }
   return error instanceof Error ? error.message : String(error);
 }
+
+/** The server's explanation behind a rejected configuration, when `message` does not carry it. */
+export function rejectionDetail(error: unknown, message: string): string | undefined {
+  if (!isErrorEnvelope(error) || (error.code !== "invalid_configuration" && error.status !== 422)) return undefined;
+  return error.detail && error.detail !== message ? error.detail : undefined;
+}

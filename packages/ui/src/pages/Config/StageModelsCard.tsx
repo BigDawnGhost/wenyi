@@ -23,10 +23,7 @@ export function StageModelsCard({ config, editor, disabled }: { config: ProjectC
     };
   });
   return (
-    <ConfigCard
-      title={t("projectConfig.stageModels")}
-      meta={items.length > 0 ? t("projectConfig.operationCount", { count: items.length }) : undefined}
-    >
+    <ConfigCard title={t("projectConfig.stageModels")}>
       <StageModelGrid
         items={items}
         models={models}

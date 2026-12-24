@@ -70,7 +70,6 @@ function renderView(section: SettingsSectionId = "general") {
 
 // Controls in a section other than the open one stay mounted but hidden.
 const polish = (hidden = false) => screen.getByRole("switch", { name: "Polish", hidden });
-const saveBar = () => screen.getByRole("region", { name: "Unsaved changes" });
 
 describe("SettingsView", () => {
   it("lists Web connections by the environment variable that holds their key", async () => {
@@ -81,42 +80,50 @@ describe("SettingsView", () => {
     expect(screen.queryByLabelText(/API key$/i, { selector: "input[type=password]" })).toBeNull();
   });
 
-  it("saves form changes from the save bar against the loaded revision", async () => {
+  it("saves a change at once against the loaded revision", async () => {
     api.saveGlobalConfig.mockResolvedValue(saved(4, { pipeline: { ...effective.pipeline, polish: false } }));
     renderView("workflow");
     await waitFor(() => expect(polish()).toBeEnabled());
-    expect(screen.queryByRole("region", { name: "Unsaved changes" })).toBeNull();
-
     fireEvent.click(polish());
-    expect(saveBar()).toHaveTextContent("1 unsaved changes");
-    // The YAML editor and the connection list wait for the form.
+    // The YAML editor and the connection list wait for the write; the switch itself does not.
     expect(screen.getByRole("textbox", { name: "Global YAML configuration", hidden: true })).toHaveAttribute("readonly");
     expect(screen.getByRole("button", { name: "Add API connection", hidden: true })).toBeDisabled();
+    expect(polish()).toBeEnabled();
 
-    fireEvent.click(within(saveBar()).getByRole("button", { name: "Save settings" }));
-    await waitFor(() => expect(api.saveGlobalConfig).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Add API connection", hidden: true })).toBeEnabled());
+    expect(api.saveGlobalConfig).toHaveBeenCalledTimes(1);
     const body = api.saveGlobalConfig.mock.calls[0][0];
     expect(body.revision).toBe(3);
     expect(body.default_template).toBe("标准翻译");
     expect(JSON.parse(body.yaml).pipeline.polish).toBe(false);
-    await waitFor(() => expect(screen.queryByRole("region", { name: "Unsaved changes" })).toBeNull());
     expect(polish()).not.toBeChecked();
   });
 
-  it("reloads on a revision conflict and keeps the edit for another save", async () => {
-    api.saveGlobalConfig.mockRejectedValueOnce(conflict());
+  it("builds a following change on the revision of the one before", async () => {
+    let answer: (value: GlobalConfig) => void = () => undefined;
+    api.saveGlobalConfig.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    renderView("workflow");
+    await waitFor(() => expect(polish()).toBeEnabled());
+    fireEvent.click(polish());
+    fireEvent.click(polish());
+    fireEvent.click(screen.getByRole("switch", { name: "Whole-book review" }));
+    expect(api.saveGlobalConfig).toHaveBeenCalledTimes(1);
+
+    api.saveGlobalConfig.mockResolvedValue(saved(5, { pipeline: { ...effective.pipeline, review: false } }));
+    answer(saved(4, { pipeline: { ...effective.pipeline, polish: false } }));
+    await waitFor(() => expect(api.saveGlobalConfig).toHaveBeenCalledTimes(2));
+    const body = api.saveGlobalConfig.mock.calls[1][0];
+    expect(body.revision).toBe(4);
+    expect(JSON.parse(body.yaml).pipeline).toMatchObject({ polish: true, review: false });
+  });
+
+  it("lays a change over settings saved elsewhere without asking", async () => {
+    api.saveGlobalConfig.mockRejectedValueOnce(conflict()).mockResolvedValueOnce(saved(6));
     renderView("workflow");
     await waitFor(() => expect(polish()).toBeEnabled());
     api.getGlobalConfig.mockResolvedValue(saved(5, { output: { bilingual_order: "source_first", about_page: false } }));
-
     fireEvent.click(polish());
-    fireEvent.click(within(saveBar()).getByRole("button", { name: "Save settings" }));
-    expect(await within(saveBar()).findByRole("alert")).toHaveTextContent(/changed elsewhere/);
-    expect(polish()).not.toBeChecked();
-    expect(screen.getByRole("switch", { name: /About this translation/, hidden: true })).not.toBeChecked();
 
-    api.saveGlobalConfig.mockResolvedValueOnce(saved(6));
-    fireEvent.click(within(saveBar()).getByRole("button", { name: "Save settings" }));
     await waitFor(() => expect(api.saveGlobalConfig).toHaveBeenCalledTimes(2));
     const body = api.saveGlobalConfig.mock.calls[1][0];
     expect(body.revision).toBe(5);
@@ -125,35 +132,65 @@ describe("SettingsView", () => {
     expect(document.output).toEqual({ bilingual_order: "source_first", about_page: false });
   });
 
-  it("keeps a failed YAML save for retry and blocks the cards meanwhile", async () => {
+  it("asks when the same setting got another value elsewhere", async () => {
+    api.saveGlobalConfig.mockRejectedValueOnce(conflict());
+    renderView("workflow");
+    const rounds = await screen.findByRole("combobox", { name: "Review revision rounds" });
+    api.getGlobalConfig.mockResolvedValue(saved(5, { pipeline: { ...effective.pipeline, review_fix_max_rounds: 4 } }));
+    fireEvent.click(rounds);
+    fireEvent.click(await screen.findByRole("option", { name: "1" }));
+
+    const keep = await screen.findByRole("button", { name: "Use my edit" });
+    expect(rounds).toHaveTextContent("1");
+    expect(api.saveGlobalConfig).toHaveBeenCalledTimes(1);
+    api.saveGlobalConfig.mockResolvedValueOnce(saved(6, { pipeline: { ...effective.pipeline, review_fix_max_rounds: 1 } }));
+    fireEvent.click(keep);
+    await waitFor(() => expect(api.saveGlobalConfig).toHaveBeenCalledTimes(2));
+    expect(api.saveGlobalConfig.mock.calls[1][0].revision).toBe(5);
+  });
+
+  it("saves YAML on leaving the field, keeps a refused document and blocks the cards meanwhile", async () => {
     api.saveGlobalConfig.mockRejectedValueOnce(Object.assign(new Error("bad"), { status: 422, detail: "Invalid YAML" }));
-    renderView("advanced");
+    const view = renderView("advanced");
     const yaml = await screen.findByRole("textbox", { name: "Global YAML configuration" });
-    fireEvent.change(yaml, { target: { value: "pipeline:\n  polish: false\n" } });
+    fireEvent.change(yaml, { target: { value: "pipeline: [" } });
     expect(polish(true)).toBeDisabled();
+    expect(api.saveGlobalConfig).not.toHaveBeenCalled();
+    fireEvent.blur(yaml);
+    expect(await screen.findByText("Not saved: Invalid YAML")).toBeInTheDocument();
+    expect(yaml).toHaveValue("pipeline: [");
 
-    fireEvent.click(screen.getAllByRole("button", { name: "Save settings" }).at(-1)!);
-    expect(await screen.findByText("Invalid YAML")).toBeInTheDocument();
-    expect(yaml).toHaveValue("pipeline:\n  polish: false\n");
-
-    fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+    view.show("workflow");
+    expect(screen.getByRole("link", { name: "Open Advanced" })).toHaveAttribute("href", "#/settings/advanced");
+    view.show("advanced");
+    fireEvent.click(screen.getByRole("button", { name: "Discard my edit" }));
     expect(yaml).toHaveValue("pipeline:\n  polish: true\n");
+    expect(yaml).toHaveFocus();
     expect(polish(true)).toBeEnabled();
   });
 
-  it("shows one section under its own name and keeps unsaved edits across sections", async () => {
+  it("finishes a save after the page is left and keeps one that failed for the next visit", async () => {
+    let refuse: (error: unknown) => void = () => undefined;
+    api.saveGlobalConfig.mockImplementationOnce(() => new Promise((_resolve, reject) => (refuse = reject)));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const page = <QueryClientProvider client={client}><SettingsView section="workflow" /></QueryClientProvider>;
+    const first = render(page);
+    await waitFor(() => expect(polish()).toBeEnabled());
+    fireEvent.click(polish());
+    first.unmount();
+    refuse(Object.assign(new Error("500"), { status: 500, detail: "disk full" }));
+
+    render(page);
+    expect(await screen.findByText("Not saved: disk full")).toBeInTheDocument();
+    expect(polish()).not.toBeChecked();
+  });
+
+  it("shows one section under its own name", async () => {
     const view = renderView("workflow");
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Workflow");
     await waitFor(() => expect(polish()).toBeEnabled());
-    fireEvent.click(polish());
-    expect(saveBar()).toHaveTextContent("1 unsaved changes");
-
     view.show("general");
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("General");
     expect(screen.queryByRole("switch", { name: "Polish" })).toBeNull();
-    expect(saveBar()).toHaveTextContent("1 unsaved changes");
-
-    view.show("workflow");
-    expect(polish()).not.toBeChecked();
   });
 });

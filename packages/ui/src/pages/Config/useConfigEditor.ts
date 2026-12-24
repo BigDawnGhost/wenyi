@@ -1,75 +1,78 @@
-import { useRef, useState } from "react";
 import { api } from "../../api";
+import { useAutosave } from "../../hooks/useAutosave";
+import { useI18n } from "../../i18n";
+import { mergeDocument, sameValue, type JsonDocument } from "../../model/documents";
 import type { ProjectConfig } from "../../model/types";
-import { saveBody, type ConfigDocument } from "./configDocument";
 
-const EMPTY: ConfigDocument = {};
+const NOT_LOADED: JsonDocument = {};
 
 /**
- * Unsaved edits of one project's configuration. Structured controls edit a copy of the effective
- * document; the YAML editor edits text. Only one kind of draft exists at a time (the browser has
- * no YAML parser to merge them), so each locks the other until it is saved or discarded. A failed
- * save keeps the draft so the user can correct it and retry.
+ * One project's configuration, saved as it is edited. Structured controls edit a copy of the
+ * effective document and save each change at once; the YAML editor saves its text when the person
+ * leaves the field, because half-typed YAML is not valid. The browser has no YAML parser to merge
+ * the two, so each waits while the other is not saved. A refused edit stays for correction.
  */
 export function useConfigEditor(
   pid: string,
   saved: ProjectConfig | undefined,
-  { onSaved, onFailed }: { onSaved: (value: ProjectConfig) => void; onFailed?: (error: unknown) => void },
+  {
+    blocked,
+    onStored,
+    onSaved,
+    onFailed,
+  }: {
+    /** A run owns the project; the backend refuses the write. */
+    blocked: boolean;
+    /** The server accepted a write and answered with the new configuration. */
+    onStored: (value: ProjectConfig) => void;
+    /** Every change so far is saved. */
+    onSaved?: () => void;
+    onFailed?: (error: unknown) => void;
+  },
 ) {
-  const [draft, setDraft] = useState<ConfigDocument>();
-  const [yamlText, setYamlText] = useState<string>();
-  const [saving, setSaving] = useState(false);
-  const [failure, setFailure] = useState<{ error: unknown; fromYaml: boolean }>();
-  const inFlight = useRef(false);
-
-  const yamlDirty = yamlText !== undefined;
-  const formDirty = draft !== undefined;
+  const { t } = useI18n();
+  const write = async (body: string) => {
+    try {
+      const value = await api.saveConfig(pid, body);
+      onStored(value);
+      return value;
+    } catch (error) {
+      onFailed?.(error);
+      throw error;
+    }
+  };
+  const label = t("projectConfig.title");
+  const form = useAutosave<JsonDocument>({
+    key: ["config", pid, "form"],
+    saved: saved?.effective ?? NOT_LOADED,
+    loaded: saved !== undefined,
+    save: async (draft) => (await write(JSON.stringify(draft, null, 2))).effective,
+    pause: 0,
+    blocked,
+    same: sameValue,
+    merge: mergeDocument,
+    label,
+    onSaved,
+  });
+  const yaml = useAutosave<string>({
+    key: ["config", pid, "yaml"],
+    saved: saved?.yaml ?? "",
+    loaded: saved !== undefined,
+    save: async (draft) => (await write(draft)).yaml,
+    pause: null,
+    blocked,
+    label,
+    onSaved,
+  });
 
   return {
-    effective: draft ?? saved?.effective ?? EMPTY,
-    yaml: yamlText ?? saved?.yaml ?? "",
-    yamlDirty,
-    formDirty,
-    dirty: yamlDirty || formDirty,
-    saving,
-    failure,
-    change(next: ConfigDocument) {
-      if (inFlight.current || yamlDirty || !saved) return;
-      setDraft(next);
-      setFailure(undefined);
-    },
-    editYaml(next: string) {
-      if (inFlight.current || formDirty || !saved) return;
-      setYamlText(next === saved.yaml ? undefined : next);
-      setFailure(undefined);
-    },
-    /** Resolves true once the server accepted the draft. */
-    async save(): Promise<boolean> {
-      const body = saveBody(draft, yamlText);
-      if (!saved || body === undefined || inFlight.current) return false;
-      inFlight.current = true;
-      setSaving(true);
-      setFailure(undefined);
-      try {
-        const value = await api.saveConfig(pid, body);
-        onSaved(value);
-        setDraft(undefined);
-        setYamlText(undefined);
-        return true;
-      } catch (error) {
-        setFailure({ error, fromYaml: yamlText !== undefined });
-        onFailed?.(error);
-        return false;
-      } finally {
-        inFlight.current = false;
-        setSaving(false);
-      }
-    },
-    discard() {
-      if (inFlight.current) return;
-      setDraft(undefined);
-      setYamlText(undefined);
-      setFailure(undefined);
+    /** The document the controls show, including changes still on their way to the server. */
+    effective: form.value,
+    form,
+    yaml,
+    unsaved: form.unsaved || yaml.unsaved,
+    change(next: JsonDocument) {
+      if (saved) form.change(next);
     },
   };
 }

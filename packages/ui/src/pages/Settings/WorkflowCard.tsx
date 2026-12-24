@@ -5,7 +5,6 @@ import { useI18n, type MessageKey } from "../../i18n";
 import { WhenLoaded } from "./Pending";
 import { SETTINGS_CONTROL_CLASSNAME, SettingsRow, SettingsRows, SettingsSection } from "./SettingsSection";
 import { ToggleRow } from "./ToggleRow";
-import { UnsavedBadge } from "./UnsavedBadge";
 import type { GlobalSettingsState } from "./useGlobalSettings";
 
 /** Pipeline steps new runs use by default (`pipeline.*` booleans of the global configuration). */
@@ -25,9 +24,8 @@ export function WorkflowCard({ settings, disabled }: { settings: GlobalSettingsS
   const roundsId = useId();
   const pipeline = object(settings.effective.pipeline);
   const rounds = String(pipeline.review_fix_max_rounds ?? "");
-  const changed = STEPS.some(({ key }) => settings.changed(["pipeline", key])) || settings.changed(["pipeline", "review_fix_max_rounds"]);
   return (
-    <SettingsSection id="settings-workflow" title={t("globalSettings.workflow.title")} actions={<UnsavedBadge show={changed} />}>
+    <SettingsSection id="settings-workflow" title={t("globalSettings.workflow.title")}>
       <WhenLoaded settings={settings}>
         <SettingsRows>
           {STEPS.map(({ key, label }) => (
@@ -39,7 +37,7 @@ export function WorkflowCard({ settings, disabled }: { settings: GlobalSettingsS
               onChange={(checked) => settings.change(["pipeline", key], checked)}
             />
           ))}
-          <SettingsRow label={t("globalSettings.workflow.fixRounds")} description={t("globalSettings.workflow.fixRoundsDesc")} htmlFor={roundsId}>
+          <SettingsRow label={t("globalSettings.workflow.fixRounds")} htmlFor={roundsId}>
             <Select
               id={roundsId}
               label={t("globalSettings.workflow.fixRounds")}

@@ -74,6 +74,7 @@
 }
 .bc-issue-strip:hover { background-color: color-mix(in oklab, var(--status-warning-surface) 84%, var(--status-warning-text)); }
 .bc-issue-strip:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.bc-unsaved { width: 100%; border: 0; border-top: 1px solid var(--status-warning-line); font-family: inherit; text-align: start; }
 .bc-issue-strip b { flex: none; font-weight: var(--weight-semibold); }
 .bc-issue-strip span { min-width: 0; overflow-wrap: anywhere; }
 
@@ -140,7 +141,7 @@
 .bc-suggestion { margin: 0; padding: var(--space-2) var(--space-2-5); border-radius: var(--radius-md); background-color: var(--surface-quiet); line-height: var(--leading-5); }
 .bc-suggestion span { display: block; margin-bottom: 2px; font-size: 10px; letter-spacing: var(--tracking-wide); color: var(--text-faint); }
 
-/* In-card translation editor: local draft only, paper-like reading field with its own action row. */
+/* In-card translation editor: a paper-like reading field that saves itself. */
 .bc-editor { display: flex; flex-direction: column; gap: var(--space-2); }
 .bc-editor__label { font-size: var(--font-size-xs); color: var(--text-secondary); }
 .bc-editor__input {
@@ -154,18 +155,6 @@
   line-height: 1.9;
   resize: vertical;
 }
-.bc-editor__foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2-5);
-  flex-wrap: wrap;
-}
-.bc-editor__latest { display: block; margin-top: var(--space-1); white-space: pre-line; overflow-wrap: anywhere; color: var(--text-primary); }
-.bc-editor__choices { display: flex; gap: var(--space-3); flex-wrap: wrap; margin-top: var(--space-1-5); }
-.bc-editor__note { font-size: var(--font-size-xs); line-height: var(--leading-5); color: var(--text-faint); }
-.bc-editor__actions { display: flex; align-items: center; gap: var(--space-1-5); margin-left: auto; }
-
 .tl-item { position: relative; display: flex; flex-direction: column; gap: 2px; margin-left: var(--space-1); padding-left: var(--space-3); padding-bottom: var(--space-2); border-left: 1px dashed var(--line); }
 .tl-item::before { content: ""; position: absolute; left: -4px; top: 5px; width: 7px; height: 7px; border-radius: 50%; background-color: var(--line-strong); }
 .fold-title + .tl-item::before { background-color: var(--theme-ink); }

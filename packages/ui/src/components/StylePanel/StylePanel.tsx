@@ -1,12 +1,11 @@
-import { useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
+import { useAnalysisText } from "../../hooks/useAnalysisText";
 import { useI18n, type MessageKey } from "../../i18n";
-import { errorMessage } from "../../lib/error-codes";
 import type { AnalysisPayload, StyleAnalysis } from "../../model/types";
-import { AnalysisConflict, fieldText, saveAnalysisEdits } from "../../api/analysis-edits";
-import { EmptyState } from "../EmptyState/EmptyState";
+import { AutosaveNote } from "../AutosaveNote/AutosaveNote";
 import { EditTools } from "../EditTools/EditTools";
+import { EmptyState } from "../EmptyState/EmptyState";
 import { Notice } from "../Notice/Notice";
-import { toast } from "../Toast/Toast";
 import "./StylePanel.css";
 
 const STYLE_FIELDS: { key: keyof StyleAnalysis & string; label: MessageKey }[] = [
@@ -18,7 +17,6 @@ const STYLE_FIELDS: { key: keyof StyleAnalysis & string; label: MessageKey }[] =
   { key: "dialogue_style", label: "library.style.dialogue" },
   { key: "rhetoric", label: "library.style.rhetoric" },
 ];
-const EDITED_KEYS = [...STYLE_FIELDS.map(({ key }) => key), "style_guide"];
 
 /** Style-guide lines without any leading "1." numbering (the UI adds its own index column). */
 export function parseStyleGuide(guide: string): string[] {
@@ -28,107 +26,99 @@ export function parseStyleGuide(guide: string): string[] {
     .filter(Boolean);
 }
 
-const snapshot = (analysis: Record<string, unknown>) => Object.fromEntries(EDITED_KEYS.map((key) => [key, fieldText(analysis[key])]));
+type FieldProps = {
+  projectId: string;
+  data: AnalysisPayload;
+  /** The panel is in edit mode. A field whose edit could not be saved stays open regardless. */
+  editing: boolean;
+  /** Why the analysis cannot be edited right now (a run owns the project). */
+  blockedReason?: string;
+  onSaved: (payload: AnalysisPayload) => void;
+};
+
+/** One editable text of the style analysis: a field while editing, `children` otherwise. */
+function StyleField({
+  projectId,
+  data,
+  editing,
+  blockedReason,
+  onSaved,
+  field,
+  label,
+  className,
+  placeholder,
+  children,
+}: FieldProps & {
+  field: string;
+  label: string;
+  className: string;
+  placeholder?: string;
+  children: (value: string) => ReactNode;
+}) {
+  const input = useRef<HTMLTextAreaElement>(null);
+  const blocked = blockedReason !== undefined;
+  const edit = useAnalysisText({ projectId, data, item: field, label, blocked, onSaved });
+  if (!editing && !edit.held) return children(edit.value);
+  const noteId = `style-${field}-note`;
+  return (
+    <>
+      <textarea
+        ref={input}
+        className={`textarea ${className}`}
+        aria-label={label}
+        aria-describedby={noteId}
+        value={edit.value}
+        readOnly={blocked}
+        placeholder={placeholder}
+        onChange={(event) => edit.change(event.target.value)}
+        onBlur={edit.leave}
+        onKeyDown={(event) => {
+          if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+            event.preventDefault();
+            edit.save();
+          }
+        }}
+      />
+      <AutosaveNote edit={edit} id={noteId} hint="pause" latest={edit.savedText} blocked={blocked} returnFocus={() => input.current} />
+    </>
+  );
+}
 
 /**
  * Library → 风格分析: the style fields, character notes and style guide of the book analysis.
  * Three visual sections inside a full-height sheet: trait tiles in a balanced two-column grid,
  * character cards in an auto-fit grid, and the numbered style guide in balanced columns. The
- * floating EditTools edit key switches the traits and guide into textareas (✕ above to cancel,
- * save below); character cards stay read-only. Saving keeps every other analysis field.
+ * floating EditTools key switches the traits and guide into textareas that save themselves, each
+ * on its own; character cards stay read-only.
  */
-export function StylePanel({
-  projectId,
-  data,
-  blockedReason,
-  onSaved,
-}: {
-  projectId: string;
-  data: AnalysisPayload;
-  /** Why the analysis cannot be edited right now (a run owns the project). */
-  blockedReason?: string;
-  onSaved: (payload: AnalysisPayload) => void;
-}) {
+export function StylePanel(props: Omit<FieldProps, "editing">) {
   const { t } = useI18n();
+  const { data, blockedReason } = props;
   const analysis = data.analysis;
   const characters = Array.isArray(analysis.characters) ? analysis.characters : [];
-  const guide = parseStyleGuide(fieldText(analysis.style_guide));
   const [editing, setEditing] = useState(false);
-  const [base, setBase] = useState<Record<string, string>>({});
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-  const changed = EDITED_KEYS.some((key) => drafts[key] !== base[key]);
-
-  const startEdit = () => {
-    const current = snapshot(analysis);
-    setBase(current);
-    setDrafts(current);
-    setError("");
-    setEditing(true);
-  };
-
-  const save = async () => {
-    if (saving || !changed || blockedReason) return;
-    setSaving(true);
-    setError("");
-    try {
-      onSaved(await saveAnalysisEdits(projectId, base, drafts));
-      setEditing(false);
-      toast.success(t("library.style.saved"));
-    } catch (failure) {
-      if (failure instanceof AnalysisConflict) {
-        // Show what is saved now; the drafts stay so a second save overwrites deliberately.
-        onSaved(failure.latest);
-        setBase(snapshot(failure.latest.analysis));
-        setError(t("library.analysis.conflict"));
-      } else setError(errorMessage(failure, t));
-    } finally {
-      setSaving(false);
-    }
-  };
 
   return (
     <section className="style-panel">
-      <EditTools
-        label={t("library.style.subject")}
-        editing={editing}
-        saving={saving}
-        saveBlocked={blockedReason ?? (changed ? null : t("library.edit.unchanged"))}
-        editBlocked={blockedReason ?? null}
-        onEdit={startEdit}
-        onCancel={() => {
-          setEditing(false);
-          setError("");
-        }}
-        onSave={() => void save()}
-      />
+      <EditTools label={t("library.style.subject")} editing={editing} editBlocked={blockedReason} onEditingChange={setEditing} />
 
       <div className="style-body">
-        {error ? <Notice>{error}</Notice> : null}
         {editing && blockedReason ? <Notice tone="info">{blockedReason}</Notice> : null}
         <section className="style-section">
           <h3 className="style-section__title">{t("library.style.traits")}</h3>
           <dl className="style-traits">
-            {STYLE_FIELDS.map(({ key, label }) => {
-              const value = fieldText(analysis[key]).trim();
-              return (
-                <div key={key} className="style-trait" data-editing={editing ? "true" : undefined}>
-                  <dt className="style-trait__label">{t(label)}</dt>
-                  {editing ? (
-                    <textarea
-                      className="textarea style-trait__input"
-                      aria-label={t(label)}
-                      value={drafts[key] ?? ""}
-                      readOnly={saving}
-                      onChange={(event) => setDrafts((prev) => ({ ...prev, [key]: event.target.value }))}
-                    />
-                  ) : (
-                    <dd className={value ? "style-trait__value" : "style-trait__value is-empty"}>{value || t("library.empty")}</dd>
-                  )}
-                </div>
-              );
-            })}
+            {STYLE_FIELDS.map(({ key, label }) => (
+              <div key={key} className="style-trait">
+                <dt className="style-trait__label">{t(label)}</dt>
+                <dd className="style-trait__body">
+                  <StyleField {...props} editing={editing} field={key} label={t(label)} className="style-trait__input">
+                    {(value) => (
+                      <p className={value.trim() ? "style-trait__value" : "style-trait__value is-empty"}>{value.trim() || t("library.empty")}</p>
+                    )}
+                  </StyleField>
+                </dd>
+              </div>
+            ))}
           </dl>
         </section>
 
@@ -151,27 +141,30 @@ export function StylePanel({
 
         <section className="style-section">
           <h3 className="style-section__title">{t("library.style.guide")}</h3>
-          {editing ? (
-            <textarea
-              className="textarea style-guide__input"
-              aria-label={t("library.style.guide")}
-              value={drafts.style_guide ?? ""}
-              readOnly={saving}
-              placeholder={t("library.style.guidePlaceholder")}
-              onChange={(event) => setDrafts((prev) => ({ ...prev, style_guide: event.target.value }))}
-            />
-          ) : guide.length > 0 ? (
-            <ol className="style-guide">
-              {guide.map((item, index) => (
-                <li key={index} className="style-guide__item">
-                  <span className="style-guide__index text-tabular">{String(index + 1).padStart(2, "0")}</span>
-                  <p className="style-guide__text">{item}</p>
-                </li>
-              ))}
-            </ol>
-          ) : (
-            <EmptyState icon="file" title={t("library.style.guideEmpty")} hint={t("library.style.guideEmptyHint")} />
-          )}
+          <StyleField
+            {...props}
+            editing={editing}
+            field="style_guide"
+            label={t("library.style.guide")}
+            className="style-guide__input"
+            placeholder={t("library.style.guidePlaceholder")}
+          >
+            {(value) => {
+              const guide = parseStyleGuide(value);
+              return guide.length > 0 ? (
+                <ol className="style-guide">
+                  {guide.map((item, index) => (
+                    <li key={index} className="style-guide__item">
+                      <span className="style-guide__index text-tabular">{String(index + 1).padStart(2, "0")}</span>
+                      <p className="style-guide__text">{item}</p>
+                    </li>
+                  ))}
+                </ol>
+              ) : (
+                <EmptyState icon="file" title={t("library.style.guideEmpty")} hint={t("library.style.guideEmptyHint")} />
+              );
+            }}
+          </StyleField>
         </section>
       </div>
     </section>

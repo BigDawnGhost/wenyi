@@ -2,21 +2,20 @@ import { useId, type ReactNode } from "react";
 import "./SettingsSection.css";
 
 /**
- * Settings layout shared by the global settings page, the project configuration page and
- * host-owned sections (`@wenyi/ui/settings`). A section is one card; rows put the label and
- * description on the left and a single control on the right.
+ * Settings layout shared by the global settings page and host-owned sections
+ * (`@wenyi/ui/settings`). A section is one card; every group of settings is its own card, and
+ * rows put the label and description on the left and the controls on the right. The page shows
+ * the first card of a section without its head, because the page heading already names it.
  */
 export function SettingsSection({
   title,
-  meta,
   actions,
   id,
   children,
   "data-testid": testId,
 }: {
   title: ReactNode;
-  /** Quiet note beside the title, such as where the setting applies. */
-  meta?: ReactNode;
+  /** Small keys beside the title; not for the first card of a section, whose head is hidden. */
   actions?: ReactNode;
   id?: string;
   children: ReactNode;
@@ -28,12 +27,7 @@ export function SettingsSection({
     <section className="card ov-usage settings-section" id={id} data-testid={testId} aria-labelledby={titleId}>
       <div className="ov-usage__head">
         <h2 className="card__title" id={titleId}>{title}</h2>
-        {meta || actions ? (
-          <div className="cluster settings-section__aside">
-            {meta ? <span className="card__meta">{meta}</span> : null}
-            {actions}
-          </div>
-        ) : null}
+        {actions ? <div className="cluster">{actions}</div> : null}
       </div>
       <div className="ov-usage__body">{children}</div>
     </section>
@@ -73,14 +67,14 @@ export function SettingsRow({
   );
 }
 
-/** Subheading that splits a long section into groups. */
-export function SettingsGroupHeader({ children, actions }: { children: ReactNode; actions?: ReactNode }) {
-  return (
-    <div className="settings-group-header spread">
-      <h3 className="settings-group-header__title">{children}</h3>
-      {actions ? <div className="cluster">{actions}</div> : null}
-    </div>
-  );
+/** Small keys on the right of a row, kept together when the row wraps. */
+export function SettingsActions({ children }: { children: ReactNode }) {
+  return <div className="cluster settings-row__actions">{children}</div>;
+}
+
+/** Full-width content under a row's label and control: progress, a confirmation or a failure. */
+export function SettingsRowDetail({ children }: { children: ReactNode }) {
+  return <div className="settings-row__detail">{children}</div>;
 }
 
 /** Class for a control sitting on the right of a settings row. */

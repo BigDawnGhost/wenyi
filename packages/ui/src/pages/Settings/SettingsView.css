@@ -1,7 +1,6 @@
 /* Global settings page: reference sections merged into one scrolling all-in-one sheet. */
 .settings-view .view-wrap { max-width: 880px; }
 
-.settings-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
 .settings-head h1 {
   margin: 0;
   font-size: var(--font-size-xl);
@@ -10,14 +9,15 @@
   letter-spacing: var(--tracking-tight);
   color: var(--text-primary);
 }
-/* The heading only receives focus programmatically, after the save bar goes away. */
+/* The heading only receives focus programmatically, after a failed save was dealt with. */
 .settings-head h1:focus { outline: none; }
 
 .settings-col { min-width: 0; display: flex; flex-direction: column; gap: var(--space-3); }
 
 .settings-retry { background: none; border: 0; padding: 0; font: inherit; cursor: pointer; }
 
-.settings-provider-empty { margin: 0; font-size: var(--font-size-xs); line-height: var(--leading-5); color: var(--text-secondary); }
+.settings-provider-empty { margin: 0; font-size: var(--font-size-xs); line-height: var(--leading-5); color: var(--text-faint); }
+.settings-add { align-self: flex-start; }
 
 /* Registered connections: brand mark, name / kind, key variable and models, edit key. */
 .settings-connections { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
@@ -60,40 +60,6 @@
   overflow-wrap: anywhere;
 }
 
-/* Dashed add row, same visual grammar as the sidebar create-project row. */
-.settings-add-row {
-  align-self: flex-start;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  height: var(--control-height);
-  padding: 0 var(--space-3);
-  border: 1px dashed var(--line);
-  border-radius: var(--radius-lg);
-  background: transparent;
-  color: var(--text-secondary);
-  font: inherit;
-  font-size: var(--font-size-sm);
-  cursor: pointer;
-  transition:
-    background-color var(--duration-motion-fast) var(--ease-standard),
-    border-color var(--duration-motion-fast) var(--ease-standard),
-    color var(--duration-motion-fast) var(--ease-standard);
-}
-.settings-add-row:hover:not(:disabled) { border-color: var(--line-strong); background-color: var(--surface-hover); color: var(--text-primary); }
-.settings-add-row:focus-visible { box-shadow: var(--focus-ring); }
-.settings-add-row:disabled { opacity: 0.5; cursor: not-allowed; }
-
-.settings-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-2);
-  flex-wrap: wrap;
-  padding-top: var(--space-2-5);
-  border-top: 1px solid var(--line-subtle);
-}
-
 .settings-unavailable {
   margin: 0;
   display: flex;
@@ -106,38 +72,14 @@
 .settings-unavailable .icon { flex: none; margin-top: var(--space-0-5); }
 .settings-missing { flex: none; font-size: var(--font-size-xs); color: var(--text-faint); white-space: nowrap; }
 
-.settings-yaml { width: 100%; min-height: 132px; font-size: var(--font-size-xs); resize: vertical; }
+/* The editor is alone on its page, so it takes the height the window has left (page heading, card
+   padding and the save line below it). That line takes no room until it says something. */
+.settings-yaml { width: 100%; height: max(240px, calc(100dvh - 208px)); min-height: 132px; font-size: var(--font-size-xs); resize: vertical; }
+.settings-section .autosave-note:empty { min-height: 0; margin-top: calc(-1 * var(--space-3)); }
 
-/* Unsaved-changes bar: sticks to the bottom of the scroll area while the cards hold edits. */
-.settings-savebar {
-  position: sticky;
-  bottom: var(--space-4);
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-3);
-  padding: var(--space-2-5) var(--space-3) var(--space-2-5) var(--space-4);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-xl);
-  background-color: var(--surface-card);
-  box-shadow: var(--shadow-e3);
-  animation: pop-enter var(--duration-motion-normal) var(--ease-decelerate) both;
-}
-.settings-savebar__text { flex: 1 1 240px; min-width: 0; display: flex; flex-direction: column; gap: var(--space-0-5); }
-.settings-savebar__count { font-size: var(--font-size-sm); font-weight: var(--weight-medium); line-height: var(--leading-5); color: var(--text-primary); }
-.settings-savebar__error { font-size: var(--font-size-xs); line-height: var(--leading-4); color: var(--status-danger-text); overflow-wrap: anywhere; }
-
-@media (prefers-reduced-motion: reduce) {
-  .settings-add-row { transition: none; }
-  .settings-savebar { animation: none; }
-}
-
-/* One section per page: the page heading names the section, so the first card's own title (the
-   same words) is hidden; its meta and actions stay on the right. Later cards keep their titles
-   as subheadings. A head left with nothing in it collapses. */
+/* One section per page: the page heading names the section, so the first card's own head (the
+   same words) is hidden. Later cards keep their titles as subheadings. */
 .settings-group { min-width: 0; display: flex; flex-direction: column; gap: var(--space-3); }
 .settings-group[hidden] { display: none; }
-.settings-group > .settings-section:first-child > .ov-usage__head { justify-content: flex-end; }
-.settings-group > .settings-section:first-child > .ov-usage__head > .card__title { display: none; }
-.settings-group > .settings-section:first-child > .ov-usage__head:not(:has(> :not(.card__title))) { display: none; }
+.settings-group > .settings-section:first-of-type > .ov-usage__head { display: none; }
+.settings-group > .settings-section:first-of-type > .ov-usage__body { padding-top: var(--space-4); }

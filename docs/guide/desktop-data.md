@@ -34,7 +34,7 @@ API keys are not stored here; see [API keys](desktop.md#api-keys).
 
 ### Back up
 
-1. Save drafts, pause or finish all tasks, and **quit every copy of Desktop**. Hiding to the tray is not enough.
+1. Pause or finish all tasks and **quit every copy of Desktop**. Hiding to the tray is not enough.
 2. Copy the **entire data root**. Do not copy only a `.sqlite3` file; its `-wal` and `-shm` files are part of the data.
 3. Copy **every project folder stored outside the data root**.
 

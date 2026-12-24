@@ -8,7 +8,6 @@ import {
   routeModel,
   routeProfiles,
   routeThinking,
-  saveBody,
   thinkingLevels,
   withField,
   withRouteModel,
@@ -109,20 +108,6 @@ describe("isPrecisionMode", () => {
     expect(isPrecisionMode({ pipeline: { translation_mode: "three_draft_synthesis" } })).toBe(true);
     expect(isPrecisionMode({ pipeline: { translation_mode: "standard" } })).toBe(false);
     expect(isPrecisionMode({})).toBe(false);
-  });
-});
-
-describe("saveBody", () => {
-  it("prefers the YAML draft, even when it is empty", () => {
-    expect(saveBody({ a: 1 }, "")).toBe("");
-  });
-
-  it("serializes a structured draft as JSON, which YAML accepts", () => {
-    expect(JSON.parse(saveBody({ pipeline: { polish: true } }, undefined) ?? "")).toEqual({ pipeline: { polish: true } });
-  });
-
-  it("has nothing to send without a draft", () => {
-    expect(saveBody(undefined, undefined)).toBeUndefined();
   });
 });
 

@@ -1,14 +1,16 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Button, Dialog, Notice, Select, UiIcon } from "@wenyi/ui/primitives";
-import { SettingsSection } from "@wenyi/ui/settings";
+import { Button, Checkbox, Dialog, Notice, Select, UiIcon } from "@wenyi/ui/primitives";
+import { SettingsActions, SettingsRow, SettingsRows, SettingsSection } from "@wenyi/ui/settings";
+import { toast } from "@wenyi/ui/toast";
 import { useDesktopI18n } from "./i18n";
 import { diagnosticCommand, type DiagnosticStatus } from "./diagnostics";
 
 type Range = "day" | "session" | "week";
 const mebibytes = (bytes: number) => (bytes / 1048576).toFixed(1);
 
-export function DiagnosticExportButton() {
+/** Opens the report dialog; `compact` is the short key of a settings row that already names it. */
+export function DiagnosticExportButton({ compact = false }: { compact?: boolean }) {
   const { t } = useDesktopI18n();
   const [open, setOpen] = useState(false);
   const [range, setRange] = useState<Range>("day");
@@ -28,8 +30,9 @@ export function DiagnosticExportButton() {
   // An export in progress owns the dialog until it finishes or is canceled.
   const close = () => { if (!busy) setOpen(false); };
   return <>
-    <Button icon={<UiIcon name="download" className="icon--sm" />} onClick={() => setOpen(true)}>
-      {t("diagnostics.export")}
+    <Button size={compact ? "sm" : "md"} aria-label={compact ? t("diagnostics.export") : undefined}
+      icon={<UiIcon name="download" className="icon--sm" />} onClick={() => setOpen(true)}>
+      {t(compact ? "diagnostics.exportShort" : "diagnostics.export")}
     </Button>
     <Dialog open={open} onClose={close} title={t("diagnostics.export")} width={560} footer={<>
       {busy && <Button onClick={() => {
@@ -68,7 +71,6 @@ export function DesktopDiagnostics() {
   const { t } = useDesktopI18n();
   const [pending, setPending] = useState<string>();
   const [failed, setFailed] = useState(false);
-  const [copied, setCopied] = useState(false);
   const status = useQuery({
     queryKey: ["desktopDiagnostics"],
     queryFn: () => diagnosticCommand<DiagnosticStatus>("status"),
@@ -88,7 +90,6 @@ export function DesktopDiagnostics() {
   }
   async function copy() {
     setFailed(false);
-    setCopied(false);
     try {
       // Intentionally exclude directory, browser URL and platform/user-agent strings.
       const snapshot = await diagnosticCommand<DiagnosticStatus>("status");
@@ -97,51 +98,55 @@ export function DesktopDiagnostics() {
         `Log storage: ${snapshot.degraded ? "degraded" : "available"}\n` +
         `Dropped records: ${snapshot.dropped}\nDetailed logging: ${snapshot.detailSeconds > 0}`,
       );
-      setCopied(true);
+      toast.success(t("diagnostics.copied"));
     } catch { setFailed(true); }
   }
   const busy = (name: string) => ({ busy: pending === name, disabled: pending !== undefined && pending !== name });
   return (
-    <SettingsSection
-      id="desktop-diagnostics"
-      title={t("diagnostics.title")}
-      actions={
-        <button type="button" className="icon-button" aria-label={t("diagnostics.refresh")}
-          title={t("diagnostics.refresh")} aria-busy={status.isFetching || undefined}
-          disabled={pending !== undefined} onClick={() => void status.refetch()}>
-          <UiIcon name="refresh" className="icon--sm" />
-        </button>
-      }
-    >
-      <div className="desktop-panel" data-testid="desktop-diagnostics">
-        <p className="desktop-hint">{t("diagnostics.retention")}</p>
-        {data && <ul className="desktop-facts">
-          <li className="desktop-path">{t("diagnostics.location", { path: data.directory ?? "—" })}</li>
-          <li>{t("diagnostics.size", { size: mebibytes(data.bytes), dropped: data.dropped })}</li>
-          {data.foreignFiles > 0 && <li role="status" data-testid="diagnostics-foreign">
+    <SettingsSection id="desktop-diagnostics" title={t("diagnostics.title")}>
+      <SettingsRows>
+        <SettingsRow label={t("diagnostics.location")}
+          description={<span data-selectable>{data?.directory ?? "—"}</span>}>
+          <SettingsActions>
+            <Button size="sm" aria-label={t("diagnostics.open")} {...busy("open")}
+              disabled={busy("open").disabled || !data?.directory}
+              onClick={() => void action("open")}>{t("diagnostics.openShort")}</Button>
+          </SettingsActions>
+        </SettingsRow>
+        <SettingsRow label={t("diagnostics.logs")} description={data && <>
+          {t("diagnostics.size", { size: mebibytes(data.bytes) })}
+          {data.dropped > 0 && <> · {t("diagnostics.dropped", { dropped: data.dropped })}</>}
+          {data.foreignFiles > 0 && <span role="status" className="desktop-line">
             {t("diagnostics.foreign", { count: data.foreignFiles, size: mebibytes(data.foreignBytes) })}
-          </li>}
-          {data.lastErrorId && <li className="desktop-path">{t("diagnostics.errorId", { id: data.lastErrorId })}</li>}
-          {detailed && <li role="status">{t("diagnostics.remaining", { seconds: data.detailSeconds })}</li>}
-        </ul>}
-        {data?.degraded && <Notice>{t("diagnostics.degraded")}</Notice>}
-        <div className="desktop-actions">
-          <DiagnosticExportButton />
-          <Button icon={<UiIcon name="copy" className="icon--sm" />} disabled={pending !== undefined}
-            onClick={() => void copy()}>{t("diagnostics.copy")}</Button>
-          <Button {...busy("detail")} disabled={busy("detail").disabled || !data}
-            onClick={() => void action("detail", { enabled: !detailed })}>
-            {t(detailed ? "diagnostics.stopDetail" : "diagnostics.detail")}
-          </Button>
-          <Button icon={<UiIcon name="folder" className="icon--sm" />} {...busy("open")}
-            disabled={busy("open").disabled || !data?.directory}
-            onClick={() => void action("open")}>{t("diagnostics.open")}</Button>
-          <Button variant="danger-soft" icon={<UiIcon name="trash" className="icon--sm" />} {...busy("clear")}
-            onClick={() => void action("clear")}>{t("diagnostics.clear")}</Button>
-        </div>
-        {copied && <p role="status" className="desktop-hint" data-tone="success">{t("diagnostics.copied")}</p>}
-        {(failed || status.error) && <Notice>{t("diagnostics.failed")}</Notice>}
-      </div>
+          </span>}
+        </>}>
+          <SettingsActions>
+            <button type="button" className="icon-button" aria-label={t("diagnostics.refresh")}
+              title={t("diagnostics.refresh")} aria-busy={status.isFetching || undefined}
+              disabled={pending !== undefined} onClick={() => void status.refetch()}>
+              <UiIcon name="refresh" className="icon--sm" />
+            </button>
+            <Button size="sm" variant="danger-soft" aria-label={t("diagnostics.clear")} {...busy("clear")}
+              onClick={() => void action("clear")}>{t("diagnostics.clearShort")}</Button>
+          </SettingsActions>
+        </SettingsRow>
+        <SettingsRow label={t("diagnostics.detail")} htmlFor="detailed-logging"
+          description={detailed ? t("diagnostics.remaining", { seconds: data?.detailSeconds }) : t("diagnostics.detailHelp")}>
+          <Checkbox asSwitch id="detailed-logging" checked={detailed}
+            aria-busy={pending === "detail" || undefined} disabled={pending !== undefined || !data}
+            onCheckedChange={(enabled) => void action("detail", { enabled })} />
+        </SettingsRow>
+        <SettingsRow label={t("diagnostics.report")}
+          description={data?.lastErrorId && <span data-selectable>{t("diagnostics.errorId", { id: data.lastErrorId })}</span>}>
+          <SettingsActions>
+            <Button size="sm" icon={<UiIcon name="copy" className="icon--sm" />} disabled={pending !== undefined}
+              onClick={() => void copy()}>{t("diagnostics.copy")}</Button>
+            <DiagnosticExportButton compact />
+          </SettingsActions>
+        </SettingsRow>
+      </SettingsRows>
+      {data?.degraded && <Notice>{t("diagnostics.degraded")}</Notice>}
+      {(failed || status.error) && <Notice>{t("diagnostics.failed")}</Notice>}
     </SettingsSection>
   );
 }

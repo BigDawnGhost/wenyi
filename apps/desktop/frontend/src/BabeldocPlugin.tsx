@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Notice } from "@wenyi/ui/primitives";
+import { SettingsRows } from "@wenyi/ui/settings";
 import { request } from "./transport";
 import { TransferStatus } from "./TransferStatus";
 import { translateDesktop, useDesktopI18n } from "./i18n";
@@ -48,8 +49,8 @@ function actionFailure(error: unknown): ActionFailure {
 }
 
 /**
- * BabelDOC plugin body for the PDF settings section: status and actions on one
- * row, then notes, the update confirmation and failures under hairlines.
+ * Body of the BabelDOC plugin card: state, version and keys in one row, then the
+ * update confirmation and failures.
  */
 export function BabeldocPlugin({ disabled }: { disabled: boolean }) {
   const { t } = useDesktopI18n();
@@ -132,32 +133,31 @@ export function BabeldocPlugin({ disabled }: { disabled: boolean }) {
       )}
     </>
   );
+  const state = data && t(`babeldoc.${data.phase}`);
   const version = data?.version ? t("babeldoc.version", { version: data.version }) : undefined;
+  const latest = data?.latest_version && !data.checking_update
+    ? t(data.update_available ? "babeldoc.availableVersion" : "babeldoc.current", { version: data.latest_version })
+    : undefined;
   const failure = action.error
     ? t(actionFailure(action.error))
     : data?.update_error ? t(`babeldoc.${data.update_error}`)
       : data?.error ? t(`babeldoc.${data.error}`)
         : query.error ? t("babeldoc.unavailable") : undefined;
   return (
-    <div className="desktop-panel" data-testid="babeldoc-plugin">
-      {/* Keep the action buttons mounted when polling changes the phase. */}
-      <TransferStatus
-        label={data && t(`babeldoc.${data.phase}`)}
-        statusDetail={active ? undefined : version}
-        transfer={data && active ? {
-          downloaded: downloading ? data.downloaded : undefined,
-          total: downloading ? data.total : undefined,
-        } : undefined}
-        actions={actions}
-      />
-      {active && version && <p className="desktop-panel__note">{version}</p>}
-      {data?.latest_version && !data.checking_update && (
-        <p role="status" className="desktop-panel__note">
-          {t(data.update_available ? "babeldoc.availableVersion" : "babeldoc.current", {
-            version: data.latest_version,
-          })}
-        </p>
-      )}
+    <>
+      <SettingsRows>
+        {/* The row keeps its keys mounted when polling changes the phase. */}
+        <TransferStatus
+          label={<span role="status">{state}</span>}
+          description={(version || latest) && <>{version}{version && latest && " · "}{latest}</>}
+          progressLabel={state ?? ""}
+          transfer={data && active ? {
+            downloaded: downloading ? data.downloaded : undefined,
+            total: downloading ? data.total : undefined,
+          } : undefined}
+          actions={actions}
+        />
+      </SettingsRows>
       {confirm && data?.update_available && !data.updating && (
         <div role="alertdialog" aria-label={t("babeldoc.update")} aria-describedby={`${ids}-confirm-text`}
           className="desktop-confirm"
@@ -178,6 +178,6 @@ export function BabeldocPlugin({ disabled }: { disabled: boolean }) {
       )}
       {data?.supported === false && <Notice tone="info">{t("babeldoc.unsupported")}</Notice>}
       {failure && <Notice>{failure}</Notice>}
-    </div>
+    </>
   );
 }

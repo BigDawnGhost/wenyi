@@ -112,9 +112,6 @@ const library = {
   "library.analysis.busy": "A task is running, so the analysis is read-only until it finishes.",
   "library.analysis.notPrepared": "No analysis yet",
   "library.analysis.notPreparedHint": "Style analysis and summaries appear here after preparation runs.",
-  "library.analysis.conflict": "This text changed elsewhere and the latest version is now shown. Save again to replace it with your edit.",
-
-  "library.edit.unchanged": "No changes to save",
 
   "library.style.subject": "style analysis",
   "library.style.traits": "Characteristics",
@@ -131,19 +128,15 @@ const library = {
   "library.style.guidePlaceholder": "One style rule per line",
   "library.style.guideEmpty": "The style guide is empty",
   "library.style.guideEmptyHint": "This project's style analysis has no style guide yet.",
-  "library.style.saved": "Style analysis saved",
 
-  "library.summary.subject": "summary",
-  "library.summary.pick": "Choose a summary",
   "library.summary.book": "Book synopsis",
-  "library.summary.content": "Summary text",
   "library.summary.goChapter": "Go to chapter →",
+  "library.summary.edit": "Edit summary: {title}",
+  "library.summary.done": "Done",
   "library.summary.editor": "Edit summary text",
   "library.summary.placeholder": "Enter a summary…",
   "library.summary.bookEmpty": "No book synopsis yet",
   "library.summary.chapterEmpty": "No summary for this chapter yet",
-  "library.summary.saved": "Book synopsis saved",
-  "library.summary.hint": "Chapter summaries also appear in the workbench chapter header.",
 } as const;
 
 export default library;

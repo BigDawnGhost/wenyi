@@ -34,7 +34,6 @@ const overview = {
   "overview.runValue": "{duration} · {status}",
   "overview.noRuns": "暂无运行记录。",
   "overview.observedTitle": "模型调用观测",
-  "overview.observedSource": "来自 llm_usage 事件",
   "overview.observedEmpty": "暂无模型调用观测记录。",
   "overview.observedCapped": "仅统计事件日志中最近 {count} 次模型调用，更早的调用未计入。",
   "overview.metaProvider": "提供商",

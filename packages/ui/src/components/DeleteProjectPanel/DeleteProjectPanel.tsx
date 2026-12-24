@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { api, isProjectBusy } from "../../api";
 import { useI18n } from "../../i18n";
 import type { Project } from "../../model/types";
+import { forgetDrafts } from "../../hooks/useAutosave";
 import { reconcileActiveProject, selectableProjectIds } from "../../hooks/useActiveProject";
 import { Button } from "../Button/Button";
 import { Dialog } from "../Dialog/Dialog";
@@ -40,8 +41,9 @@ export function DeleteProjectPanel({ project, open, onClose }: { project: Projec
     setFailure(null);
     try {
       await api.deleteProject(project.id);
-      // Drop every cached read of the deleted project, then settle the selection elsewhere.
+      // Drop every cached read and open edit of the deleted project, then settle the selection elsewhere.
       client.removeQueries({ predicate: (query) => query.queryKey[1] === project.id });
+      forgetDrafts(client, project.id);
       const listed = client.getQueryData<Project[]>(["projects"]);
       if (listed) {
         const remaining = listed.filter((item) => item.id !== project.id);

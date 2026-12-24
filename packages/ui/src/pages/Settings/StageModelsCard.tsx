@@ -5,7 +5,6 @@ import { useI18n } from "../../i18n";
 import type { Capabilities } from "../../model/types";
 import { WhenLoaded } from "./Pending";
 import { SettingsSection } from "./SettingsSection";
-import { UnsavedBadge } from "./UnsavedBadge";
 import type { GlobalSettingsState } from "./useGlobalSettings";
 
 /**
@@ -34,12 +33,7 @@ export function StageModelsCard({
     return { operation: id, model: typeof route.model === "string" ? route.model : "", thinking: routeThinking(route, registered) };
   });
   return (
-    <SettingsSection
-      id="settings-stage-models"
-      title={t("globalSettings.stageModels.title")}
-      meta={t("globalSettings.globalDefault")}
-      actions={<UnsavedBadge show={settings.changed(["llm", "routes"])} />}
-    >
+    <SettingsSection id="settings-stage-models" title={t("globalSettings.stageModels.title")}>
       <WhenLoaded settings={settings}>
         {refs.length === 0 ? <p className="settings-unavailable">{t("globalSettings.stageModels.noModels")}</p> : null}
         {capabilities ? (

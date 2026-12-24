@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { chapterTexts, longChapter, pid, reviewRun } from "../../../packages/ui/sandbox/fixtures";
-import { openApp, ready, sent, sheet } from "../../../packages/ui/tests/e2e/app";
+import { openApp, ready, sent, sheet, viewTab } from "../../../packages/ui/tests/e2e/app";
 
 const paragraphs = (page: Page) => sheet(page).getByRole("list", { name: "Paragraphs" });
 const card = (page: Page, number: number) =>
@@ -10,12 +10,12 @@ async function openEditor(page: Page, number: number) {
   await card(page, number).click();
   const item = paragraphs(page).getByRole("listitem").nth(number - 1);
   await item.getByRole("button", { name: "Edit translation", exact: true }).click();
-  const field = item.getByLabel("Translation draft");
+  const field = item.getByLabel("Translation", { exact: true });
   await expect(field).toBeVisible();
   return { item, field };
 }
 
-test("the chapter locator opens chapters and edits save with the expected target", async ({ page }) => {
+test("the chapter locator opens chapters and edits save themselves with the expected target", async ({ page }) => {
   const api = await openApp(page, { hash: "#/workbench/0" });
   await ready(page);
   await expect(sheet(page).getByRole("heading", { level: 2, name: "Chapter One: Departure" })).toBeVisible();
@@ -33,15 +33,24 @@ test("the chapter locator opens chapters and edits save with the expected target
   const { item, field } = await openEditor(page, 1);
   await expect(field).toHaveValue("Original translation");
   await field.fill("A revised first paragraph");
-  await expect(item.getByText("Draft not saved yet")).toBeVisible();
-  await item.getByRole("button", { name: "Save translation" }).click();
-  await expect(page.getByText("Translation saved")).toBeVisible();
+  await expect(item.getByText("Saves when you stop typing or leave the field")).toBeVisible();
+  const saves = () => sent(api, "PUT", `/projects/${pid}/review/0/segments/0`).map((request) => JSON.parse(request.body!));
+  expect(saves()).toHaveLength(0);
+  await field.blur();
+  await expect(item.getByText("Saved", { exact: true })).toBeVisible();
   await expect(card(page, 1)).toContainText("A revised first paragraph");
-  const [save] = sent(api, "PUT", `/projects/${pid}/review/0/segments/0`);
-  expect(JSON.parse(save.body!)).toEqual({ target: "A revised first paragraph", expected_target: "Original translation" });
+  expect(saves()).toEqual([{ target: "A revised first paragraph", expected_target: "Original translation" }]);
+
+  // Leaving the chapter while typing saves too.
+  await field.fill("Revised once more");
+  await viewTab(page, "Overview").click();
+  await expect.poll(saves).toHaveLength(2);
+  expect(saves()[1]).toEqual({ target: "Revised once more", expected_target: "A revised first paragraph" });
+  await viewTab(page, "Proofread").click();
+  await expect(card(page, 1)).toContainText("Revised once more");
 });
 
-test("a paragraph changed elsewhere keeps the draft until the person decides", async ({ page }) => {
+test("a paragraph changed elsewhere keeps the edit until the person decides", async ({ page }) => {
   const api = await openApp(page, { hash: "#/workbench/0" });
   await ready(page);
   const { item, field } = await openEditor(page, 2);
@@ -54,28 +63,21 @@ test("a paragraph changed elsewhere keeps the draft until the person decides", a
     segments: chapter.segments.map((s) => (s.index === 1 ? { ...s, target: "Changed elsewhere" } : s)),
   };
   // Whichever notices first, the reader's update poll or the save itself, reports the change.
-  const save = item.getByRole("button", { name: "Save translation" });
-  const conflict = item.getByRole("status").filter({ hasText: "This paragraph has changed since you opened it." });
-  await expect(async () => {
-    // The poll can disable the key mid-click; a bounded click lets the next pass see why.
-    if (!(await conflict.isVisible()) && (await save.isEnabled())) await save.click({ timeout: 1_000 });
-    await expect(conflict).toBeVisible({ timeout: 1_000 });
-  }).toPass();
-  await expect(item).toContainText("Latest saved translation: Changed elsewhere");
+  await field.blur();
+  await expect(item.getByRole("status").filter({ hasText: "This changed elsewhere while you were editing." })).toBeVisible();
+  await expect(item.getByRole("status").filter({ hasText: "Changed elsewhere" })).toBeVisible();
   await expect(field).toHaveValue("My careful draft");
-  await expect(save).toBeDisabled();
 
-  await item.getByRole("button", { name: "Keep my draft" }).click();
-  await save.click();
-  await expect(page.getByText("Translation saved")).toBeVisible();
+  await item.getByRole("button", { name: "Use my edit" }).click();
+  await expect(item.getByText("Saved", { exact: true })).toBeVisible();
   const expected = sent(api, "PUT", `/projects/${pid}/review/0/segments/1`).map((s) => JSON.parse(s.body!).expected_target);
-  // A stale save carried the translation the draft started from; the kept draft names the latest one.
+  // A stale save carried the translation the edit started from; the kept edit names the latest one.
   expect(expected.at(-1)).toBe("Changed elsewhere");
   expect(expected.slice(0, -1).every((target) => target === "Second paragraph")).toBe(true);
   await expect(card(page, 2)).toContainText("My careful draft");
 });
 
-test("revision history fills a draft and precision drafts explain why they are missing", async ({ page }) => {
+test("revision history fills the editor and precision drafts explain why they are missing", async ({ page }) => {
   await openApp(page, {
     hash: "#/workbench/0",
     overrides: {
@@ -90,8 +92,8 @@ test("revision history fills a draft and precision drafts explain why they are m
   const item = paragraphs(page).getByRole("listitem").first();
   await expect(item.getByText("Revision history (2, newest first)")).toBeVisible();
   await expect(item).toContainText("Manual edit");
-  await item.getByRole("button", { name: "Use as draft" }).last().click();
-  await expect(item.getByLabel("Translation draft")).toHaveValue("First draft");
+  await item.getByRole("button", { name: "Use this version" }).last().click();
+  await expect(item.getByLabel("Translation", { exact: true })).toHaveValue("First draft");
 
   await item.getByRole("button", { name: "Precision drafts" }).click();
   await expect(item.getByRole("status")).toContainText(

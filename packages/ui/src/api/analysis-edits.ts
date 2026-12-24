@@ -37,28 +37,44 @@ export class AnalysisConflict extends Error {
   }
 }
 
+const queues = new Map<string, Promise<unknown>>();
+
+/**
+ * Run one project's analysis writes after another. Each reads the document, changes its own part
+ * and writes the whole back, so two at once would drop the first one's change.
+ */
+function inTurn<T>(pid: string, write: () => Promise<T>): Promise<T> {
+  const turn = (queues.get(pid) ?? Promise.resolve()).then(write);
+  queues.set(pid, turn.catch(() => undefined));
+  return turn;
+}
+
 /** Save changed analysis fields; resolves with the payload as it now stands on the server. */
-export async function saveAnalysisEdits(
+export function saveAnalysisEdits(
   pid: string,
   base: Record<string, string>,
   drafts: Record<string, string>,
 ): Promise<AnalysisPayload> {
-  const latest = await api.getAnalysis(pid);
-  const merge = mergeAnalysisEdits(latest.analysis, base, drafts);
-  if (merge.conflicts.length) throw new AnalysisConflict(latest);
-  if (merge.changed.length === 0) return latest;
-  await api.updateAnalysis(pid, merge.analysis);
-  return { ...latest, analysis: merge.analysis };
+  return inTurn(pid, async () => {
+    const latest = await api.getAnalysis(pid);
+    const merge = mergeAnalysisEdits(latest.analysis, base, drafts);
+    if (merge.conflicts.length) throw new AnalysisConflict(latest);
+    if (merge.changed.length === 0) return latest;
+    await api.updateAnalysis(pid, merge.analysis);
+    return { ...latest, analysis: merge.analysis };
+  });
 }
 
 /** Save one chapter digest with the same compare-before-write check. */
-export async function saveChapterDigest(pid: string, index: number, base: string, draft: string): Promise<AnalysisPayload> {
-  const latest = await api.getAnalysis(pid);
-  const saved = latest.chapter_digests.find((entry) => entry.index === index)?.digest ?? "";
-  if (saved !== base && saved !== draft) throw new AnalysisConflict(latest);
-  if (draft !== saved) await api.updateDigest(pid, index, draft);
-  return {
-    ...latest,
-    chapter_digests: latest.chapter_digests.map((entry) => (entry.index === index ? { ...entry, digest: draft } : entry)),
-  };
+export function saveChapterDigest(pid: string, index: number, base: string, draft: string): Promise<AnalysisPayload> {
+  return inTurn(pid, async () => {
+    const latest = await api.getAnalysis(pid);
+    const saved = latest.chapter_digests.find((entry) => entry.index === index)?.digest ?? "";
+    if (saved !== base && saved !== draft) throw new AnalysisConflict(latest);
+    if (draft !== saved) await api.updateDigest(pid, index, draft);
+    return {
+      ...latest,
+      chapter_digests: latest.chapter_digests.map((entry) => (entry.index === index ? { ...entry, digest: draft } : entry)),
+    };
+  });
 }

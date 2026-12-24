@@ -316,8 +316,6 @@ const zhCN = {
   "settings.currentStyle": "当前译法",
   "createProject.literaryGenre": "文学",
   "createProject.academicGenre": "学术",
-  "settings.promptGenreLocked":
-    "创建时确定，应用于译前准备、翻译、润色和审校。如需更换，请创建新项目。",
   "createProject.projectName": "项目名称",
   "createProject.sourceLanguage": "源语言",
   "createProject.targetLanguage": "目标语言",
@@ -440,9 +438,6 @@ const zhCN = {
   "proofreading.timeNotRecorded": "未记录时间",
   "proofreading.beforeChange": "修改前",
   "proofreading.useVersion": "将此版本载入草稿",
-  "proofreading.changedWhileEditing":
-    "这段译文已在其他操作中更新，你的草稿仍已保留。请先载入最新版本再保存。",
-  "proofreading.loadLatest": "载入最新译文",
   "proofreading.unsavedChanges": "有未保存的修改",
   "proofreading.diffChanges": "高亮改动",
   "proofreading.diffFullText": "前后全文",
@@ -463,7 +458,6 @@ const zhCN = {
   "review.recordedReviewNotesForThisChapter": "本章已记录的审校意见",
   "review.noNotesRecordedCheckTheWholeBook":
     "暂无已记录的意见。请在全书审校页查看运行状态。",
-  "review.translationSaved": "译文已保存",
   "review.editTranslation": "编辑译文",
   "common.saving": "保存中…",
   "review.saveTranslation": "保存译文",
@@ -487,7 +481,6 @@ const zhCN = {
     "审校后自动修复并写回正式译文",
   "settings.paragraphAnnotationAlignment": "逐段注释定位",
   "settings.projectSettingsSaved": "项目配置已保存",
-  "settings.finishYamlChanges": "请在高级设置中应用或放弃 YAML 修改。",
   "settings.tokensPerBatch": "每批 Token 预算",
   "settings.tokensPerParagraph": "每段 Token 预算",
   "settings.reviewConcurrency": "审校并发数",
@@ -516,7 +509,6 @@ const zhCN = {
   "style.wholeBookSynopsis": "全书概要",
   "style.noChapterSummariesYetEnableBookUnderstanding":
     "暂无章节摘要",
-  "style.chapterSummarySaved": "章节摘要已保存",
   "style.clickToAddASummary": "点击添加摘要",
   "style.chapterSummary": "第 {chapter} 章摘要",
   "style.saveSummary": "保存摘要",
@@ -632,9 +624,6 @@ const zhCN = {
   "contents.notTranslated": "暂无译名",
   "contents.noEntries": "没有匹配的条目。",
   "contents.search": "搜索原标题或译名",
-  "contents.changedWhileEditing":
-    "标题已被修改，当前草稿已保留，请载入最新版本后再保存。",
-  "contents.loadLatest": "载入最新标题",
   "contents.saved": "标题已保存",
   "modelList.fetch": "获取模型列表",
   "modelList.count": "共 {count} 个可用模型",

@@ -40,13 +40,15 @@ On Desktop, common providers only need an [API key](desktop.md#api-keys) pasted 
 > [!NOTE]
 > **Test connection** sends short live requests that may be billed. On Web, save a new environment-variable name before fetching names or testing.
 
-### Save settings
+### How changes are saved
 
-Changes in **Settings** wait in a bar at the bottom of the page until you choose **Save settings** or **Discard changes**; they are kept while you move between settings sections. A connection is saved when you save it in its dialog. On a project's **Config** tab, use the keys on the right to save, discard, or check model connectivity. Wait for the confirmation before starting a task or exporting; if saving fails, your changes stay on screen so you can retry or discard them.
+Settings and project configuration save as soon as you change them, and the text you edit saves when you stop typing for a few seconds or leave the field. There is no save button; only dialogs, such as the one for a connection, have one.
 
-Less common options, including timeouts, fallback models, token budgets, and concurrency, are in **Settings → Advanced → Global YAML configuration** and in **Advanced YAML** on the project's **Config** tab. YAML is saved separately from the other controls. Until you save or discard it, the other controls are unavailable, and the other way round. See the [configuration reference](../reference/configuration.md).
+If something cannot be saved, Wenyi says why and keeps your edit so you can retry or discard it, even after you move to another page. If the same content was changed in another window, both versions are kept until you choose one. Edits that could not be saved are held in memory only: the browser asks before closing the page, but quitting Desktop discards them.
 
-Leaving Settings or reloading discards unsaved changes. Pause a project before changing its settings; new and resumed tasks use the saved values.
+Less common options, including timeouts, fallback models, token budgets, and concurrency, are in **Settings → Advanced → Global YAML configuration** and in **Advanced YAML** on the project's **Config** tab. YAML saves when you leave the editor. If it is refused, the other controls are unavailable until you correct or discard it. See the [configuration reference](../reference/configuration.md).
+
+Pause a project before changing its settings; new and resumed tasks use the saved values. On the **Config** tab, the key on the right checks model connectivity.
 
 By default, whole-book understanding, polishing, Review, and Autofix are on. **Review can therefore change saved translations**; see [Whole-book Review](#whole-book-review).
 
@@ -65,11 +67,11 @@ Changing pages, closing a Web tab, or hiding Desktop does not stop a task. Sever
 
 ## Proofread translations
 
-Pause the task and open the **Proofread** tab. Click a paragraph to show its actions (or right-click its text), choose **Edit translation**, and then **Save translation**. Save before leaving the tab, reloading, or closing the app; drafts are not saved automatically. A translation deliberately saved as empty counts as complete. If the paragraph changed elsewhere, Wenyi keeps your draft and lets you load the latest translation or keep your draft.
+Pause the task and open the **Proofread** tab. Click a paragraph to show its actions (or right-click its text), and choose **Edit translation**. Your text [saves itself](#how-changes-are-saved); press Ctrl+Enter (⌘+Enter on macOS) to save at once. A translation left empty counts as complete. A paragraph whose edit could not be saved is marked in the text.
 
 Chapters scroll continuously and load only nearby paragraphs, so browser find and select-all do not cover the whole chapter. Use the chapter locator at the side, or **Chapter directory** among the keys on the right, to move between chapters.
 
-- **Revision history** compares earlier versions. **Use as draft** creates a draft; it replaces the translation only after you save. In older projects, the comparison with the initial translation may include later manual or automatic edits.
+- **Revision history** compares earlier versions. **Use this version** puts an earlier version in the editor, where it saves like any other edit; the version it replaces stays in the history. In older projects, the comparison with the initial translation may include later manual or automatic edits.
 - **Precision drafts** shows the three drafts and their synthesis for projects using that mode. The current translation may differ because of later edits or Review.
 - **Chapter directory** searches and filters chapters, and the edit key beside a chapter edits its translated title and linked EPUB contents entries. Edit headings within the text separately. If someone else changed the title, Wenyi shows the latest saved title and keeps your draft.
 
@@ -93,16 +95,16 @@ Importing a new export from the same project lets Anki update existing notes wit
 
 ## Style and synopsis
 
-Open **Library → Style** to edit the style analysis and style guide, or **Library → Summary** to edit the whole-book synopsis and each chapter summary. Choose the edit key on the right to start, then save with the key below it.
+Open **Library → Style** to edit the style analysis and style guide, or **Library → Summary** to edit the whole-book synopsis and each chapter summary. In **Style**, use the edit key on the right to start and finish editing. **Summary** lists every text in order; choose the edit key beside an entry to edit it in place. Both [save themselves](#how-changes-are-saved).
 
-Save before switching tabs; leaving the editor, reloading, or closing the app discards the draft. Editors are read-only while a task runs. Maintain name translations in the glossary, not in the style guide.
+Editors are read-only while a task runs. Maintain name translations in the glossary, not in the style guide.
 
 ## Whole-book Review
 
-Review checks a completed translation for consistency and errors. It can run automatically after translation or, once all chapters are translated, be started with **Run AI review** in **Review record** among the keys on the right of the **Proofread** tab. Save manual drafts first.
+Review checks a completed translation for consistency and errors. It can run automatically after translation or, once all chapters are translated, be started with **Run AI review** in **Review record** among the keys on the right of the **Proofread** tab.
 
 > [!WARNING]
-> Autofix is on by default, so Review can change the saved translation. For suggestions only, turn off **Apply autofixes to the saved translation** on the project's **Config** tab and save it before starting.
+> Autofix is on by default, so Review can change the saved translation. For suggestions only, turn off **Apply autofixes to the saved translation** on the project's **Config** tab before starting.
 
 Turning Autofix off does not undo earlier fixes. If an earlier run was interrupted while writing fixes, resuming may finish writing them first.
 

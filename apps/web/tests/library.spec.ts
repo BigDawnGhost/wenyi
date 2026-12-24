@@ -125,20 +125,60 @@ test("conflicts resolve from the list and writes are disabled during a run", asy
   await expect(panel(page).getByRole("button", { name: "Delete 霧の谷" })).toBeDisabled();
 });
 
-test("style and summary tabs edit only the changed text", async ({ page }) => {
+test("a summary saves itself when its tab is left, and sends only the changed text", async ({ page }) => {
   const api = await openApp(page, { hash: "#/library/summary" });
   await ready(page);
   const summary = sheet(page).getByRole("tabpanel", { name: "Summary" });
-  await summary.getByRole("button", { name: "02 Chapter Two" }).click();
-  await expect(summary.getByRole("region", { name: "Summary text" })).toContainText("官道上的商队");
-  await summary.getByRole("button", { name: "Edit summary" }).click();
+  const digests = () => sent(api, "PUT", `/projects/${pid}/chapter-digests/1`).map((request) => JSON.parse(request.body!));
+  await expect(summary.getByRole("listitem", { name: "Chapter Two" })).toContainText("官道上的商队");
+  await summary.getByRole("button", { name: "Edit summary: Chapter Two" }).click();
   await summary.getByRole("textbox", { name: "Edit summary text" }).fill("A new digest for chapter two.");
-  await summary.getByRole("button", { name: "Save summary" }).click();
-  await expect.poll(() => sent(api, "PUT", `/projects/${pid}/chapter-digests/1`).length).toBe(1);
-  expect(JSON.parse(sent(api, "PUT", `/projects/${pid}/chapter-digests/1`)[0].body!)).toEqual({ digest: "A new digest for chapter two." });
-  expect(sent(api, "PUT", `/projects/${pid}/analysis`)).toHaveLength(0);
+  await expect(summary.getByText("Saves when you stop typing or leave the field")).toBeVisible();
+  expect(digests()).toHaveLength(0);
 
-  await sheet(page).getByRole("tablist", { name: "Library" }).getByRole("tab", { name: "Style" }).click();
+  const tabs = sheet(page).getByRole("tablist", { name: "Library" });
+  await tabs.getByRole("tab", { name: "Style" }).click();
   await expect(page).toHaveURL(/#\/library\/style$/);
-  await expect(sheet(page).getByRole("tabpanel", { name: "Style" })).toContainText("青年向奇幻冒险");
+  await expect.poll(digests).toEqual([{ digest: "A new digest for chapter two." }]);
+  expect(sent(api, "PUT", `/projects/${pid}/analysis`)).toHaveLength(0);
+  await tabs.getByRole("tab", { name: "Summary" }).click();
+  await expect(summary.getByRole("listitem", { name: "Chapter Two" })).toContainText("A new digest for chapter two.");
+});
+
+test("the style analysis saves each field on its own while editing", async ({ page }) => {
+  const api = await openApp(page, { hash: "#/library/style" });
+  await ready(page);
+  const style = sheet(page).getByRole("tabpanel", { name: "Style" });
+  await expect(style).toContainText("青年向奇幻冒险");
+  await sheet(page).getByRole("button", { name: "Edit style analysis" }).click();
+  await style.getByRole("textbox", { name: "Tone" }).fill("Quiet and tense");
+  await style.getByRole("textbox", { name: "Pacing" }).fill("Slow");
+  await sheet(page).getByRole("button", { name: "Finish editing style analysis" }).click();
+  await expect(style.getByRole("textbox")).toHaveCount(0);
+  await expect.poll(() => sent(api, "PUT", `/projects/${pid}/analysis`).length).toBe(2);
+  // The second write carries the first one's change.
+  expect(JSON.parse(sent(api, "PUT", `/projects/${pid}/analysis`)[1].body!).analysis).toMatchObject({ tone: "Quiet and tense", pacing: "Slow" });
+  await page.reload();
+  await expect(style).toContainText("Quiet and tense");
+  await expect(style).toContainText("青年向奇幻冒险");
+});
+
+test("every summary of a long book is reachable in the list", async ({ page }) => {
+  const digests = Array.from({ length: 130 }, (_, index) => ({
+    index, title: `Chapter ${index + 1} with a fairly long descriptive title`, digest: `Digest ${index + 1}. `.repeat(12),
+  }));
+  await openApp(page, {
+    hash: "#/library/summary",
+    overrides: { [`/projects/${pid}/analysis`]: { analysis: { book_synopsis: "The whole book." }, chapter_digests: digests } },
+  });
+  await ready(page);
+  const summary = sheet(page).getByRole("tabpanel", { name: "Summary" });
+  await expect(summary.getByText("The whole book.")).toBeInViewport();
+  const last = summary.getByRole("listitem", { name: /^Chapter 130 / });
+  await expect(last).not.toBeInViewport();
+  await summary.getByRole("list").hover();
+  await page.mouse.wheel(0, 100_000);
+  await expect(last).toBeInViewport({ ratio: 1 });
+  const [card, text] = [await summary.boundingBox(), await last.boundingBox()];
+  expect(text!.y + text!.height).toBeLessThanOrEqual(card!.y + card!.height);
 });

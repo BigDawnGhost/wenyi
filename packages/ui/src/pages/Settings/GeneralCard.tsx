@@ -21,9 +21,9 @@ export function GeneralCard() {
     { value: "system", label: t("theme.system") },
   ];
   return (
-    <SettingsSection id="settings-general" title={t("globalSettings.general.title")} meta={t("globalSettings.general.meta")}>
+    <SettingsSection id="settings-general" title={t("globalSettings.general.title")}>
       <SettingsRows>
-        <SettingsRow label={t("globalSettings.general.language")} description={t("globalSettings.general.languageDesc")} htmlFor={languageId}>
+        <SettingsRow label={t("globalSettings.general.language")} htmlFor={languageId}>
           <Select
             id={languageId}
             label={t("globalSettings.general.language")}
@@ -35,7 +35,7 @@ export function GeneralCard() {
             }}
           />
         </SettingsRow>
-        <SettingsRow label={t("globalSettings.general.theme")} description={t("globalSettings.general.themeDesc")} htmlFor={themeId}>
+        <SettingsRow label={t("globalSettings.general.theme")} htmlFor={themeId}>
           <Select
             id={themeId}
             label={t("globalSettings.general.theme")}

@@ -23,7 +23,7 @@ export function ConnectivityCard({ check, routes }: { check: ModelCheck; routes:
       meta={
         reply
           ? t("projectConfig.checkedAt", { scope: scopeLabel(reply.scope), time: formatAt(reply.at.toISOString(), locale) })
-          : t("projectConfig.connectivityMeta")
+          : undefined
       }
     >
       <div className="config-prefs">

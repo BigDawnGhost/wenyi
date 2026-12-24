@@ -69,17 +69,12 @@ const shell = {
 
   // Create project.
   "shell.create.basics": "Basics",
-  "shell.create.basicsMeta": "Name · Languages · Translation style",
   "shell.create.namePlaceholder": "e.g. The Great Gatsby",
   "shell.create.sameLanguage": "The source and target languages must differ. Change one before creating the project.",
   "shell.create.source": "Source file",
-  "shell.create.sourceMeta": "Parsed after upload",
   "shell.create.dropHint": "Drop the source file here, or choose Browse files",
   "shell.create.removeFile": "Remove the selected file",
-  "shell.create.folderMeta": "Default location",
-  "shell.create.folderChosen": "Custom location",
   "shell.create.workflow": "Workflow",
-  "shell.create.workflowMeta": "Set at creation",
   "shell.create.template": "Strategy template",
 
   // Delete project.
@@ -90,6 +85,19 @@ const shell = {
   "shell.delete.confirm": "Delete",
   "shell.delete.close": "Done",
   "shell.delete.busy": "A task is running. Pause it or wait until it finishes before deleting the project.",
+
+  // Fields that save themselves.
+  "shell.autosave.pause": "Saves when you stop typing or leave the field",
+  "shell.autosave.leave": "Saves when you leave the field",
+  "shell.autosave.failed": "Not saved: {reason}",
+  "shell.autosave.failedAway": "{label} was not saved, but your edit is kept: {reason}",
+  "shell.autosave.discard": "Discard my edit",
+  "shell.autosave.conflict": "This changed elsewhere while you were editing. Your edit is kept; choose which version to use.",
+  "shell.autosave.conflictAway": "{label} changed elsewhere. Your edit is kept; go back to choose which version to use.",
+  "shell.autosave.latest": "Saved version:",
+  "shell.autosave.latestEmpty": "(empty)",
+  "shell.autosave.useLatest": "Use the saved version",
+  "shell.autosave.keepMine": "Use my edit",
 } as const;
 
 export default shell;

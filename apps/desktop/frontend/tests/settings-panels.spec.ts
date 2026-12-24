@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { choose, sent, sheet } from "../../../../packages/ui/tests/e2e/app";
-import { nativeCalls, openDesktop } from "./desktop";
+import { desktopFixtures, nativeCalls, openDesktop, origin } from "./desktop";
 
 const sections = (page: Page) => page.getByRole("navigation", { name: "Settings navigation" });
 const section = (page: Page, name: string) => sheet(page).getByRole("region", { name, exact: true });
@@ -51,27 +51,145 @@ test("Models & connections lists the credential rows the host keeps", async ({ p
   expect(api.requests.some((request) => request.path.endsWith("/secret"))).toBe(false);
 });
 
-test("PDF carries the MinerU key and the BabelDOC plugin with its licence", async ({ page }) => {
+test("A provider key is replaced with Enter and focus stays on its row", async ({ page }) => {
+  const api = await openDesktop(page, {
+    hash: "#/settings/providers",
+    overrides: {
+      "/settings/models/list": { ok: true, category: null, models: ["deepseek-flash"] },
+      "/desktop/credentials/deepseek": (desktopFixtures["/desktop/credentials"] as Record<string, unknown>).deepseek,
+    },
+  });
+  const deepseek = section(page, "Models & connections").getByRole("group", { name: "DeepSeek" });
+  const toggle = deepseek.getByRole("button", { name: /Configured/ });
+  const replace = deepseek.getByRole("button", { name: "Replace key" });
+  await toggle.click();
+  await replace.click();
+  await page.keyboard.press("Escape");
+  await expect(replace).toBeFocused();
+
+  await replace.click();
+  await page.keyboard.type("fixture-key");
+  expect(sent(api, "PUT", "/desktop/credentials")).toEqual([]);
+  await page.keyboard.press("Enter");
+  await expect(toggle).toBeFocused();
+  await expect(deepseek.getByRole("textbox")).toHaveCount(0);
+  expect(sent(api, "PUT", "/desktop/credentials/deepseek").map((request) => JSON.parse(request.body!)))
+    .toEqual([{ mode: "manual", secret: "fixture-key" }]);
+});
+
+const mineruPath = "/desktop/external-credentials/mineru";
+const savedKey = { ...(desktopFixtures[mineruPath] as object), storage: "system", available: true };
+
+/** Answer MinerU key writes like the credential store and record them. */
+async function mineruWrites(page: Page, fail = 0) {
+  const writes: unknown[] = [];
+  await page.route(`${origin}${mineruPath}`, async (route) => {
+    if (route.request().method() !== "PUT") return route.fallback();
+    const body = route.request().postDataJSON() as { clear?: boolean };
+    writes.push(body);
+    if (writes.length <= fail) return route.fulfill({ status: 503, json: { detail: "vault locked" } });
+    return route.fulfill({ json: body.clear ? desktopFixtures[mineruPath] : savedKey });
+  });
+  return writes;
+}
+
+test("The MinerU key is saved with Enter only, and a failed save can be sent again", async ({ page }) => {
   await openDesktop(page, { hash: "#/settings/pdf" });
+  const writes = await mineruWrites(page, 1);
   const pdf = section(page, "PDF");
-  await expect(pdf.getByRole("textbox", { name: "MinerU API key" })).toBeVisible();
+  const field = pdf.getByRole("textbox", { name: "MinerU API key" });
+  await field.fill("fixture-key");
+  // Leaving the field keeps the draft and writes nothing.
+  await field.blur();
+  await field.focus();
+  await page.keyboard.press("Enter");
+  await expect(pdf.getByRole("alert")).toHaveText("The key could not be saved. Press Enter to try again.");
+  await expect(field).toHaveValue("fixture-key");
+  await expect(field).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(pdf.getByText("Configured", { exact: true })).toBeVisible();
+  await expect(field).toHaveCount(0);
+  await expect(pdf.getByRole("button", { name: "Replace key" })).toBeFocused();
+  expect(writes).toEqual([{ secret: "fixture-key" }, { secret: "fixture-key" }]);
+});
+
+test("A stored MinerU key can be replaced or removed without being shown", async ({ page }) => {
+  const api = await openDesktop(page, { hash: "#/settings/pdf", overrides: { [mineruPath]: savedKey } });
+  const writes = await mineruWrites(page);
+  const pdf = section(page, "PDF");
+  const replace = pdf.getByRole("button", { name: "Replace key" });
+  const field = pdf.getByRole("textbox", { name: "MinerU API key" });
+  await replace.click();
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue("");
+  await page.keyboard.press("Escape");
+  await expect(field).toHaveCount(0);
+  await expect(replace).toBeFocused();
+  expect(writes).toEqual([]);
+
+  await replace.click();
+  await pdf.getByRole("button", { name: "Remove key" }).click();
+  await expect(pdf.getByRole("button", { name: "Remove key" })).toHaveCount(0);
+  await expect(field).toBeFocused();
+  expect(writes).toEqual([{ clear: true }]);
+  expect(sent(api, "GET", `${mineruPath}/secret`)).toEqual([]);
+});
+
+test("A MinerU key from the environment is named and cannot be edited here", async ({ page }) => {
+  await openDesktop(page, {
+    hash: "#/settings/pdf",
+    overrides: { [mineruPath]: { ...savedKey, mode: "environment", storage: null } },
+  });
+  const pdf = section(page, "PDF");
+  await expect(pdf.getByText("Uses the environment variable MINERU_API_KEY.")).toBeVisible();
+  await expect(pdf.getByText("Configured", { exact: true })).toBeVisible();
+  await expect(pdf.getByRole("textbox")).toHaveCount(0);
+  await expect(pdf.getByRole("button", { name: "Replace key" })).toHaveCount(0);
+});
+
+test("The BabelDOC plugin is its own card with its licence", async ({ page }) => {
+  await openDesktop(page, { hash: "#/settings/pdf" });
   // The plugin keeps its separate licence beside its name.
-  await expect(pdf.getByRole("heading", { level: 3, name: "BabelDOC plugin AGPL-3.0-only" })).toBeVisible();
-  await expect(pdf.getByRole("status").filter({ hasText: "Disabled" })).toBeVisible();
-  await expect(pdf.getByRole("button", { name: "Enable and download" })).toBeEnabled();
+  const plugin = section(page, "BabelDOC plugin AGPL-3.0-only");
+  await expect(plugin.getByRole("heading", { level: 2, name: "BabelDOC plugin AGPL-3.0-only" })).toBeVisible();
+  await expect(plugin.getByRole("status").filter({ hasText: "Disabled" })).toBeVisible();
+  await expect(plugin.getByRole("button", { name: "Enable and download" })).toBeEnabled();
 });
 
 test("Diagnostics and About open as their own sections", async ({ page }) => {
-  await openDesktop(page, { hash: "#/settings" });
+  await openDesktop(page, { hash: "#/settings", native: { desktop_diagnostics_detail: null } });
   await openSection(page, "Diagnostics and feedback");
   const diagnostics = section(page, "Diagnostics and feedback");
-  await expect(diagnostics).toContainText("Log folder: /tmp/wenyi-fixture/logs");
-  await expect(diagnostics).toContainText("Stored: 2.0 MiB");
-  expect((await nativeCalls(page)).some((call) => call.command === "desktop_diagnostics_status")).toBe(true);
+  await expect(diagnostics).toContainText("/tmp/wenyi-fixture/logs");
+  await expect(diagnostics).toContainText("2.0 MiB of 200 MiB used");
+  await expect(diagnostics.getByRole("button", { name: "Export diagnostic report" })).toBeEnabled();
+  await diagnostics.getByRole("switch", { name: "Detailed logging" }).click();
+  await expect.poll(() => nativeCalls(page, "desktop_diagnostics_detail"))
+    .toEqual([{ command: "desktop_diagnostics_detail", args: { enabled: true } }]);
 
   await openSection(page, "About");
   const updates = section(page, "Desktop updates");
   await expect(updates).toContainText("Current version: 0.9.0");
   await expect(updates.getByRole("button", { name: "Check for updates" })).toBeEnabled();
   await expect(page).toHaveURL(/#\/settings\/updates$/);
+});
+
+test("A key that is typed but not saved holds back installing an update", async ({ page }) => {
+  await openDesktop(page, {
+    hash: "#/settings/pdf",
+    native: { desktop_update_status: { currentVersion: "0.9.0", mode: "automatic", phase: "ready", version: "1.0.0", downloaded: 1 } },
+  });
+  const field = section(page, "PDF").getByRole("textbox", { name: "MinerU API key" });
+  await field.fill("fixture-key");
+  await openSection(page, "About");
+  const updates = section(page, "Desktop updates");
+  const install = updates.getByRole("button", { name: "Install and restart" });
+  await expect(updates).toContainText("Save or discard configuration and credential edits");
+  await expect(install).toBeDisabled();
+
+  await openSection(page, "PDF");
+  await field.fill("");
+  await openSection(page, "About");
+  await expect(install).toBeEnabled();
+  await expect(updates).not.toContainText("Save or discard configuration and credential edits");
 });

@@ -180,7 +180,6 @@ export function ObservedProfiles({ profiles, usageEvents = 0 }: { profiles: Obse
     <section className="obs-card" aria-label={t("overview.observedTitle")}>
       <div className="obs-head">
         <h2 className="card__title">{t("overview.observedTitle")}</h2>
-        <span className="text-caption text-muted">{t("overview.observedSource")}</span>
       </div>
       {usageEvents >= EVENT_LIMIT ? (
         <p className="obs-note">{t("overview.observedCapped", { count: EVENT_LIMIT })}</p>

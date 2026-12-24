@@ -32,7 +32,6 @@ const overview = {
   "overview.runValue": "{duration} · {status}",
   "overview.noRuns": "No runs recorded yet.",
   "overview.observedTitle": "Model calls",
-  "overview.observedSource": "From model usage events",
   "overview.observedEmpty": "No model calls observed yet.",
   "overview.observedCapped":
     "Counted from the newest {count} model calls in the event log; earlier calls are not included.",

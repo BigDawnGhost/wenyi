@@ -1,8 +1,12 @@
-/* Settings cards shared by the global settings page, the project config page and host sections:
-   label / description on the left, control on the right, hairline between sibling rows. */
-.settings-section__aside { margin-left: auto; justify-content: flex-end; }
+/* Settings cards shared by the global settings page and host sections: label / description on
+   the left, controls on the right, hairline between sibling rows. */
+.settings-section > .ov-usage__head { padding-top: var(--space-2-5); }
+.settings-section .card__title { gap: var(--space-2); font-weight: var(--weight-semibold); }
+.settings-section > .ov-usage__body { padding-top: var(--space-2); }
 
-.settings-rows { --settings-row-pad-y: var(--space-2-5); display: flex; flex-direction: column; }
+/* Every row is at least one small control tall, so rows with and without a control keep one
+   rhythm. The slack that leaves above the first and below the last label is pulled back. */
+.settings-rows { --settings-row-pad-y: var(--space-2-5); display: flex; flex-direction: column; margin-block: calc(-1 * var(--space-1)); }
 .settings-row {
   position: relative;
   display: flex;
@@ -18,9 +22,12 @@
    wash extends back over that cancelled side so its hover highlight stays symmetric. */
 .settings-row:first-child { padding-top: 0; }
 .settings-row:last-child { padding-bottom: 0; border-bottom: 0; }
-.settings-row__text { flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; gap: var(--space-0-5); }
+.settings-row__text { flex: 1 1 200px; min-width: 0; min-height: var(--control-height-sm); display: flex; flex-direction: column; justify-content: center; gap: var(--space-0-5); }
 .settings-row__label { font-size: var(--font-size-sm); font-weight: var(--weight-medium); line-height: var(--leading-5); color: var(--text-primary); }
-.settings-row__desc { font-size: var(--font-size-xs); line-height: var(--leading-5); color: var(--text-faint); }
+.settings-row__desc { font-size: var(--font-size-xs); line-height: var(--leading-5); color: var(--text-faint); overflow-wrap: anywhere; }
+.settings-row__desc[data-selectable], .settings-row__desc [data-selectable] { user-select: text; }
+.settings-row__actions { flex: none; max-width: 100%; justify-content: flex-end; }
+.settings-row__detail { flex: 1 0 100%; min-width: 0; display: flex; flex-direction: column; gap: var(--space-2); }
 .settings-row__control { flex: none; width: var(--width-select); max-width: 100%; }
 .settings-row__control .select__trigger { height: var(--control-height-sm); font-size: var(--font-size-xs); }
 .settings-row--toggle { cursor: pointer; }
@@ -40,21 +47,6 @@
 .settings-row--toggle:last-child::before { bottom: calc(-1 * var(--settings-row-pad-y)); }
 .settings-row--toggle:not([data-disabled="true"]):hover::before { background-color: var(--surface-hover); }
 .settings-row--toggle .checkbox { flex: none; }
-
-/* Subheading that splits a long card into groups. */
-.settings-group-header { padding-top: var(--space-1); }
-.settings-group-header__title {
-  margin: 0;
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  font-size: var(--font-size-xs);
-  font-weight: var(--weight-semibold);
-  line-height: var(--leading-5);
-  letter-spacing: var(--tracking-wide);
-  color: var(--text-primary);
-}
 
 @media (prefers-reduced-motion: reduce) {
   .settings-row--toggle::before { transition: none; }

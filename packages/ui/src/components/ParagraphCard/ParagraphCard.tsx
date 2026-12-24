@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useActiveProjectId } from "../../hooks/useActiveProject";
+import { useHeldDraft, useStartDraft } from "../../hooks/useAutosave";
 import { useI18n } from "../../i18n";
 import { issueTypeLabel, type ChapterIssue } from "../../model/review";
 import type { ReaderSegment } from "../../model/types";
@@ -8,7 +10,7 @@ import { copyWithToast } from "./clipboard";
 import { ParagraphDrafts } from "./ParagraphDrafts";
 import { ParagraphEditor } from "./ParagraphEditor";
 import { ParagraphHistory } from "./ParagraphHistory";
-import { useParagraphEdit } from "./useParagraphEdit";
+import { paragraphDraftKey } from "./useParagraphEdit";
 import "./ParagraphCard.css";
 
 type Option = "edit" | "history" | "drafts" | "issue";
@@ -56,7 +58,9 @@ export function ParagraphCard({
   const [menu, setMenu] = useState<{ x: number; y: number; selection: string } | null>(null);
   const pendingOption = useRef<Option | null>(null);
   const copiedTimer = useRef<number | undefined>(undefined);
-  const edit = useParagraphEdit(chapterIndex, segment, onRefresh);
+  const draftKey = paragraphDraftKey(useActiveProjectId(), chapterIndex, segment.index);
+  const startDraft = useStartDraft();
+  const unsaved = useHeldDraft(draftKey);
   const closeMenu = useCallback(() => setMenu(null), []);
 
   const untranslated = segment.target === null;
@@ -65,20 +69,18 @@ export function ParagraphCard({
   const position = segment.position + 1;
 
   // Every fresh expansion starts on the most relevant action for this paragraph, unless a menu
-  // item asked for a specific one.
+  // item asked for a specific one. An edit that could not be saved comes first.
   useEffect(() => {
     if (!open) return;
-    const next = pendingOption.current ?? (issues.length > 0 ? "issue" : inspectable ? "history" : "edit");
+    const next = pendingOption.current ?? (unsaved ? "edit" : issues.length > 0 ? "issue" : inspectable ? "history" : "edit");
     pendingOption.current = null;
-    if (next === "edit") edit.begin();
     setOption(next);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   useEffect(() => () => window.clearTimeout(copiedTimer.current), []);
 
-  const selectOption = (next: Option, draft?: string) => {
-    if (next === "edit") edit.begin(draft);
+  const selectOption = (next: Option) => {
     setOption(next);
     if (!open) {
       pendingOption.current = next;
@@ -196,6 +198,12 @@ export function ParagraphCard({
         </div>
       ) : null}
 
+      {unsaved && !(open && option === "edit") ? (
+        <button type="button" className="bc-issue-strip bc-unsaved" onClick={() => selectOption("edit")}>
+          {t("workbench.card.unsaved")}
+        </button>
+      ) : null}
+
       {open ? (
         <div className="bc-drawer">
           <div className="bc-opts">
@@ -210,7 +218,9 @@ export function ParagraphCard({
           </div>
 
           <div className="bc-panel">
-            {option === "edit" ? <ParagraphEditor segment={segment} edit={edit} targetLang={targetLang} blocked={blocked} /> : null}
+            {option === "edit" ? (
+              <ParagraphEditor chapterIndex={chapterIndex} segment={segment} targetLang={targetLang} blocked={blocked} onRefresh={onRefresh} />
+            ) : null}
 
             {option === "issue"
               ? issues.length === 0
@@ -234,7 +244,14 @@ export function ParagraphCard({
                 chapterIndex={chapterIndex}
                 segment={segment}
                 targetLang={targetLang}
-                onUse={blocked === null ? (text) => selectOption("edit", text) : undefined}
+                onUse={
+                  blocked === null
+                    ? (text) => {
+                        startDraft(draftKey, segment.target, text);
+                        selectOption("edit");
+                      }
+                    : undefined
+                }
               />
             ) : null}
 

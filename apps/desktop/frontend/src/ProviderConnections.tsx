@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@wenyi/ui/api";
 import {
@@ -6,13 +6,14 @@ import {
 } from "@wenyi/ui/connections";
 import { useI18n } from "@wenyi/ui/i18n";
 import type { ConnectionListProps } from "@wenyi/ui/platform";
-import { Button, Input, Notice, UiIcon } from "@wenyi/ui/primitives";
-import { SettingsGroupHeader } from "@wenyi/ui/settings";
+import { Button, Notice, UiIcon } from "@wenyi/ui/primitives";
+import { SettingsSection } from "@wenyi/ui/settings";
 import { toast } from "@wenyi/ui/toast";
 import { credentialQuery, saveCredential, type CredentialStatus } from "./credentials";
 import { useDesktopI18n } from "./i18n";
+import { KeyConfigured, KeyEntry } from "./KeyEntry";
 import { openProviderConsole } from "./providerConsole";
-import { guardCredentialWrite, updateCredentialSafety } from "./updateSafety";
+import { guardCredentialWrite } from "./updateSafety";
 
 type Connection = { id: string; kind: string; saved: boolean };
 
@@ -20,19 +21,8 @@ const modelsOf = (llm: ConnectionListProps["llm"], connection: string) =>
   Object.keys(object(llm.models)).map(splitModelRef)
     .filter(ref => ref.provider === connection).map(ref => ref.model);
 
-/** The "press Enter" mark on the key field's submit key. */
-function EnterMark() {
-  return (
-    <svg className="icon icon--sm" viewBox="0 0 24 24" aria-hidden="true" focusable="false"
-      stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" fill="none">
-      <path d="m9 10-5 5 5 5" />
-      <path d="M20 4v7a4 4 0 0 1-4 4H4" />
-    </svg>
-  );
-}
-
 /**
- * Connections on a host that keeps API keys itself: hosted services take a key in
+ * Connection cards of a host that keeps API keys itself: hosted services take a key in
  * their own row, everything else goes through the full editor.
  */
 export function ProviderConnections(props: ConnectionListProps) {
@@ -65,9 +55,8 @@ export function ProviderConnections(props: ConnectionListProps) {
       saving={saving} onSaving={setSaving} onSaved={setLatest} />
   ));
   return (
-    <div className="connection-list">
-      <div className="connection-group">
-        <h3 className="sr-only">{t("connections.hosted")}</h3>
+    <>
+      <SettingsSection id="settings-providers" title={shared("globalSettings.providers.title")}>
         {credentials.error && (
           <Notice>
             <span>{errorMessage(credentials.error, shared)}</span>{" "}
@@ -77,15 +66,14 @@ export function ProviderConnections(props: ConnectionListProps) {
         )}
         <StaleStages {...props} disabled={disabled || saving} statuses={credentials.data} latest={latest} />
         <div className="connection-rows">{rows(hosted)}</div>
-      </div>
-      <div className="connection-group">
-        <SettingsGroupHeader actions={addButton}>{t("connections.custom")}</SettingsGroupHeader>
+      </SettingsSection>
+      <SettingsSection id="settings-custom-providers" title={t("connections.custom")} actions={addButton}>
         <div className="connection-rows">
           {custom.length ? rows(custom)
             : <p className="settings-provider-empty">{t("connections.customHelp")}</p>}
         </div>
-      </div>
-    </div>
+      </SettingsSection>
+    </>
   );
 }
 
@@ -167,12 +155,6 @@ function ConnectionRow({
   // A key being saved keeps its field even after the new connection is registered.
   const entering = pending || replacing || (!ready && !loading);
   const open = expanded && ready && !entering;
-  const typed = key !== "";
-  useEffect(() => {
-    const draft = Symbol("connection-key");
-    updateCredentialSafety(draft, typed);
-    return () => updateCredentialSafety(draft, false);
-  }, [typed]);
   useEffect(() => {
     if (!focus) return;
     ({ toggle, replace: replaceButton, input })[focus].current?.focus();
@@ -223,10 +205,7 @@ function ConnectionRow({
     if (choose && result.models.length) setPicker({ listing: result.models });
     else setFocus("toggle");
   };
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    const secret = key.trim();
-    if (!secret || saving || disabled) return;
+  const submit = async (secret: string) => {
     setPending(true);
     onSaving(true);
     setError(undefined);
@@ -253,18 +232,18 @@ function ConnectionRow({
   const summary = name === undefined && provider.base_url ? String(provider.base_url)
     : models.length > 1 ? t("connections.modelCount", { count: models.length })
       : models[0] ?? t("connections.noModels");
+  const session = status?.available && status.storage === "session";
   const note = unverified ? t("connections.unverified", { reason: unverified })
     : status?.mode === "environment" && status.available
       ? t("connections.environment", { name: status.environment || "" })
-      : status?.storage === "session" ? t("credentials.sessionHelp") : undefined;
-  const errorId = `${field}-error`;
+      : session ? t("credentials.sessionHelp") : undefined;
   return (
     <div ref={row} role="group" aria-labelledby={`${field}-name`} className="connection-row"
       data-open={open ? "true" : undefined}>
       <div className="connection-row__head">
         <div className="connection-row__name">
           <ProviderLogo kind={kind} />
-          <h4 id={`${field}-name`} className="connection-row__title">{label}</h4>
+          <h3 id={`${field}-name`} className="connection-row__title">{label}</h3>
           {entering && name !== undefined && !provider.base_url && (
             <button type="button" className="connection-row__link"
               aria-label={`${t("connections.getKey")}: ${name}`} onClick={() => void openConsole()}>
@@ -274,34 +253,12 @@ function ConnectionRow({
           {entering && saved && !replacing && !pending && edit}
         </div>
         {entering ? (
-          <div className="connection-row__entry">
-            <p role="status" className="desktop-hint">{pending && t("connections.verifying")}</p>
-            <form className="connection-key" onSubmit={event => void submit(event)}>
-              <div className="connection-key__field">
-                <Input ref={input} type="password" autoComplete="off" spellCheck={false}
-                  className="connection-key__input"
-                  aria-label={t("connections.keyOf", { name: label })} placeholder={t("connections.paste")}
-                  value={key} readOnly={pending} disabled={disabled && !saving}
-                  aria-invalid={error ? true : undefined} aria-describedby={error ? errorId : undefined}
-                  aria-busy={pending || undefined}
-                  onChange={event => { setKey(event.target.value); setError(undefined); }}
-                  onKeyDown={event => { if (event.key === "Escape" && replacing && !pending) cancel(); }} />
-                {key.trim() && (
-                  <button type="submit" className="icon-button connection-key__submit"
-                    disabled={saving || disabled} aria-busy={pending || undefined}
-                    aria-label={t("connections.saveKey", { name: label })}>
-                    <EnterMark />
-                  </button>
-                )}
-              </div>
-              {error && <span id={errorId} role="alert" className="connection-key__error">{error}</span>}
-            </form>
-            {replacing && (
-              <Button size="sm" variant="ghost" disabled={pending} onClick={cancel}>
-                {t("connections.cancel")}
-              </Button>
-            )}
-          </div>
+          <KeyEntry name={label} inputRef={input}
+            value={key} onValue={value => { setKey(value); setError(undefined); }}
+            pending={pending && t("connections.verifying")} error={error}
+            disabled={disabled && !saving} locked={saving || disabled}
+            onSubmit={secret => void submit(secret)}
+            onCancel={replacing ? cancel : undefined} />
         ) : ready && (
           <button ref={toggle} type="button" id={`connection-toggle-${id}`} className="connection-row__toggle"
             aria-expanded={open} aria-controls={open ? `${field}-panel` : undefined}
@@ -309,11 +266,7 @@ function ConnectionRow({
             onClick={() => setExpanded(!open)}>
             <span id={`${field}-state`} className="connection-row__state">
               <span className="connection-row__summary">{summary}</span>
-              {name !== undefined && (
-                <span className="connection-row__configured">
-                  <UiIcon name="check" className="icon--sm" />{t("connections.configured")}
-                </span>
-              )}
+              {name !== undefined && <KeyConfigured />}
             </span>
             <UiIcon name="chevron-down" className="icon--sm connection-row__chevron" />
           </button>
@@ -327,11 +280,11 @@ function ConnectionRow({
             </ul>
             <div className="connection-row__actions">
               {name !== undefined && (
-                // A plain recipe button: focus returns here when a replacement is canceled.
-                <button ref={replaceButton} type="button" className="button button--ghost button--sm"
-                  disabled={disabled} onClick={() => { setReplacing(true); setFocus("input"); }}>
+                // Focus returns here when a replacement is canceled.
+                <Button ref={replaceButton} size="sm" disabled={disabled}
+                  onClick={() => { setReplacing(true); setFocus("input"); }}>
                   {t("connections.replaceKey")}
-                </button>
+                </Button>
               )}
               <Button size="sm" disabled={disabled} onClick={() => setPicker({})}>
                 {t("connections.chooseModels")}
@@ -339,7 +292,9 @@ function ConnectionRow({
               {edit}
             </div>
           </div>
-          {note && <p role="status" className="desktop-hint">{note}</p>}
+          {note && (
+            <p role="status" className="desktop-hint" data-tone={unverified || session ? "warning" : undefined}>{note}</p>
+          )}
         </div>
       )}
       {picker && (

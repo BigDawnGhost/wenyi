@@ -281,7 +281,6 @@ export function CreateProjectPanel({
         <section className="card ov-usage create-card">
           <div className="ov-usage__head">
             <h3 className="card__title">{t("shell.create.basics")}</h3>
-            <span className="card__meta">{t("shell.create.basicsMeta")}</span>
           </div>
           <div className="ov-usage__body">
             <div className="create-field">
@@ -332,7 +331,6 @@ export function CreateProjectPanel({
         <section className="card ov-usage create-card">
           <div className="ov-usage__head">
             <h3 className="card__title">{t("shell.create.source")}</h3>
-            <span className="card__meta">{t("shell.create.sourceMeta")}</span>
           </div>
           <div className="ov-usage__body">
             <input
@@ -412,7 +410,6 @@ export function CreateProjectPanel({
           <section className="card ov-usage create-card">
             <div className="ov-usage__head">
               <h3 className="card__title">{t("createProject.location")}</h3>
-              <span className="card__meta">{folder ? t("shell.create.folderChosen") : t("shell.create.folderMeta")}</span>
             </div>
             <div className="ov-usage__body">
               <div className="create-location">
@@ -448,7 +445,6 @@ export function CreateProjectPanel({
         <section className="card ov-usage create-card">
           <div className="ov-usage__head">
             <h3 className="card__title">{t("shell.create.workflow")}</h3>
-            <span className="card__meta">{t("shell.create.workflowMeta")}</span>
           </div>
           <div className="ov-usage__body">
             {templateList.length > 1 ? (

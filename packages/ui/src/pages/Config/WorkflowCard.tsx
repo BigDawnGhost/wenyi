@@ -14,7 +14,7 @@ export function WorkflowCard({ editor, disabled }: { editor: ConfigEditor; disab
   const precision = isPrecisionMode(editor.effective);
   const academic = pipeline.prompt_genre === "academic";
   return (
-    <ConfigCard title={t("projectConfig.workflow")} meta={t("projectConfig.workflowMeta")}>
+    <ConfigCard title={t("projectConfig.workflow")}>
       <div className="config-prefs">
         {WORKFLOW_FLAGS.map((flag) => {
           const locked = flag === "polish" && precision;
@@ -39,7 +39,7 @@ export function WorkflowCard({ editor, disabled }: { editor: ConfigEditor; disab
         <div className="config-pref-row">
           <span className="config-pref-row__text">
             <span>{t("projectConfig.translationMode")}</span>
-            <span className="config-pref-row__hint">{t("projectConfig.modeLocked")}</span>
+            <span className="config-pref-row__hint">{t("projectConfig.fixedAtCreation")}</span>
           </span>
           <span className="config-pref-row__value">
             {t(precision ? "createProject.precisionMode" : "projectConfig.mode.standard")}
@@ -48,7 +48,7 @@ export function WorkflowCard({ editor, disabled }: { editor: ConfigEditor; disab
         <div className="config-pref-row">
           <span className="config-pref-row__text">
             <span>{t("settings.currentStyle")}</span>
-            <span className="config-pref-row__hint">{t("settings.promptGenreLocked")}</span>
+            <span className="config-pref-row__hint">{t("projectConfig.fixedAtCreation")}</span>
           </span>
           <span className="config-pref-row__value">
             {t(academic ? "createProject.academicGenre" : "createProject.literaryGenre")}

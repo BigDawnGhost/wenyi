@@ -3,36 +3,25 @@ import type en from "../en/globalSettings";
 /** Simplified Chinese for the "globalSettings" area; must cover every English key. */
 const globalSettings = {
   "globalSettings.title": "设置",
-  "globalSettings.subtitle": "全局界面偏好与默认配置",
   "globalSettings.loading": "正在加载设置…",
   "globalSettings.notLoaded": "设置尚未加载。",
   "globalSettings.loadFailed": "无法加载全局设置。",
   "globalSettings.hostFailed": "此设置分区无法加载。",
-  "globalSettings.globalDefault": "全局默认",
-  "globalSettings.unsaved": "未保存",
   "globalSettings.conflictReloaded": "设置已在别处被修改，已载入最新设置。你的修改仍保留，请检查后再次保存。",
-  "globalSettings.yamlConflict": "设置已在别处被修改，已载入最新设置。你的 YAML 仍保留：放弃修改可查看最新设置，再次保存将替换它们。",
-  "globalSettings.formBlocked": "请先在「高级」中保存或放弃 YAML 修改，再修改这些设置。",
-  "globalSettings.discard": "放弃修改",
-  "globalSettings.save": "保存配置",
+  "globalSettings.formBlocked": "「高级」中的 YAML 有未能保存的修改，处理后才能更改这些设置。",
+  "globalSettings.openAdvanced": "前往「高级」",
 
   "globalSettings.general.title": "通用",
-  "globalSettings.general.meta": "本机生效",
   "globalSettings.general.language": "界面语言",
-  "globalSettings.general.languageDesc": "切换界面显示语言，立即生效",
   "globalSettings.general.theme": "界面主题",
-  "globalSettings.general.themeDesc": "切换浅色 / 深色 / 跟随系统，立即生效",
 
   "globalSettings.export.title": "导出偏好",
-  "globalSettings.export.orderDesc": "双语导出中译文与原文的先后顺序",
 
   "globalSettings.providers.title": "模型与接口",
-  "globalSettings.providers.envMeta": "API Key 从服务器环境变量读取",
   "globalSettings.providers.empty": "尚未添加提供商连接。添加 API 连接后可配置模型注册表与凭证。",
   "globalSettings.providers.add": "添加 API 连接",
   "globalSettings.providers.keyEnvLabel": "API Key",
   "globalSettings.providers.defaultEnv": "提供商默认变量",
-  "globalSettings.providers.blocked": "请先保存或放弃其他未保存的修改，再编辑连接。",
   "globalSettings.providers.listLabel": "API 连接",
 
   "globalSettings.stageModels.title": "各阶段模型",
@@ -56,10 +45,8 @@ const globalSettings = {
   "globalSettings.workflow.reviewAutofix": "自动修复到已保存译文",
   "globalSettings.workflow.annotation": "段落注释对齐",
   "globalSettings.workflow.fixRounds": "审校修订轮次上限",
-  "globalSettings.workflow.fixRoundsDesc": "审校发现问题后在影子译文上修订并复审的最多轮数（0–4）",
 
   "globalSettings.pdf.title": "PDF",
-  "globalSettings.pdf.meta": "解析后端",
   "globalSettings.pdf.backend": "PDF 解析后端",
   "globalSettings.pdf.mineruEnv": "MinerU 需在服务器环境变量 MINERU_API_KEY 中配置。",
   "globalSettings.pdf.noBackends": "后端未提供 PDF 解析器。",
@@ -67,10 +54,7 @@ const globalSettings = {
   "globalSettings.advanced.title": "高级",
   "globalSettings.advanced.yamlLabel": "全局 YAML 配置",
   "globalSettings.advanced.placeholder": "在此编辑全局 YAML 配置。",
-  "globalSettings.advanced.blocked": "请先保存或放弃上方的修改，再编辑 YAML。",
-
-  "globalSettings.saveBar.label": "未保存的修改",
-  "globalSettings.saveBar.count": "有 {count} 项未保存的修改",
+  "globalSettings.advanced.blocked": "有设置未能保存，处理后才能编辑 YAML。",
 
   "globalSettings.provider.addTitle": "添加 API 连接",
   "globalSettings.provider.editTitle": "编辑 API 连接 {id}",

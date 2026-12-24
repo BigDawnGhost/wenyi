@@ -72,12 +72,12 @@ export function registerPerformanceTests(open: OpenHost) {
     await card(count).click();
     const last = items.last();
     await last.getByRole("button", { name: "Edit translation", exact: true }).click();
-    const field = last.getByLabel("Translation draft");
+    const field = last.getByLabel("Translation", { exact: true });
     await expect(field).toHaveValue(`Long paragraph ${count - 1}`);
     const openMs = Date.now() - openStart;
     const inputStart = Date.now();
-    await field.fill("Unsaved mixed draft 草稿");
-    await expect(field).toHaveValue("Unsaved mixed draft 草稿");
+    await field.fill("Mixed edit 草稿");
+    await expect(field).toHaveValue("Mixed edit 草稿");
     const inputMs = Date.now() - inputStart;
 
     const longTasks = await page.evaluate(() => (window as unknown as { __longTasks: number[] }).__longTasks);

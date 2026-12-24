@@ -1,38 +1,27 @@
 /** Messages of the "globalSettings" area. Every key starts with "globalSettings.". */
 const globalSettings = {
   "globalSettings.title": "Settings",
-  "globalSettings.subtitle": "Global preferences and defaults",
   "globalSettings.loading": "Loading settings…",
   "globalSettings.notLoaded": "The settings are not loaded yet.",
   "globalSettings.loadFailed": "Could not load the global settings.",
   "globalSettings.hostFailed": "This settings section could not be loaded.",
-  "globalSettings.globalDefault": "Global default",
-  "globalSettings.unsaved": "Unsaved",
   "globalSettings.conflictReloaded":
     "These settings were changed elsewhere and have been reloaded. Your edits are kept; review them and save again.",
-  "globalSettings.yamlConflict":
-    "These settings were changed elsewhere and have been reloaded. Your YAML is kept: discard it to see the latest settings, or save again to replace them.",
-  "globalSettings.formBlocked": "Save or discard your YAML changes in Advanced before changing these settings.",
-  "globalSettings.discard": "Discard changes",
-  "globalSettings.save": "Save settings",
+  "globalSettings.formBlocked":
+    "The YAML in Advanced has changes that could not be saved. Finish them before changing these settings.",
+  "globalSettings.openAdvanced": "Open Advanced",
 
   "globalSettings.general.title": "General",
-  "globalSettings.general.meta": "This device",
   "globalSettings.general.language": "Interface language",
-  "globalSettings.general.languageDesc": "Changes the interface language immediately",
   "globalSettings.general.theme": "Theme",
-  "globalSettings.general.themeDesc": "Light, dark or follow the system; applies immediately",
 
   "globalSettings.export.title": "Export preferences",
-  "globalSettings.export.orderDesc": "Which text comes first in bilingual exports",
 
   "globalSettings.providers.title": "Models & connections",
-  "globalSettings.providers.envMeta": "API keys come from server environment variables",
   "globalSettings.providers.empty": "No provider connections yet. Add an API connection to register models and credentials.",
   "globalSettings.providers.add": "Add API connection",
   "globalSettings.providers.keyEnvLabel": "API key",
   "globalSettings.providers.defaultEnv": "provider default variable",
-  "globalSettings.providers.blocked": "Save or discard your other unsaved changes before editing connections.",
   "globalSettings.providers.listLabel": "API connections",
 
   "globalSettings.stageModels.title": "Stage models",
@@ -56,10 +45,8 @@ const globalSettings = {
   "globalSettings.workflow.reviewAutofix": "Apply autofixes to the saved translation",
   "globalSettings.workflow.annotation": "Annotation alignment",
   "globalSettings.workflow.fixRounds": "Review revision rounds",
-  "globalSettings.workflow.fixRoundsDesc": "Most rounds of shadow revision and re-review after the review finds issues (0–4)",
 
   "globalSettings.pdf.title": "PDF",
-  "globalSettings.pdf.meta": "Parser",
   "globalSettings.pdf.backend": "PDF parser",
   "globalSettings.pdf.mineruEnv": "MinerU reads its key from the server environment variable MINERU_API_KEY.",
   "globalSettings.pdf.noBackends": "The backend offers no PDF parser.",
@@ -67,10 +54,7 @@ const globalSettings = {
   "globalSettings.advanced.title": "Advanced",
   "globalSettings.advanced.yamlLabel": "Global YAML configuration",
   "globalSettings.advanced.placeholder": "Edit the global YAML configuration here.",
-  "globalSettings.advanced.blocked": "Save or discard the changes above before editing the YAML.",
-
-  "globalSettings.saveBar.label": "Unsaved changes",
-  "globalSettings.saveBar.count": "{count} unsaved changes",
+  "globalSettings.advanced.blocked": "A setting above could not be saved. Finish it before editing the YAML.",
 
   "globalSettings.provider.addTitle": "Add API connection",
   "globalSettings.provider.editTitle": "Edit API connection {id}",

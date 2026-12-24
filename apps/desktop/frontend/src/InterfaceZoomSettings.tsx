@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useI18n } from "@wenyi/ui/i18n";
 import { Button, Notice, Select } from "@wenyi/ui/primitives";
-import { SettingsRow, SETTINGS_CONTROL_CLASSNAME } from "@wenyi/ui/settings";
+import { SettingsRow, SettingsRowDetail, SETTINGS_CONTROL_CLASSNAME } from "@wenyi/ui/settings";
 import { toast } from "@wenyi/ui/toast";
 import { useDesktopI18n } from "./i18n";
 
@@ -75,7 +75,7 @@ export function InterfaceZoomSettings() {
 
   const options = presets.map(percent => ({ value: String(percent), label: `${percent}%` }));
   return (
-    <SettingsRow label={t("zoom.setting")} htmlFor="interface-zoom" description={t("zoom.help")}>
+    <SettingsRow label={t("zoom.setting")} htmlFor="interface-zoom">
       <Select
         id="interface-zoom"
         label={t("zoom.setting")}
@@ -89,13 +89,13 @@ export function InterfaceZoomSettings() {
           if (percent !== undefined) change.mutate(percent);
         }}
       />
-      {(preference.isError || change.isError) && <div className="desktop-row-detail">
+      {(preference.isError || change.isError) && <SettingsRowDetail>
         {preference.isError ? <Notice>
           <span>{t("zoom.readFailed")}</span>{" "}
           <Button size="sm" variant="ghost" busy={preference.isFetching}
             onClick={() => void preference.refetch()}>{common("common.retry")}</Button>
         </Notice> : <Notice>{t("zoom.failed")}</Notice>}
-      </div>}
+      </SettingsRowDetail>}
     </SettingsRow>
   );
 }

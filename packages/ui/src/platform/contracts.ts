@@ -148,7 +148,7 @@ export interface OptionalCapabilities {
   ) => Promise<{ path: string } | null>;
   credentials?: {
     Field: ComponentType<CredentialFieldProps>;
-    /** The connection list of a host that accepts API keys directly. */
+    /** The connection cards (`SettingsSection`) of a host that accepts API keys directly. */
     Connections: ComponentType<ConnectionListProps>;
     refresh: () => Promise<unknown>;
     /** Write only this dialog's credential, after its connection exists. */

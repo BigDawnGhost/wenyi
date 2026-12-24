@@ -56,41 +56,12 @@
 }
 
 /* ---------- Shared bits of the host panels ---------- */
-.desktop-panel { min-width: 0; display: flex; flex-direction: column; gap: var(--space-3); }
-.desktop-panel__note {
-  margin: 0;
-  padding-top: var(--space-2-5);
-  border-top: 1px solid var(--line-subtle);
-  font-size: var(--font-size-xs);
-  line-height: var(--leading-5);
-  color: var(--text-secondary);
-}
 .desktop-hint { margin: 0; font-size: var(--font-size-xs); line-height: var(--leading-5); color: var(--text-faint); }
 .desktop-hint[data-tone="warning"] { color: var(--status-warning-text); }
-.desktop-hint[data-tone="success"] { color: var(--status-success-text); }
 .desktop-hint:empty { display: none; }
+/* A second sentence of a row's description, on its own line. */
+.desktop-line { display: block; }
 .desktop-path { overflow-wrap: anywhere; user-select: text; }
-.desktop-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-
-.desktop-facts {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  font-size: var(--font-size-sm);
-  line-height: var(--leading-5);
-  color: var(--text-primary);
-}
-
-.desktop-status { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); }
-.desktop-status__label { font-size: var(--font-size-sm); line-height: var(--leading-5); color: var(--text-primary); }
-.desktop-status__detail { font-size: var(--font-size-xs); line-height: var(--leading-5); color: var(--text-secondary); }
-
-/* A failure wraps below a settings row: the row is a wrapping flex line. */
-.desktop-row-detail { flex: 1 0 100%; min-width: 0; display: flex; flex-direction: column; gap: var(--space-2); }
-
 /* Inline confirmation inside a section, for steps that restart or replace something. */
 .desktop-confirm {
   display: flex;
@@ -108,24 +79,6 @@
 .desktop-dialog { display: flex; flex-direction: column; gap: var(--space-3); }
 .desktop-dialog__lead { margin: 0; font-size: var(--font-size-sm); line-height: var(--leading-5); color: var(--text-secondary); }
 .desktop-dialog__text { margin: 0; font-size: var(--font-size-sm); line-height: var(--leading-5); color: var(--text-primary); }
-
-/* ---------- Transfer status (updates and plugin setup) ---------- */
-.transfer-status { min-width: 0; display: flex; flex-direction: column; gap: var(--space-2-5); }
-.transfer-status__row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2) var(--space-4);
-  font-size: var(--font-size-sm);
-  line-height: var(--leading-5);
-}
-.transfer-status__text { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); color: var(--text-primary); }
-.transfer-status__label { color: var(--text-secondary); }
-.transfer-status__label[data-active="true"] { font-weight: var(--weight-medium); color: var(--text-primary); }
-.transfer-status__actions { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); }
-.transfer-status__percent { font-size: var(--font-size-xs); font-variant-numeric: tabular-nums; color: var(--text-secondary); }
-.transfer-status__bytes { margin: 0; font-size: var(--font-size-xs); line-height: var(--leading-4); font-variant-numeric: tabular-nums; color: var(--text-faint); }
 
 /* ---------- Release notes (Markdown) ---------- */
 .release-notes {
@@ -156,10 +109,19 @@
 .release-notes table { width: 100%; border-collapse: collapse; }
 .release-notes th, .release-notes td { padding: var(--space-2); border: 1px solid var(--line); text-align: left; }
 
+/* ---------- API key field shared by provider rows and the MinerU row ---------- */
+.key-entry { margin-left: auto; max-width: 100%; display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: flex-end; gap: var(--space-2); }
+.key-entry > .desktop-hint { align-self: center; }
+.key-entry__form { width: var(--width-select); max-width: 100%; display: flex; flex-direction: column; gap: var(--space-1-5); }
+.key-entry__field { position: relative; display: flex; align-items: center; }
+.key-entry__input { height: var(--control-height-sm); padding-right: calc(var(--control-height-xs) + var(--space-2)); font-size: var(--font-size-xs); }
+.key-entry__submit { position: absolute; right: var(--space-1); width: var(--control-height-xs); height: var(--control-height-xs); }
+.key-entry__error { font-size: var(--font-size-xs); line-height: var(--leading-4); color: var(--status-danger-text); }
+.key-configured { flex: none; display: inline-flex; align-items: center; gap: var(--space-1); font-size: var(--font-size-xs); line-height: var(--leading-5); color: var(--status-success-text); }
+
 /* ---------- Provider connections (API keys kept by the host) ---------- */
-.connection-list { min-width: 0; display: flex; flex-direction: column; gap: var(--space-5); }
-.connection-group { min-width: 0; display: flex; flex-direction: column; gap: var(--space-3); }
-.connection-rows { min-width: 0; display: flex; flex-direction: column; }
+/* Same rhythm as `.settings-rows`: the slack around the outer labels is pulled back. */
+.connection-rows { min-width: 0; display: flex; flex-direction: column; margin-block: calc(-1 * var(--space-1)); }
 
 .connection-row { position: relative; padding: var(--space-2-5) 0; border-bottom: 1px solid var(--line-subtle); }
 .connection-row:first-child { padding-top: 0; }
@@ -201,15 +163,6 @@
 .connection-row__link:hover { color: var(--text-primary); }
 .connection-row__link:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 
-.connection-row__entry { margin-left: auto; display: flex; align-items: flex-start; gap: var(--space-3); }
-.connection-row__entry > .desktop-hint { align-self: center; }
-
-.connection-key { width: var(--width-select); max-width: 100%; display: flex; flex-direction: column; gap: var(--space-1-5); }
-.connection-key__field { position: relative; display: flex; align-items: center; }
-.connection-key__input { height: var(--control-height-sm); padding-right: calc(var(--control-height-xs) + var(--space-2)); font-size: var(--font-size-xs); }
-.connection-key__submit { position: absolute; right: var(--space-1); width: var(--control-height-xs); height: var(--control-height-xs); }
-.connection-key__error { font-size: var(--font-size-xs); line-height: var(--leading-4); color: var(--status-danger-text); }
-
 /* The whole row is the toggle's hit area; the row's text stays readable on hover. */
 .connection-row__toggle {
   position: static;
@@ -236,13 +189,12 @@
 .connection-row__toggle:focus-visible::after { box-shadow: var(--focus-ring); }
 .connection-row__state { min-width: 0; display: flex; align-items: center; gap: var(--space-3); }
 .connection-row__summary { min-width: 0; text-align: right; overflow-wrap: anywhere; }
-.connection-row__configured { flex: none; display: inline-flex; align-items: center; gap: var(--space-1); color: var(--status-success-text); }
 .connection-row__chevron { flex: none; transition: transform var(--duration-motion-fast) var(--ease-standard); }
 .connection-row__toggle[aria-expanded="true"] .connection-row__chevron { transform: rotate(180deg); }
 /* Keys inside the row sit above the toggle's row-wide hit area. */
 .connection-row__name .icon-button,
 .connection-row__link,
-.connection-row__entry { position: relative; z-index: 1; }
+.connection-row .key-entry { position: relative; z-index: 1; }
 
 .connection-row__panel { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3) 0 0 var(--space-8); }
 .connection-row__panel-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); }

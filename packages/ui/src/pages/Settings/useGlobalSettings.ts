@@ -1,29 +1,28 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api";
 import { isSettingsConflict } from "../../components/ProviderDialog/providerForm";
 import { object, renameSelections } from "../../components/ProviderDialog/registry";
 import { toast } from "../../components/Toast/Toast";
 import { useAsync } from "../../hooks/useAsync";
+import { SaveConflict, useAutosave } from "../../hooks/useAutosave";
 import { useI18n } from "../../i18n";
-import { errorMessage } from "../../lib/error-codes";
-import type { GlobalConfig, GlobalConfigInput } from "../../model/types";
+import { mergeDocument, sameValue, setIn, type JsonDocument, type Path } from "../../model/documents";
+import type { GlobalConfig } from "../../model/types";
 import { platform, type ProviderChanges } from "../../platform";
-import { applyDraft, EMPTY_DRAFT, touches, withChange, type Document, type Draft, type Path } from "./draft";
 
 export const GLOBAL_CONFIG_KEY = ["global-config"] as const;
 
-type Scope = "form" | "yaml" | "provider";
+const NOT_LOADED: JsonDocument = {};
 
 /**
- * Global settings state of the settings page.
- *
- * Three kinds of writes share one revision counter on the server:
- * - the structured cards collect field changes in a draft and save them from the save bar;
- * - the advanced card edits the whole YAML document and saves it on its own;
- * - connection and model registry edits save at once from their dialogs.
- * Each unsaved edit is pinned to the revision it started from. A `settings_conflict` reloads the
- * saved settings and keeps the edit, and the person decides whether to save it again.
+ * Global settings state of the settings page. Nothing has a save button of its own:
+ * - a control in the structured cards saves its field at once;
+ * - the advanced card saves the whole YAML document when the person leaves the field;
+ * - connection and model registry edits save from their dialogs.
+ * All three share one revision counter on the server. When another window saved first, form
+ * changes are laid over its settings and saved again, unless both changed the same field; a YAML
+ * document cannot be merged, so there the person decides.
  */
 export function useGlobalSettings() {
   const { t } = useI18n();
@@ -31,15 +30,7 @@ export function useGlobalSettings() {
   const credentials = platform().capabilities.credentials;
   const query = useAsync<GlobalConfig>(GLOBAL_CONFIG_KEY, api.getGlobalConfig);
   const saved = query.data;
-  const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
-  const [draftRevision, setDraftRevision] = useState<number>();
-  const [yaml, setYaml] = useState<string>();
-  const [yamlRevision, setYamlRevision] = useState<number>();
-  const [pending, setPending] = useState<Scope>();
-  const [failure, setFailure] = useState<{ scope: "form" | "yaml"; message: string }>();
-  const inFlight = useRef(false);
-
-  const effective = useMemo<Document>(() => (saved ? applyDraft(saved.effective, draft) : {}), [saved, draft]);
+  const [savingProvider, setSavingProvider] = useState(false);
 
   const remember = useCallback(
     (value: GlobalConfig) => {
@@ -53,113 +44,78 @@ export function useGlobalSettings() {
     [client, credentials],
   );
 
-  /** Reload after a conflict; answers the revision the next save should build on. */
+  const known = () => client.getQueryData<GlobalConfig>(GLOBAL_CONFIG_KEY);
   const reload = async () => {
     await client.refetchQueries({ queryKey: GLOBAL_CONFIG_KEY, exact: true }).catch(() => undefined);
-    return client.getQueryData<GlobalConfig>(GLOBAL_CONFIG_KEY)?.revision;
+    return known();
   };
 
-  const write = async (scope: "form" | "yaml", body: GlobalConfigInput, onSaved: () => void): Promise<boolean> => {
-    if (inFlight.current) return false;
-    inFlight.current = true;
-    setPending(scope);
-    setFailure(undefined);
+  /** Write a document that started from `base`; `part` is the piece of the settings it edits. */
+  const write = async <T>(yaml: string, base: T, part: (config: GlobalConfig) => T): Promise<T> => {
+    const current = known();
+    if (!current) throw new Error(t("globalSettings.notLoaded"));
+    if (!sameValue(part(current), base)) throw new SaveConflict(part(current));
     try {
-      remember(await api.saveGlobalConfig(body));
-      onSaved();
-      toast.success(t("settings.globalSaved"));
-      return true;
+      const value = await api.saveGlobalConfig({ yaml, revision: current.revision, default_template: current.default_template });
+      remember(value);
+      return part(value);
     } catch (error) {
-      if (isSettingsConflict(error)) {
-        const revision = await reload();
-        if (scope === "form") setDraftRevision(revision);
-        else setYamlRevision(revision);
-        setFailure({ scope, message: t(scope === "form" ? "globalSettings.conflictReloaded" : "globalSettings.yamlConflict") });
-      } else {
-        setFailure({ scope, message: errorMessage(error, t) });
-      }
-      return false;
-    } finally {
-      inFlight.current = false;
-      setPending(undefined);
+      if (!isSettingsConflict(error)) throw error;
+      const latest = await reload();
+      // Without the newer settings there is nothing to compare with: report the refusal itself.
+      if (!latest || latest.revision === current.revision) throw error;
+      throw new SaveConflict(part(latest));
     }
   };
 
-  const formDirty = draft.size > 0;
-  const yamlDirty = yaml !== undefined;
+  const onSaved = () => toast.success(t("settings.globalSaved"));
+  const label = t("globalSettings.title");
+  const form = useAutosave<JsonDocument>({
+    key: ["settings", "", "form"],
+    saved: saved?.effective ?? NOT_LOADED,
+    loaded: saved !== undefined,
+    save: (draft, base) => write(JSON.stringify(draft, null, 2), base, (config) => config.effective),
+    pause: 0,
+    same: sameValue,
+    merge: mergeDocument,
+    label,
+    onSaved,
+  });
+  const yaml = useAutosave<string>({
+    key: ["settings", "", "yaml"],
+    saved: saved?.yaml ?? "",
+    loaded: saved !== undefined,
+    save: (draft, base) => write(draft, base, (config) => config.yaml),
+    pause: null,
+    label,
+    onSaved,
+  });
 
   return {
     query,
     saved,
-    /** The saved document with the unsaved form changes laid over it. */
-    effective,
-    pending,
-    failure,
-    formDirty,
-    /** Number of changed fields waiting in the save bar. */
-    changeCount: draft.size,
-    /** Whether the unsaved form changes include this field or section. */
-    changed: (prefix: Path) => touches(draft, prefix),
-    yamlDirty,
-    yamlText: yaml ?? saved?.yaml ?? "",
+    /** The document the cards show, including changes still on their way to the server. */
+    effective: form.value,
+    form,
+    yaml,
+    savingProvider,
+    /** An edit could not be saved and waits for the person. */
+    held: form.held || yaml.held,
 
     change(path: Path, value: unknown) {
-      if (!saved || inFlight.current) return;
-      const next = withChange(draft, saved.effective, path, value);
-      setDraft(next);
-      setDraftRevision(next.size ? draftRevision ?? saved.revision : undefined);
-    },
-    saveForm(): Promise<boolean> {
-      if (!saved || !formDirty) return Promise.resolve(false);
-      return write(
-        "form",
-        { yaml: JSON.stringify(effective, null, 2), revision: draftRevision ?? saved.revision, default_template: saved.default_template },
-        () => {
-          setDraft(EMPTY_DRAFT);
-          setDraftRevision(undefined);
-        },
-      );
-    },
-    discardForm() {
-      if (inFlight.current) return;
-      setDraft(EMPTY_DRAFT);
-      setDraftRevision(undefined);
-      setFailure((current) => (current?.scope === "form" ? undefined : current));
-    },
-
-    editYaml(text: string) {
-      if (!saved || inFlight.current) return;
-      if (text === saved.yaml) {
-        setYaml(undefined);
-        setYamlRevision(undefined);
-      } else {
-        setYaml(text);
-        setYamlRevision((current) => current ?? saved.revision);
-      }
-    },
-    saveYaml(): Promise<boolean> {
-      if (!saved || yaml === undefined) return Promise.resolve(false);
-      return write(
-        "yaml",
-        { yaml, revision: yamlRevision ?? saved.revision, default_template: saved.default_template },
-        () => {
-          setYaml(undefined);
-          setYamlRevision(undefined);
-        },
-      );
-    },
-    discardYaml() {
-      if (inFlight.current) return;
-      setYaml(undefined);
-      setYamlRevision(undefined);
-      setFailure((current) => (current?.scope === "yaml" ? undefined : current));
+      if (!saved) return;
+      form.change((current) => {
+        const next = setIn(current, path, value);
+        // A preset re-expands its defaults on load and would override the routes chosen here.
+        return path[0] === "llm" ? setIn(next, ["llm", "preset"], null) : next;
+      });
     },
 
     /** One connection/model registry write; stage routes follow model renames. */
     async saveProvider({ llm: next, models, provider, revision }: ProviderChanges): Promise<GlobalConfig> {
       if (!saved) throw new Error(t("globalSettings.notLoaded"));
       const savedLlm = object(saved.effective.llm);
-      setPending("provider");
+      setSavingProvider(true);
       try {
         const value = await api.saveGlobalConfig({
           yaml: JSON.stringify({
@@ -178,7 +134,7 @@ export function useGlobalSettings() {
         if (isSettingsConflict(error)) await reload();
         throw error;
       } finally {
-        setPending(undefined);
+        setSavingProvider(false);
       }
     },
   };

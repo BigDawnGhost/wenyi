@@ -32,6 +32,7 @@ const workbench = {
   "workbench.card.issueStripMany": "审校提示 · {type} 等 {count} 处",
   "workbench.card.suggestionInline": " 建议：{suggestion}",
   "workbench.card.edit": "编辑译文",
+  "workbench.card.unsaved": "这一段的修改还没有保存，点击查看原因。",
   "workbench.card.history": "修订历史",
   "workbench.card.drafts": "精修草稿",
   "workbench.card.issues": "审校问题",
@@ -49,21 +50,16 @@ const workbench = {
   "workbench.copy.targetDone": "已复制译文",
   "workbench.copy.sourceDone": "已复制原文",
 
-  "workbench.editor.label": "译文草稿",
+  "workbench.editor.label": "译文",
   "workbench.editor.placeholder": "输入译文…",
-  "workbench.editor.unsaved": "草稿尚未保存",
-  "workbench.editor.revert": "还原",
-  "workbench.editor.save": "保存译文",
+  "workbench.editor.place": "第 {chapter} 章第 {paragraph} 段",
   "workbench.editor.untranslated": "这一段尚未翻译，译文保存后才能编辑。",
   "workbench.editor.prepareFirst": "完成译前准备后才能编辑译文。",
-  "workbench.editor.latest": "最新保存的译文：{text}",
-  "workbench.editor.keepDraft": "保留我的草稿",
-  "workbench.editor.conflict": "这段译文已在其他操作中修改，但未能载入最新版本；你的草稿仍已保留。",
 
   "workbench.history.loading": "正在加载修订历史…",
   "workbench.history.empty": "暂无修订记录。",
   "workbench.history.title": "修订历史（{count} 条，最新在前）",
-  "workbench.history.useAsDraft": "用作草稿",
+  "workbench.history.useAsDraft": "使用此版本",
   "workbench.history.diff": "修改对比",
   "workbench.history.noTarget": "（无译文）",
   "workbench.history.emptyTarget": "（空）",
@@ -90,7 +86,7 @@ const workbench = {
 
   "workbench.chapters.label": "章节目录",
   "workbench.chapters.heading": "章节目录（{count}）",
-  "workbench.chapters.stats": "共 {count} 章 · 已存 {saved} / {total} 段",
+  "workbench.chapters.stats": "已存 {saved} / {total} 段",
   "workbench.chapters.search": "搜索章节",
   "workbench.chapters.searchPlaceholder": "搜索原文或译文标题…",
   "workbench.chapters.clearSearch": "清空章节搜索",
@@ -107,7 +103,6 @@ const workbench = {
   "workbench.chapters.editTitle": "编辑第 {number} 章译文标题",
   "workbench.chapters.titleField": "第 {number} 章译文标题",
   "workbench.chapters.titlePlaceholder": "译文标题",
-  "workbench.chapters.latest": "最新保存的标题：{title}",
   "workbench.chapters.prepareFirst": "完成译前准备后才能编辑章节标题。",
   "workbench.chapters.busy": "任务正在运行，暂停或等待完成后才能编辑标题。",
 
@@ -176,11 +171,8 @@ const workbench = {
   "workbench.review.summary.glossary_alert_count": "术语告警数",
 
   "workbench.editTools.toolbar": "{label}操作",
-  "workbench.editTools.cancel": "取消编辑",
   "workbench.editTools.edit": "编辑{label}",
-  "workbench.editTools.editing": "{label}编辑中",
-  "workbench.editTools.editingHint": "正在编辑，使用上方 ✕ 退出",
-  "workbench.editTools.save": "保存{label}",
+  "workbench.editTools.done": "完成编辑{label}",
 } satisfies Record<keyof typeof en, string>;
 
 export default workbench;

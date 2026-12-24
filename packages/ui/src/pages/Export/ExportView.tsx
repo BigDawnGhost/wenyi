@@ -168,7 +168,6 @@ export function ExportView() {
             <section className="card ov-usage export-form" aria-labelledby="export-form-title">
               <div className="ov-usage__head">
                 <h3 className="card__title" id="export-form-title">{t("exportView.newExport")}</h3>
-                <span className="card__meta">{t("exportView.defaultsMeta")}</span>
               </div>
               <div className="ov-usage__body">
                 {blockedReason ? <Notice tone="info">{blockedReason}</Notice> : null}
@@ -218,8 +217,7 @@ export function ExportView() {
                           onChange={() => choose({ bilingual })}
                         />
                         <span className="export-edition__text">
-                          <strong>{bilingual ? t("exportView.bilingual") : t("exportView.monolingual")}</strong>
-                          <span>{bilingual ? t("exportView.bilingualHint") : t("exportView.monolingualHint")}</span>
+                          {bilingual ? t("exportView.bilingual") : t("exportView.monolingual")}
                         </span>
                       </label>
                     ))}

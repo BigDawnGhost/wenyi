@@ -66,17 +66,12 @@ const shell = {
   "shell.status.chapterDone": "已翻译",
 
   "shell.create.basics": "基本信息",
-  "shell.create.basicsMeta": "项目名称 · 语言 · 翻译风格",
   "shell.create.namePlaceholder": "例如：The Great Gatsby",
   "shell.create.sameLanguage": "源语言与目标语言不能相同，请调整后再创建。",
   "shell.create.source": "原文文件",
-  "shell.create.sourceMeta": "上传后自动解析",
   "shell.create.dropHint": "将原文文件拖到此处，或点击「浏览文件」选择",
   "shell.create.removeFile": "移除已选文件",
-  "shell.create.folderMeta": "默认位置",
-  "shell.create.folderChosen": "自定义位置",
   "shell.create.workflow": "翻译流程",
-  "shell.create.workflowMeta": "创建时选项",
   "shell.create.template": "策略模板",
 
   "shell.delete.lead": "确认删除这个项目？",
@@ -86,6 +81,18 @@ const shell = {
   "shell.delete.confirm": "确认删除",
   "shell.delete.close": "知道了",
   "shell.delete.busy": "项目正在运行任务，暂停或等待任务结束后才能删除。",
+
+  "shell.autosave.pause": "停下输入或离开后自动保存",
+  "shell.autosave.leave": "离开编辑框后自动保存",
+  "shell.autosave.failed": "未能保存：{reason}",
+  "shell.autosave.failedAway": "{label}未能保存，修改已保留：{reason}",
+  "shell.autosave.discard": "放弃我的修改",
+  "shell.autosave.conflict": "编辑期间，内容已在别处修改。你的修改已保留，请选择使用哪个版本。",
+  "shell.autosave.conflictAway": "{label}已在别处修改。你的修改已保留，请回到该处选择使用哪个版本。",
+  "shell.autosave.latest": "已保存的版本：",
+  "shell.autosave.latestEmpty": "（空）",
+  "shell.autosave.useLatest": "使用已保存的版本",
+  "shell.autosave.keepMine": "使用我的修改",
 } satisfies Record<keyof typeof en, string>;
 
 export default shell;

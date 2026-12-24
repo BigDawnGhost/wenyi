@@ -5,7 +5,6 @@ import { useI18n } from "../../i18n";
 import { WhenLoaded } from "./Pending";
 import { SETTINGS_CONTROL_CLASSNAME, SettingsRow, SettingsRows, SettingsSection } from "./SettingsSection";
 import { ToggleRow } from "./ToggleRow";
-import { UnsavedBadge } from "./UnsavedBadge";
 import type { GlobalSettingsState } from "./useGlobalSettings";
 
 /** Default export layout (`output.*` of the global configuration). */
@@ -15,15 +14,10 @@ export function ExportCard({ settings, disabled }: { settings: GlobalSettingsSta
   const output = object(settings.effective.output);
   const order = output.bilingual_order === "source_first" ? "source_first" : "target_first";
   return (
-    <SettingsSection
-      id="settings-export"
-      title={t("globalSettings.export.title")}
-      meta={t("globalSettings.globalDefault")}
-      actions={<UnsavedBadge show={settings.changed(["output"])} />}
-    >
+    <SettingsSection id="settings-export" title={t("globalSettings.export.title")}>
       <WhenLoaded settings={settings}>
         <SettingsRows>
-          <SettingsRow label={t("settings.bilingualOrder")} description={t("globalSettings.export.orderDesc")} htmlFor={orderId}>
+          <SettingsRow label={t("settings.bilingualOrder")} htmlFor={orderId}>
             <Select
               id={orderId}
               label={t("settings.bilingualOrder")}

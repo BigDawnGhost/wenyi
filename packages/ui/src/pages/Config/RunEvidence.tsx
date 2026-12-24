@@ -43,7 +43,6 @@ export function RunEvidence({
         <h2 id="config-evidence-title" className="config-evidence__title">
           {t("projectConfig.lastRun")}
         </h2>
-        <p className="config-empty">{t("projectConfig.lastRunHelp")}</p>
       </header>
       {error && !observed ? <FailureNotice error={error} onRetry={onRetry} /> : null}
       {loading ? (
@@ -74,7 +73,7 @@ export function RunEvidence({
             )}
           </ConfigCard>
 
-          <ConfigCard title={t("projectConfig.lastModels")} meta={t("projectConfig.lastModelsMeta")}>
+          <ConfigCard title={t("projectConfig.lastModels")}>
             <dl className="config-kv">
               <div className="config-kv__row">
                 <dt>{t("projectConfig.planModel")}</dt>

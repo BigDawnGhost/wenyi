@@ -59,6 +59,7 @@
   letter-spacing: var(--tracking-wide);
   color: var(--text-faint);
 }
+.style-trait__body { margin: 0; display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
 .style-trait__value {
   margin: 0;
   max-width: 72ch;

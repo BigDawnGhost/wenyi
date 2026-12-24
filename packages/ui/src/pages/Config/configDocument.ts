@@ -91,16 +91,6 @@ export function outputPreferences(document: ConfigDocument) {
   };
 }
 
-/**
- * What a save sends: the YAML draft verbatim, else the edited document as JSON, else nothing.
- * The two drafts never coexist; each locks the other's controls.
- */
-export function saveBody(draft: ConfigDocument | undefined, yamlText: string | undefined): string | undefined {
-  if (yamlText !== undefined) return yamlText;
-  if (draft !== undefined) return JSON.stringify(draft, null, 2);
-  return undefined;
-}
-
 /** Resolved routes grouped by model profile, in first-seen order. */
 export type RouteProfile = {
   profile: string;

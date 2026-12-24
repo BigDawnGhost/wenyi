@@ -114,9 +114,6 @@ const library = {
   "library.analysis.busy": "任务运行中，分析资料暂时只读，任务结束后即可编辑。",
   "library.analysis.notPrepared": "尚无分析资料",
   "library.analysis.notPreparedHint": "完成译前准备后，这里会显示风格分析与概要。",
-  "library.analysis.conflict": "该内容已在别处修改，现已显示最新版本。再次保存会用你的修改覆盖。",
-
-  "library.edit.unchanged": "没有需要保存的修改",
 
   "library.style.subject": "风格分析",
   "library.style.traits": "基本特征",
@@ -133,19 +130,15 @@ const library = {
   "library.style.guidePlaceholder": "每行一条风格指南",
   "library.style.guideEmpty": "风格指南为空",
   "library.style.guideEmptyHint": "该项目的风格分析没有 style_guide 内容。",
-  "library.style.saved": "风格分析已保存",
 
-  "library.summary.subject": "概要",
-  "library.summary.pick": "选择概要",
   "library.summary.book": "全书概要",
-  "library.summary.content": "概要内容",
   "library.summary.goChapter": "去该章 →",
+  "library.summary.edit": "编辑概要：{title}",
+  "library.summary.done": "完成",
   "library.summary.editor": "编辑概要正文",
   "library.summary.placeholder": "输入概要…",
   "library.summary.bookEmpty": "暂无全书概要",
   "library.summary.chapterEmpty": "本章暂无摘要",
-  "library.summary.saved": "全书概要已保存",
-  "library.summary.hint": "每章摘要也显示在校阅的章节头。",
 } satisfies Record<keyof typeof en, string>;
 
 export default library;

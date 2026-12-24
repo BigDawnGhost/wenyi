@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { ProgressBar } from "@wenyi/ui/primitives";
 import { formatBytes } from "@wenyi/ui/format";
+import { SettingsActions, SettingsRow, SettingsRowDetail } from "@wenyi/ui/settings";
 import { useDesktopI18n } from "./i18n";
 
 /** Whole percent of a known transfer size, or undefined while the size is unknown. */
@@ -9,10 +10,15 @@ function transferPercent(downloaded: number | undefined, total: number | null | 
   return Math.min(100, Math.floor(Math.max(0, downloaded ?? 0) / total * 100));
 }
 
-/** Keep status and actions in one row whether or not a transfer is active. */
-export function TransferStatus({ label, statusDetail, transfer, actions }: {
-  label: string | undefined;
-  statusDetail?: string;
+/**
+ * Settings row of something Desktop downloads: its state and keys stay in one row, and the
+ * progress of an active transfer appears below without remounting the keys.
+ */
+export function TransferStatus({ label, description, progressLabel, transfer, actions }: {
+  label: ReactNode;
+  description?: ReactNode;
+  /** Names the progress bar. */
+  progressLabel: string;
   transfer?: { downloaded?: number; total?: number | null };
   actions?: ReactNode;
 }) {
@@ -22,33 +28,20 @@ export function TransferStatus({ label, statusDetail, transfer, actions }: {
   const percent = transferPercent(downloaded, total);
   const size = (bytes: number) => (bytes === 0 ? "0 B" : formatBytes(bytes));
   return (
-    <div className="transfer-status" data-slot={transfer ? "transfer-progress" : undefined}>
-      <div className="transfer-status__row">
-        <div className="transfer-status__text">
-          {statusDetail && <span>{statusDetail}</span>}
-          {label && (
-            <span role="status" className="transfer-status__label" data-active={transfer ? "true" : undefined}>
-              {label}
-            </span>
+    <SettingsRow label={label} description={description}>
+      <SettingsActions>{actions}</SettingsActions>
+      {transfer && (
+        <SettingsRowDetail>
+          <ProgressBar label={progressLabel} value={percent} />
+          {downloaded !== undefined && (
+            <p className="desktop-hint text-tabular">
+              {percent !== undefined
+                ? `${new Intl.NumberFormat(locale, { style: "percent" }).format(percent / 100)} · ${size(count)} / ${formatBytes(total)}`
+                : t("transfer.downloaded", { size: size(count) })}
+            </p>
           )}
-        </div>
-        <div className="transfer-status__actions">
-          {percent !== undefined && (
-            <span className="transfer-status__percent">
-              {new Intl.NumberFormat(locale, { style: "percent" }).format(percent / 100)}
-            </span>
-          )}
-          {actions}
-        </div>
-      </div>
-      {transfer && <ProgressBar label={label ?? ""} value={percent} />}
-      {downloaded !== undefined && (
-        <p className="transfer-status__bytes">
-          {percent !== undefined
-            ? `${size(count)} / ${formatBytes(total)}`
-            : t("transfer.downloaded", { size: size(count) })}
-        </p>
+        </SettingsRowDetail>
       )}
-    </div>
+    </SettingsRow>
   );
 }

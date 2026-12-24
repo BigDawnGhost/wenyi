@@ -11,6 +11,7 @@ import { SheetErrorBoundary } from "./components/SheetErrorBoundary/SheetErrorBo
 import { ToastHost } from "./components/Toast/Toast";
 import { setActiveProjectId, useActiveProjectId } from "./hooks/useActiveProject";
 import { useAsync } from "./hooks/useAsync";
+import { useUnsavedGuard } from "./hooks/useAutosave";
 import { useDocumentTitle } from "./hooks/useDocumentTitle";
 import { ProgressSubscription } from "./hooks/useProgress";
 import { useRoute, type Route } from "./hooks/useRoute";
@@ -50,6 +51,7 @@ function App() {
   useEffect(() => {
     if (route.name !== "settings") projectRoute.current = route;
   }, [route]);
+  useUnsavedGuard();
   useDocumentTitle(route.name, projects.data?.find((project) => project.id === projectId)?.name);
 
   // Drop the transparent boot canvas once the shell has painted (next frame after commit).

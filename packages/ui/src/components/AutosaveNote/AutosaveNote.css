@@ -1,0 +1,6 @@
+/* The line under a field that saves itself, and the choices when a save needs the person. */
+.autosave-note { margin: 0; min-height: var(--leading-5); font-size: var(--font-size-xs); line-height: var(--leading-5); color: var(--text-faint); }
+.autosave-note__latest { display: block; margin-top: var(--space-1); }
+.autosave-note__latest > span { display: block; max-height: 240px; overflow-y: auto; white-space: pre-line; overflow-wrap: anywhere; color: var(--text-primary); }
+.autosave-note__detail { display: block; margin-top: var(--space-1); white-space: pre-wrap; overflow-wrap: anywhere; }
+.autosave-note__choices { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-top: var(--space-1-5); }
