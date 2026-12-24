@@ -12,6 +12,34 @@ Historical releases remain available in the repository's GitHub Releases pages.
 ## Unreleased
 _No changes recorded._
 
+## v1.11.0 - 2026-12-24
+- Features
+  - cli: read API keys from a .env file beside the configuration
+  - sdk: show readings and notes in EPUB sources and protect their prose
+  - llm: add opt-in streaming to OpenAI-compatible connections
+  - sdk: edit ordered units and bind changes to EPUBs and saved translations
+  - i18n: support ISO 639 translation targets in Core and CLI
+- Bug fixes
+  - sdk: list workspaces by the id and revision that open them
+  - sdk: keep every page in the book and name what can be edited
+  - sdk: edit a long paragraph saved in slices as one text
+  - sdk: make editing plans complete, positioned and easy to correct
+  - cli: keep JSON failures readable
+  - backend: commit export failures atomically and bound translation storage work
+- Performance improvements
+  - sdk: publish only the segments that changed
+  - sdk: describe only edited paragraphs in the next revision
+  - epub: move source editing to the native engine
+  - sdk: copy only edited paragraphs and reuse the held revision
+- Documentation
+  - readme: send agents to the skill repository
+  - configuration: show one model for every operation
+  - architecture: define content editing around Unit and RichText
+- Internal changes
+  - cli: move the agent skill to its own repository
+  - sdk: join slice texts in a way the type checker accepts
+  - core: drop the native file-lock backend
+
 ## v1.10.0 - 2026-12-17
 - Breaking changes
   - core: sample style from across the body and keep people out of the analysis
