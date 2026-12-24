@@ -329,4 +329,4 @@ BabelDOC PDF 导出仍需请求外部 bridge。
 
 全部命令、模型检查、诊断日志、机器可读输出和退出码见 [CLI 参考](../reference/cli.md)。
 
-编程 agent 可以借助单独的 [wenyi-skill](https://github.com/BigDawnGhost/wenyi-skill) 替你运行这些命令。
+agent 可以借助单独的 [wenyi-skill](https://github.com/BigDawnGhost/wenyi-skill) 替你运行这些命令。

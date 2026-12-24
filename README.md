@@ -74,6 +74,7 @@ For each stage and a detailed diagram, see the [translation workflow](docs/guide
 |---|---|---|
 | **Desktop** (recommended) | Translating and proofreading on your own computer | [Download](https://github.com/BigDawnGhost/wenyi/releases/latest) · [Guide](docs/guide/desktop.md) |
 | **CLI** | Terminal use and automation | [Install](#cli) · [Guide](docs/guide/cli.md) |
+| **Agent** | Having an agent translate, check, and correct books for you | [Install the skill](https://github.com/BigDawnGhost/wenyi-skill) |
 | **Web** | A self-hosted browser workspace | [Deployment guide](docs/guide/web.md) |
 
 ### Desktop
@@ -103,8 +104,6 @@ wenyi translate book.epub
 See the [CLI guide](docs/guide/cli.md) for Windows commands and other providers.
 
 The same translation engine can be used from Python, for your own formats and workflows: [Python SDK](docs/sdk/index.md).
-
-Coding agents can work with Wenyi through the separate [wenyi-skill](https://github.com/BigDawnGhost/wenyi-skill).
 
 ## Supported formats
 

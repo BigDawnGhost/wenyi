@@ -74,6 +74,7 @@
 |---|---|---|
 | **Desktop**（推荐） | 在自己的电脑上翻译和校阅 | [下载](https://github.com/BigDawnGhost/wenyi/releases/latest) · [指南](guide/desktop.md) |
 | **CLI** | 终端操作和自动化 | [安装](#cli) · [指南](guide/cli.md) |
+| **Agent** | 让 agent 替你翻译、检查和修改书籍 | [安装 Skill](https://github.com/BigDawnGhost/wenyi-skill) |
 | **Web** | 自部署的浏览器工作台 | [部署指南](guide/web.md) |
 
 ### Desktop
@@ -103,8 +104,6 @@ wenyi translate book.epub
 Windows 命令和其他提供商见 [CLI 指南](guide/cli.md)。
 
 同一套翻译引擎也可以在 Python 里直接使用，翻译自己的格式、编排自己的流程：[Python SDK](sdk/index.md)。
-
-编程 agent 可以通过单独的 [wenyi-skill](https://github.com/BigDawnGhost/wenyi-skill) 使用 Wenyi。
 
 ## 支持格式
 
