@@ -135,13 +135,12 @@ asyncio.run(main())
 def archives(directory: Path) -> dict[str, Path]:
     wheels: dict[str, Path] = {}
     versions: set[str] = set()
-    resources = ROOT / "packages/core/wenyi_core/i18n/data"
-    prompts = {
-        "wenyi_core/i18n/data/" + path.relative_to(resources).as_posix()
-        for path in resources.rglob("*")
-        if path.is_file()
-    }
-    assert prompts, "Core language resources are missing"
+    core = ROOT / "packages/core"
+    resources: set[str] = set()
+    for name in ("wenyi_core/i18n/data", "wenyi_core/text/vocabulary"):
+        found = {p.relative_to(core).as_posix() for p in (core / name).rglob("*") if p.is_file()}
+        assert found, f"Core resources are missing: {name}"
+        resources |= found
     for package in PACKAGES:
         candidates = list(directory.glob(f"{package}-*.whl"))
         assert len(candidates) == 1, f"Expected one {package} wheel in {directory}"
@@ -159,7 +158,7 @@ def archives(directory: Path) -> dict[str, Path]:
             for other in set(PACKAGES) - {package}:
                 assert not any(name.startswith(f"{other}/") for name in names), (wheel, other)
             if package == "wenyi_core":
-                assert prompts <= names, f"Missing wheel prompts: {prompts - names}"
+                assert resources <= names, f"Missing wheel resources: {resources - names}"
                 # One module from each stage sub-package plus the storage one: a wheel that
                 # silently dropped a sub-package would still satisfy the "some .py exists"
                 # check above.
@@ -183,7 +182,7 @@ def archives(directory: Path) -> dict[str, Path]:
             assert "pyproject.toml" in names
             assert any(name.startswith(f"{package}/") and name.endswith(".py") for name in names)
             if package == "wenyi_core":
-                assert prompts <= names, f"Missing sdist prompts: {prompts - names}"
+                assert resources <= names, f"Missing sdist resources: {resources - names}"
         print(f"{package}: wheel/sdist version {version} verified", flush=True)
     assert len(versions) == 1, f"Workspace release versions disagree: {versions}"
     return wheels

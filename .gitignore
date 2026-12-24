@@ -64,9 +64,6 @@ pytest-of-*/
 # directory was unusable; only synthetic probe/run leftovers are expected here.
 /tmp*/
 
-# tiktoken byte cache; falls back to the working directory when TMPDIR is unusable.
-data-gym-cache/
-
 local_references
 .scratch/
 

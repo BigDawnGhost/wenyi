@@ -21,7 +21,6 @@ ENV PYTHONUNBUFFERED=1 \
     UV_LINK_MODE=copy \
     UV_PYTHON_DOWNLOADS=never \
     UV_PROJECT_ENVIRONMENT=/app/.venv \
-    TIKTOKEN_CACHE_DIR=/app/.venv/share/tiktoken \
     UV_DEFAULT_INDEX=${UV_DEFAULT_INDEX} \
     PATH="/app/.venv/bin:/root/.cargo/bin:$PATH" \
     WENYI_CONFIG=/app/config.yaml
@@ -47,7 +46,6 @@ RUN --mount=type=cache,id=wenyi-uv-cache,target=/root/.cache/uv,sharing=locked \
       --reinstall-package wenyi-core --reinstall-package wenyi-backend --reinstall-package wenyi-api \
     && uvicorn --version \
     && arq --version \
-    && python -c "import tiktoken; from wenyi_core.text.tokens import ENCODING_NAME; tiktoken.get_encoding(ENCODING_NAME)" \
     && python -c "import wenyi_api, wenyi_backend, wenyi_core; from importlib.util import find_spec; assert all(find_spec(name) is None for name in ('wenyi_desktop', 'wenyi_cli', 'keyring', 'PyInstaller'))"
 
 FROM python:3.12-slim AS base
@@ -55,7 +53,6 @@ FROM python:3.12-slim AS base
 ARG DEBIAN_MIRROR=
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
-    TIKTOKEN_CACHE_DIR=/app/.venv/share/tiktoken \
     PATH="/app/.venv/bin:$PATH" \
     WENYI_CONFIG=/app/config.yaml
 WORKDIR /app

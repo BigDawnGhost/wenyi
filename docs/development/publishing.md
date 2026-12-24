@@ -112,6 +112,11 @@ distributor packages them separately, point `WENYI_RUST_LICENSE_DIR` at that
 compiler version's `share/doc/rust` equivalent. CI stops if wheel repair adds
 a shared library that has not been reviewed for distribution.
 
+Core also contains tiktoken's `cl100k_base` vocabulary and its MIT license, both in
+`wenyi_core/text/vocabulary/`. Core tests compare it with the definition and hash in the
+installed tiktoken. Keep the file unchanged: batch boundaries, and with them the reuse of
+saved work, depend on it.
+
 Only the separate `publish-core` and `publish-cli` jobs receive `id-token: write`.
 Each downloads the verified artifacts without checking out or executing
 repository build code, then uses its package-specific environment identity to

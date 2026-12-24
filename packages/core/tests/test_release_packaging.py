@@ -217,23 +217,34 @@ def test_cli_zip_preserves_executable_mode(tmp_path):
 
 @pytest.mark.parametrize(
     "fault",
-    [None, "missing", "stale", "undeclared", "wrong-license", "missing-stdlib", "extra-dll"],
+    [
+        None,
+        "missing",
+        "stale",
+        "undeclared",
+        "wrong-license",
+        "missing-stdlib",
+        "extra-dll",
+        "missing-vocabulary",
+    ],
 )
-def test_core_wheel_requires_the_declared_license_texts(tmp_path, monkeypatch, fault):
+def test_core_wheel_requires_its_license_texts_and_resources(tmp_path, monkeypatch, fault):
     verifier = script("check_wheel_resources")
     monkeypatch.setattr(verifier, "ROOT", tmp_path)
     (tmp_path / "LICENSE").write_bytes(b"first-party license")
-    resource = "wenyi_core/i18n/data/example.txt"
-    data = tmp_path / "packages/core" / resource
-    data.parent.mkdir(parents=True)
-    data.write_bytes(b"resource")
+    resources = ["wenyi_core/i18n/data/example.txt", "wenyi_core/text/vocabulary/example.tiktoken"]
+    for resource in resources:
+        data = tmp_path / "packages/core" / resource
+        data.parent.mkdir(parents=True)
+        data.write_bytes(b"resource")
     notice = "THIRD_PARTY_NOTICES.md"
     (tmp_path / "packages/core" / notice).write_bytes(b"upstream license and copyright")
     wheel = tmp_path / "wenyi_core-1.0-cp310-abi3-linux_x86_64.whl"
     info = "wenyi_core-1.0.dist-info"
     expression = "MIT" if fault == "wrong-license" else "GPL-3.0-only"
     with zipfile.ZipFile(wheel, "w") as archive:
-        archive.writestr(resource, b"resource")
+        for resource in resources[: 1 if fault == "missing-vocabulary" else None]:
+            archive.writestr(resource, b"resource")
         archive.writestr("wenyi_core/formats/markup/_epub_native.abi3.so", b"extension")
         for name in ("COPYRIGHT-library.html", "licenses/MIT.txt", "licenses/Apache-2.0.txt"):
             if fault != "missing-stdlib":
