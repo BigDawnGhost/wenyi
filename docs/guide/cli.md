@@ -73,18 +73,26 @@ wenyi -c my-config.yaml models check --for translate
 remote account or model works. See [model commands](../reference/cli.md#model-commands) for the
 optional live probe.
 
-CLI API keys come only from process environment variables. The CLI does not
-automatically load a repository-root `.env`. Supply keys locally, or load them
-from a private key file outside shared workspaces and sessions. Never put real
-keys in YAML, source control, shared logs, or conversations. Examples below use
-placeholders, not credentials.
+<a id="api-keys"></a>
+
+The CLI takes API keys from environment variables or from a `.env` file beside the
+configuration file, with one `NAME=key` on each line:
+
+```ini
+DEEPSEEK_API_KEY=YOUR_DEEPSEEK_API_KEY
+```
+
+A variable that is already set takes precedence. Only the keys of the configured
+connections and `MINERU_API_KEY` are read from the file; it cannot change other settings.
+Save it as UTF-8 and keep it out of version control. Never put real keys in YAML, shared
+logs, or conversations. Examples below use placeholders, not credentials.
 
 <a id="first-translation"></a>
 
 ## Translate your first book
 
-The default configuration uses DeepSeek and translates into Simplified Chinese.
-In a Linux/macOS shell:
+The default configuration uses DeepSeek and translates into Simplified Chinese. With the
+key in `.env`, run only the second line. In a Linux/macOS shell:
 
 ```bash
 export DEEPSEEK_API_KEY="YOUR_DEEPSEEK_API_KEY"
@@ -160,8 +168,8 @@ creates a readable source EPUB offline, including in the single-file CLI. An
 extracted `*_content_list_v2.json` with its local images also works. Use
 `--lang` to set the source language tag (default: `en`).
 
-For an uncached MinerU PDF import, also set `MINERU_API_KEY` in the process
-environment. BabelDOC setup, PDF export eligibility, and other format-specific
+For an uncached MinerU PDF import, also set `MINERU_API_KEY` in the
+environment or in `.env`. BabelDOC setup, PDF export eligibility, and other format-specific
 requirements are in the [format reference](../reference/formats.md).
 
 ### Translation options
@@ -364,3 +372,5 @@ naming, style preservation, PDF requirements, and unsupported combinations.
 
 The [CLI reference](../reference/cli.md) covers every command, model checks, diagnostic
 logs, machine-readable output, and exit codes.
+
+Coding agents can run these commands for you with the separate [wenyi-skill](https://github.com/BigDawnGhost/wenyi-skill).

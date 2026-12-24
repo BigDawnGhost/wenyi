@@ -38,9 +38,7 @@ source = "vcs"
 root = "../.."
 
 [tool.hatch.metadata.hooks.custom]
-dependencies = ["typer>=0.12", "rich>=13.7"]
+dependencies = ["typer>=0.12", "rich>=13.7", "python-dotenv>=1.0"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["wenyi_cli"]
-
-[tool.hatch.build.hooks.custom]

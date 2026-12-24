@@ -59,6 +59,7 @@ export DEEPSEEK_API_KEY="YOUR_DEEPSEEK_API_KEY"
 ```
 
 PowerShell 写作 `$env:DEEPSEEK_API_KEY = "YOUR_DEEPSEEK_API_KEY"`。
+如果把密钥写在 `.env` 文件里，就用 `uv run --env-file .env` 启动程序。
 要翻译的文本会发送给模型提供商，请求会产生费用。
 
 `wy.Engine("deepseek", "en", "zh")` 的三个值是模型、原文语言和译文语言。想换提供商就改第一个：

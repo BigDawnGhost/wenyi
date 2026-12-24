@@ -231,7 +231,8 @@ export before processing a layout-sensitive document.
 
 ### MinerU
 
-The first conversion requires `MINERU_API_KEY` in the CLI environment.
+The first conversion requires `MINERU_API_KEY` in the environment or the
+[`.env` file](../guide/cli.md#api-keys) of the CLI.
 Wenyi builds a source EPUB from MinerU's Content List V2 and its images, then
 uses the regular EPUB translation workflow. The original PDF remains the project
 source. In the CLI, the derived EPUB is cached under

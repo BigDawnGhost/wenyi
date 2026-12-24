@@ -1,7 +1,6 @@
 """Supervise the official workflow in the CLI; customize content through the SDK."""
 
 import json
-import re
 import sys
 from pathlib import Path
 
@@ -113,45 +112,6 @@ def test_private_model_run_retries_without_duplicating_usage(source, monkeypatch
     assert {row["revision"] for row in reviewed.restore(0).runs()} == {1, 2}
 
 
-def test_installed_skill_is_complete_and_never_overwrites(source):
-    args = ["skill", "install", "--into", "tools"]
-    cli(*args)
-    path = Path("tools/wenyi-editor/SKILL.md")
-    root = Path(__file__).resolve().parents[3] / ".agents/skills/wenyi-editor"
-    assert path.read_bytes() == (root / "SKILL.md").read_bytes()
-    references = sorted((root / "references").glob("*.md"))
-    assert references
-    for reference in references:
-        name = reference.relative_to(root)
-        assert name.as_posix() in path.read_text(encoding="utf-8")
-        assert (path.parent / name).read_bytes() == reference.read_bytes()
-    # The API reference is the page of the SDK documentation; no second copy is maintained.
-    assert not (root / "references/api.md").exists()
-    page = (path.parent / "references/api.md").read_text(encoding="utf-8")
-    source_page = root.parents[2] / "docs/sdk/reference/editing.md"
-    assert re.sub(r"\]\([^)]*\)", "", page) == re.sub(
-        r"\]\([^)]*\)", "", source_page.read_text(encoding="utf-8")
-    )
-    # Every link in the installed files opens: beside it, or on the web.
-    for file in path.parent.rglob("*.md"):
-        text = file.read_text(encoding="utf-8")
-        for target in re.findall(r"\]\(([^)]*)\)", text):
-            if target.startswith("https://"):
-                assert (root.parents[2] / target.split("/blob/main/")[1].split("#")[0]).is_file()
-                continue
-            name, _, anchor = target.partition("#")
-            linked = file.parent / name if name else file
-            assert linked.is_file(), f"{file.name}: {target}"
-            headings = re.findall(r"^#+ (.*)$", linked.read_text(encoding="utf-8"), re.M)
-            assert not anchor or anchor in {h.lower().replace(" ", "-") for h in headings}
-    cli(*args)
-    customized = path.parent / references[-1].relative_to(root)
-    customized.write_text("custom")
-    path.unlink()
-    assert CliRunner().invoke(app, args).exit_code == 1
-    assert customized.read_text() == "custom" and not path.exists()
-
-
 @pytest.mark.parametrize(
     "args", [("status", "book.txt"), ("inspect-run", "book.txt"), ("parse", "missing.txt")]
 )
@@ -162,35 +122,3 @@ def test_reported_failures_keep_json_output_readable(source, args):
     message = json.loads(machine.stdout)["error"]
     assert message and people.stdout.strip() == message
     assert message in machine.stderr
-
-
-def test_skill_updates_replace_only_what_was_installed(source, monkeypatch):
-    from wenyi_cli.commands import skill
-
-    args = ["skill", "install", "--into", "tools"]
-    root = Path("tools/wenyi-editor")
-    current = skill._skill_files()
-    entry, topic, removed = Path("SKILL.md"), Path("references/epub.md"), Path("references/old.md")
-    release = {**current, topic: b"Earlier text", removed: b"Dropped later"}
-    monkeypatch.setattr(skill, "_skill_files", lambda: release)
-    cli(*args)
-    monkeypatch.setattr(skill, "_skill_files", lambda: current)
-    (root / removed).write_text("My notes")
-    refused = CliRunner().invoke(app, args)
-    assert refused.exit_code == 1 and "old.md" in refused.stderr
-    assert (root / topic).read_bytes() == b"Earlier text"
-    (root / removed).write_bytes(release[removed])
-    assert "Updated" in cli(*args)
-    assert (root / topic).read_bytes() == current[topic] and not (root / removed).exists()
-    assert "Already installed" in cli(*args)
-    # A receipt is only a hint about files inside the skill.
-    outside = Path("outside.md").absolute()
-    outside.write_bytes(b"")
-    receipt = root / skill._RECEIPT
-    digest = skill.sha256(b"").hexdigest()
-    receipt.write_text(json.dumps({"files": {str(outside): digest}}))
-    assert CliRunner().invoke(app, args).exit_code == 1 and outside.exists()
-    receipt.unlink()
-    (root / entry).write_text("custom")
-    assert CliRunner().invoke(app, args).exit_code == 1
-    assert (root / entry).read_text() == "custom"

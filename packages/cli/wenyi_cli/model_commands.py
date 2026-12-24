@@ -13,6 +13,8 @@ from wenyi_core.config import Config
 from wenyi_core.llm.operations import configured_operations, require_operation
 from wenyi_core.llm.routing import resolve_routes
 
+from .commands.context import current_context
+
 
 def register_model_commands(
     app: typer.Typer, load_config: Callable[[], Config], console: Console
@@ -81,7 +83,7 @@ def register_model_commands(
                 f"Model configuration valid for {workflow}: {len(operations)} operations."
             )
         except (ValueError, RuntimeError) as error:
-            console.print(f"[red]Error: {error}[/]")
+            console.print(current_context().credential_error(error))
             raise typer.Exit(1) from None
 
     @models.command("ping")

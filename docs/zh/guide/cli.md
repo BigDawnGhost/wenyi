@@ -67,15 +67,22 @@ wenyi -c my-config.yaml models check --for translate
 `models check` 只在本地检查可达操作的凭据，不能证明远端账号或模型可用。
 可选的真实连通性测试见[模型命令](../reference/cli.md#model-commands)。
 
-CLI 的 API Key 只从进程环境变量读取，不会自动加载仓库根目录 `.env`。
-请在本机设置，或从共享工作区／会话之外的私有密钥文件加载到环境中。
-不要将真实密钥写入 YAML、版本库、共享日志或对话。下方示例只使用占位符。
+<a id="api-keys"></a>
+
+CLI 从环境变量或配置文件旁的 `.env` 文件读取 API Key，文件里每行写一个 `名称=Key`：
+
+```ini
+DEEPSEEK_API_KEY=YOUR_DEEPSEEK_API_KEY
+```
+
+已设置的环境变量优先。文件中只有已配置连接的 Key 和 `MINERU_API_KEY` 会被读取，不能改变其他设置。
+文件须保存为 UTF-8，不要提交到版本库。不要将真实密钥写入 YAML、共享日志或对话。下方示例只使用占位符。
 
 <a id="first-translation"></a>
 
 ## 首次翻译
 
-默认配置使用 DeepSeek，目标语言为简体中文。Linux/macOS Shell：
+默认配置使用 DeepSeek，目标语言为简体中文。Key 已写在 `.env` 里时，只运行第二行。Linux/macOS Shell：
 
 ```bash
 export DEEPSEEK_API_KEY="YOUR_DEEPSEEK_API_KEY"
@@ -140,7 +147,7 @@ wenyi translate book.epub
 单文件版 CLI 也支持。也可传入解压后的 `*_content_list_v2.json` 和相邻的图片目录。
 用 `--lang` 指定原文语言标签（默认 `en`）。
 
-首次通过 MinerU 导入未缓存的 PDF，还需在进程环境中设置 `MINERU_API_KEY`。
+首次通过 MinerU 导入未缓存的 PDF，还需在环境变量或 `.env` 中设置 `MINERU_API_KEY`。
 BabelDOC 配置、PDF 导出条件及其他格式要求见[格式参考](../reference/formats.md)。
 
 <a id="translation-options"></a>
@@ -321,3 +328,5 @@ BabelDOC PDF 导出仍需请求外部 bridge。
 ## 自动化与命令速查
 
 全部命令、模型检查、诊断日志、机器可读输出和退出码见 [CLI 参考](../reference/cli.md)。
+
+编程 agent 可以借助单独的 [wenyi-skill](https://github.com/BigDawnGhost/wenyi-skill) 替你运行这些命令。

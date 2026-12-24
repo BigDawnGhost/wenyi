@@ -31,8 +31,9 @@ BabelDOC remains an external HTTP service, not an AGPL dependency of Core.
 
 The CLI runs and monitors the built-in translation workflow. The Python SDK is where
 developers and agents compose custom operations. A new SDK method does not imply a
-new CLI command. The editor skill explains when to use each surface and when to ask
-for approval; neither the skill nor a script is an authorization boundary.
+new CLI command. The [`wenyi` skill](https://github.com/BigDawnGhost/wenyi-skill) explains
+when to use each surface and when to ask for approval; neither the skill nor a script is
+an authorization boundary.
 
 | Owner | Responsibility |
 |---|---|

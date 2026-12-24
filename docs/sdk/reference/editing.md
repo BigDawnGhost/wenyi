@@ -130,19 +130,21 @@ workspace.undo(publication_id, confirm=None)
 wy.BookWorkspace.recover(source, config="config.yaml")
 ```
 
-This is a local CLI project, not `wy.Project`, Web or Desktop. Use `id` and `revision`
-to resume. `editor()` shows a long paragraph that was translated in slices as one unit.
-Edit it like any other: the plan divides the new text among the slices after whole
-sentences and states the text of each. Commit target changes only. `title_groups`
-reports saved links and landings. `glossary` is a detached `Glossary`. Use
-`plan.glossary.add(source, target, **fields)`, `update(source, **fields)` and
-`delete(source)` to persist changes. `update` changes only the supplied fields; `aliases`
-replaces the whole list. `review` is `None` or a snapshot with `summary`,
-`issues` and `unresolved`. Check each finding's `unit`, `reasons`, `snapshot_target`
-and `current_target`. `plan.resolve(issue, decision=..., reason=...)` records
-`accepted`, `dismissed` or `deferred` without changing a translation. `plan.decide(topic,
-decision, reason=..., exceptions=(), evidence=())` records rationale with location IDs.
-`decisions` stays private, outside model prompts and publication.
+This is a local CLI project, not `wy.Project`, Web or Desktop. Use `id` and `revision` to
+resume. `list_workspaces` returns a dictionary for each copy, with `id`, `name`, `revision`
+(the latest), `created_at` and `discarded`. `editor()` shows a long paragraph that was
+translated in slices as one unit. Edit it like any other: the plan divides the new text
+among the slices after whole sentences and states the text of each. Commit target changes
+only. `title_groups` reports saved links and landings. `glossary` is a detached `Glossary`.
+Use `plan.glossary.add(source, target, **fields)`, `update(source, **fields)` and
+`delete(source)` to change terms in this copy; the glossary of the project, which
+`wenyi glossary list` shows, changes only with `publish`. `update` changes only the supplied
+fields; `aliases` replaces the whole list. `review` is `None` or a snapshot with `summary`,
+`issues` and `unresolved`. Check each finding's `unit`, `reasons`, `snapshot_target` and
+`current_target`. `plan.resolve(issue, decision=..., reason=...)` records `accepted`,
+`dismissed` or `deferred` without changing a translation.
+`plan.decide(topic, decision, reason=..., exceptions=(), evidence=())` records rationale
+with location IDs. `decisions` stays private, outside model prompts and publication.
 
 `run` requires explicit `allow_model=True` for `translate` or whole-book `review`.
 Only Review can request Autofix. Repeating an interrupted call with the same input, revision,

@@ -97,7 +97,8 @@ class MyTranslator(wy.Translator):
 其他关键字都是官方流程的设置，例如 `polish=False`、`review=False` 或
 `translation_mode="three_draft_synthesis"`。完整清单见[配置参考](../../reference/configuration.md#流程设置)，
 各项的费用见[翻译流程](../../guide/pipeline.md)。其中两项可以让
-[PDF 保留原来的页面](pdf.md#在内置流程中使用)。
+[PDF 保留原来的页面](pdf.md#在内置流程中使用)。即使引擎来自 `Engine.from_config`，
+也要在这里传入这些设置：它不读取配置文件的 `pipeline` 部分。
 
 程序设置了 `review=False`。不写这一项，流程还会审校并修订全书，请求数会多出不少。
 

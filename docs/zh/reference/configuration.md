@@ -43,7 +43,7 @@ CLI 读取当前工作目录的 `config.yaml`；使用 `wenyi --config PATH ...`
 - 在设置界面修改已登记的连接名或模型名会更新项目选择，不改写历史用量和排队快照。
   被引用的注册项必须先调整引用才能删除。
 
-CLI/Web 的密钥只从环境变量读取。Desktop 另支持手动凭据：
+Web 的密钥只从环境变量读取。CLI 还会读取配置文件旁的 [`.env` 文件](../guide/cli.md#api-keys)。Desktop 另支持手动凭据：
 系统凭据库可用时自动使用，否则只保存在当前会话内存中。
 真实密钥不能进入 YAML、URL、模型选项或共享文件。
 输入、保存和重置凭据的操作见各平台指南，尤其是 [Desktop](../guide/desktop.md)。
@@ -126,6 +126,45 @@ llm:
 
 其他提供商没有内置预设，需要显式配置模型。
 预设不会向远端查询能力。
+
+<a id="one-model"></a>
+
+### 所有阶段使用同一个模型
+
+不用预设时，每个阶段都要写一条路由，即使它们使用同一个模型。
+下面是连接自建服务的完整 `llm` 部分：
+
+```yaml
+llm:
+  providers:
+    local:
+      kind: openai-compatible
+      base_url: http://127.0.0.1:8000/v1
+      api_key_env: LOCAL_MODEL_KEY
+  models:
+    local/YOUR_MODEL: {}
+  routes:
+    language.detect: {model: local/YOUR_MODEL}
+    analysis.style: {model: local/YOUR_MODEL}
+    synopsis.chapter: {model: local/YOUR_MODEL}
+    synopsis.book: {model: local/YOUR_MODEL}
+    translation.body: {model: local/YOUR_MODEL}
+    translation.title: {model: local/YOUR_MODEL}
+    polish.body: {model: local/YOUR_MODEL}
+    glossary.extract: {model: local/YOUR_MODEL}
+    glossary.align_history: {model: local/YOUR_MODEL}
+    glossary.note: {model: local/YOUR_MODEL}
+    annotation.align: {model: local/YOUR_MODEL}
+    review.scan: {model: local/YOUR_MODEL}
+    review.verify: {model: local/YOUR_MODEL}
+    review.arbitrate: {model: local/YOUR_MODEL}
+    review.fix: {model: local/YOUR_MODEL}
+    autofix.verify: {model: local/YOUR_MODEL}
+    autofix.fix: {model: local/YOUR_MODEL}
+```
+
+把地址和模型名换成你自己的。服务不需要 Key 时，去掉 `api_key_env`。
+使用[有默认地址的提供商](#provider-options)时，修改 `kind` 并去掉 `base_url`。
 
 <a id="model-profiles"></a>
 

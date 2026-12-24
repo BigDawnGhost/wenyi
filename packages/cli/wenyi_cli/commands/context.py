@@ -11,11 +11,14 @@ from io import StringIO
 import typer
 import yaml
 from rich.console import Console
+from rich.markup import escape
 from typer.main import get_current_context
 from wenyi_core.config import Config
 from wenyi_core.config_rebuild import load_rebuilt_config
 from wenyi_core.errors import WenyiError
 from wenyi_core.i18n.genres import DEFAULT_GENRE
+
+from ..env_file import env_file, load_env_file
 
 
 @dataclass
@@ -30,10 +33,20 @@ class CommandContext:
         try:
             config = load_rebuilt_config(self.config_path)
             config.set_prompt_genre(self.prompt_genre)
+            load_env_file(config, self.config_path)
             return config
         except (OSError, ValueError, yaml.YAMLError, WenyiError) as error:
             self.console.print(f"[red]Configuration error: {error}[/]")
             raise typer.Exit(1) from None
+
+    def credential_error(self, error: Exception) -> str:
+        """Say what is wrong with the credentials and, for a missing key, where it may go."""
+        hint = (
+            f". Set it, or add it to {escape(str(env_file(self.config_path)))}"
+            if isinstance(error, RuntimeError)
+            else ""
+        )
+        return f"[red]Error: {error}{hint}[/]"
 
     def validate_api_configuration(self, config: Config, workflow: str) -> None:
         """Validate only the connections reachable after command-line overrides."""
@@ -44,7 +57,7 @@ class CommandContext:
             try:
                 build_client(config).validate_credentials(configured_operations(config, workflow))
             except (ValueError, RuntimeError) as error:
-                self.console.print(f"[red]Error: {error}[/]")
+                self.console.print(self.credential_error(error))
                 raise typer.Exit(1) from None
 
 

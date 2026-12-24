@@ -106,7 +106,7 @@ formats（读写器）→ text / models / files，不依赖 steps、llm 或 pipe
 
 ## 配置、密钥与 provider
 
-- CLI/Web 的 API Key 只从环境变量读取。Python SDK 的 `wy.Model(api_key=...)` 由调用方传入，只留在内存，不写入配置、项目文件、事件或日志。Desktop 另支持手动输入，自动优先系统凭据库，不可用时仅当前会话内存并明确提示；禁止明文写入 SQLite、YAML/JSON、浏览器存储或日志。禁止在源码、测试、文档示例或提交中写入真实密钥。
+- CLI/Web 的 API Key 只从环境变量读取；CLI 另从配置文件旁的 `.env` 补上缺少的 Key，只取已配置连接和 MinerU 的变量名，不覆盖已有变量，也不输出其内容。Python SDK 的 `wy.Model(api_key=...)` 由调用方传入，只留在内存，不写入配置、项目文件、事件或日志。Desktop 另支持手动输入，自动优先系统凭据库，不可用时仅当前会话内存并明确提示；禁止明文写入 SQLite、YAML/JSON、浏览器存储或日志。禁止在源码、测试、文档示例或提交中写入真实密钥。
 - 配置变更同步模型、默认模板、根目录 `config.yaml`、中英文 configuration 文档及配置/CLI 测试；LLM 配置模型位于 `llm/configuration.py`。
 - 新模型操作和 provider 使用现有注册入口，保持操作 ID、路由预览、校验与实际执行一致。
 - Provider 专属字段留在对应 provider，通用 LLM 抽象不感知私有协议。
