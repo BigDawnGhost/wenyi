@@ -118,10 +118,13 @@ wy.BookWorkspace.recover(source, config="config.yaml")
 ```
 
 面向本地 CLI 项目，不是 `wy.Project`、Web 或 Desktop。用 `id` 和 `revision` 继续工作。
+`list_workspaces` 为每个副本返回一个字典，包含 `id`、`name`、`revision`（最新版本）、`created_at`
+和 `discarded`。
 `editor()` 把分成几片翻译的长段落显示为一个单元，修改方式与普通段落相同：计划按完整的句子
 把新译文分配给各片，并写明每片的文字。只能提交译文侧的修改。`title_groups` 提供已保存的链接和落点。
-`glossary` 是独立的 `Glossary` 副本。持久化修改用 `plan.glossary.add(source, target, **fields)`、
-`update(source, **fields)` 和 `delete(source)`。`update` 只改传入的字段，`aliases` 会替换整个列表。
+`glossary` 是独立的 `Glossary` 副本。修改工作副本里的术语用 `plan.glossary.add(source, target, **fields)`、
+`update(source, **fields)` 和 `delete(source)`；项目的术语库，也就是 `wenyi glossary list` 显示的内容，
+要到 `publish` 才会改变。`update` 只改传入的字段，`aliases` 会替换整个列表。
 `review` 为 `None` 或带 `summary`、`issues`、
 `unresolved` 的快照。逐项核对 `unit`、`reasons`、`snapshot_target` 和 `current_target`。
 `plan.resolve(issue, decision=..., reason=...)` 记录 `accepted`、`dismissed` 或 `deferred`，

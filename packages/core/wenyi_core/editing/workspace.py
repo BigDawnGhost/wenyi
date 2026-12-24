@@ -119,7 +119,15 @@ class Workspaces:
                 head = self._head(workspace)
                 initial = self._read_revision(workspace, 0)
                 latest = self._read_revision(workspace, head)
-                result.append({**initial.info(), "head": head, "discarded": latest.discarded})
+                result.append(
+                    {
+                        "id": workspace,
+                        "name": initial.summary,
+                        "revision": head,
+                        "created_at": initial.created_at,
+                        "discarded": latest.discarded,
+                    }
+                )
         return result
 
     def history(self, workspace: str) -> list[dict]:

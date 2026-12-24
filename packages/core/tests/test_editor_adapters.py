@@ -318,7 +318,9 @@ def test_workspace_compiles_units_to_saved_slices_and_terms(saved):
     assert store.load_chapter(7).segments[0].target == "魔"
     assert not store.all_terms()
     assert wy.BookWorkspace.open(path, book.id).revision == 1
-    assert wy.BookWorkspace.list_workspaces(path)[0]["head"] == 1
+    (listed,) = wy.BookWorkspace.list_workspaces(path)
+    assert (listed["id"], listed["revision"], listed["discarded"]) == (book.id, 1, False)
+    assert listed["name"] == "Proof"
     with pytest.raises(ValueError, match="head changed"):
         plan.commit()
     with pytest.raises(ValueError, match="another"):
