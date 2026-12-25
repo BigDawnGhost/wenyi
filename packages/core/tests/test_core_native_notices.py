@@ -171,7 +171,7 @@ def test_checked_in_notice_identifies_every_locked_release():
     links = set(re.findall(r"\]\(#(material-\d+)\)", text))
     headings = set(re.findall(r"^### (material-\d+)$", text, re.M))
     assert links == headings
-    assert "| `lopdf` | `0.47.0` | `MIT` |" in text
+    assert "| `lopdf` | `0.48.0` | `MIT` |" in text
     assert "Copyright (c) 2016 Junfeng Liu" in text
     assert "LLVM Exceptions to the Apache 2.0 License" in text
     assert "Copyright 2013 Google Inc." in text

@@ -4,33 +4,33 @@
 # Group files and per-crate extras are required, never guessed. Select either a
 # full archive path, path#Lfirst-Llast (inclusive), or @supplement. Supplemental
 # text is kept here with its upstream provenance for offline regeneration.
-review_sha256 = "1317abdef637faeea5b895acf2d4116516a297a1bf1a3096de254799431c20dd"
+review_sha256 = "b98b615b0cf02572dbfa935cd96bae61c928e71e69692ac23a6e9c528d883168"
 
 [group.dual]
 files = ["LICENSE-APACHE", "LICENSE-MIT"]
 crates = [
     "aes 0.9.4", "anyhow 1.0.105", "arbitrary 1.5.0", "base64 0.22.1", "bitflags 2.13.2",
     "block-buffer 0.12.1", "block-padding 0.4.2", "cbc 0.2.1",
-    "cfg-if 1.0.5", "chacha20 0.10.2", "cipher 0.5.2", "const-oid 0.10.3",
+    "cfg-if 1.0.5", "cipher 0.5.2", "const-oid 0.10.3",
     "core_detect 1.0.0", "cpubits 0.1.1", "cpufeatures 0.3.1",
     "crc32fast 1.5.5", "crossbeam-deque 0.8.8", "crossbeam-epoch 0.9.21", "crossbeam-utils 0.8.23",
     "crypto-common 0.2.2", "derive_arbitrary 1.5.0",
     "digest 0.11.3", "ecb 0.2.1", "either 1.19.0", "equivalent 1.0.3", "fastrand 2.5.0",
     "flate2 1.1.11", "getrandom 0.4.3", "hashbrown 0.17.1", "heck 0.5.0", "html5ever 0.39.0",
-    "hybrid-array 0.4.15", "indexmap 2.14.2", "inout 0.2.6", "itoa 1.0.19", "libc 0.2.191",
+    "hybrid-array 0.4.15", "indexmap 2.15.0", "inout 0.2.6", "itoa 1.0.19", "libc 0.2.191",
     "lock_api 0.4.14", "log 0.4.35", "markup5ever 0.39.0", "md-5 0.11.0", "once_cell 1.21.4",
     "parking_lot 0.12.5", "parking_lot_core 0.9.12", "percent-encoding 2.3.2",
     "portable-atomic 1.15.0", "proc-macro2 1.0.107", "pyo3 0.29.2", "pyo3-build-config 0.29.2",
     "pyo3-ffi 0.29.2", "pyo3-macros 0.29.2", "pyo3-macros-backend 0.29.2", "quote 1.0.47",
     "rangemap 1.8.0", "rayon 1.12.0", "rayon-core 1.13.0", "regex 1.13.2", "regex-automata 0.4.19",
-    "regex-syntax 0.8.12", "roxmltree 0.21.2", "rustversion 1.0.23", "scopeguard 1.2.0",
-    "serde 1.0.229", "serde_core 1.0.229", "serde_derive 1.0.229", "serde_json 1.0.154",
-    "sha2 0.11.1", "smallvec 1.16.6", "string_cache 0.9.0",
+    "regex-syntax 0.8.12", "roxmltree 0.21.3", "rustversion 1.0.23", "scopeguard 1.2.0",
+    "serde 1.0.230", "serde_core 1.0.230", "serde_derive 1.0.230", "serde_json 1.0.157",
+    "sha2 0.11.3", "smallvec 1.16.6", "string_cache 0.9.0",
     "string_cache_codegen 0.6.1", "stringprep 0.1.5", "syn 2.0.119", "syn 3.0.10", "tendril 0.5.1",
     "thiserror 2.0.21", "thiserror-impl 2.0.21", "typenum 1.20.1", "unicode-ident 1.0.27",
     "unicode-normalization 0.1.26", "unicode-properties 0.1.5",
     "web_atoms 0.2.6", "weezl 0.2.1", "chardetng 1.0.0", "encoding_rs 0.8.44",
-    "multiversion_no_op 1.0.0", "rand 0.10.4", "rand_core 0.10.1", "unicode-bidi 0.3.18",
+    "multiversion_no_op 1.0.0", "unicode-bidi 0.3.18",
     "siphasher 1.0.4", "adler2 2.0.1",
 ]
 
@@ -38,7 +38,7 @@ crates = [
 files = ["LICENSE"]
 crates = [
     "alloc-no-stdlib 2.0.4", "brotli-decompressor 5.0.3", "foldhash 0.2.0",
-    "lopdf 0.47.0", "nom 8.0.0", "phf 0.13.1", "phf_codegen 0.13.1", "phf_generator 0.13.1",
+    "lopdf 0.48.0", "nom 8.0.0", "phf 0.13.1", "phf_codegen 0.13.1", "phf_generator 0.13.1",
     "phf_shared 0.13.1", "precomputed-hash 0.1.1", "redox_syscall 0.5.18",
     "target-lexicon 0.13.6", "zip 2.6.1", "zlib-rs 0.6.8",
 ]
@@ -65,7 +65,6 @@ crates = [
 "arbitrary 1.5.0" = ["src/lib.rs#L1-L7"]
 "bitflags 2.13.2" = ["src/lib.rs#L1-L9"]
 "brotli-decompressor 5.0.3" = ["src/context.rs#L5-L8", "@google-brotli"]
-"chacha20 0.10.2" = ["src/backends/neon.rs#L3-L5"]
 "chardetng 1.0.0" = ["COPYRIGHT", "src/data.rs#L1-L2"]
 "core_detect 1.0.0" = ["README.md#L22-L24"]
 "cpubits 0.1.1" = ["src/lib.rs#L318-L318"]
@@ -78,7 +77,7 @@ crates = [
 "libc 0.2.191" = ["src/unix/linux_like/mod.rs#L1727-L1727"]
 "lock_api 0.4.14" = ["src/lib.rs#L1-L7", "src/rwlock.rs#L1-L7"]
 "log 0.4.35" = ["src/lib.rs#L1-L9", "src/macros.rs#L1-L9"]
-"lopdf 0.47.0" = ["@adobe-glyph-list"]
+"lopdf 0.48.0" = ["@adobe-glyph-list"]
 "markup5ever 0.39.0" = ["@html5ever-copyright"]
 "miniz_oxide 0.9.1" = ["LICENSE"]
 "multiversion_no_op 1.0.0" = ["COPYRIGHT"]
@@ -93,11 +92,9 @@ crates = [
 "pyo3-ffi 0.29.2" = ["@pythoncapi-compat", "@cpython-psf"]
 "quick-xml 0.41.0" = ["LICENSE-MIT.md", "@whatwg-html"]
 "r-efi 6.0.0" = ["AUTHORS"]
-"rand 0.10.4" = ["COPYRIGHT"]
-"rand_core 0.10.1" = ["COPYRIGHT"]
 "regex-syntax 0.8.12" = ["src/unicode_tables/LICENSE-UNICODE"]
-"serde_json 1.0.154" = ["src/lexical/mod.rs#L1-L9"]
-"sha2 0.11.1" = ["@mbed-tls"]
+"serde_json 1.0.157" = ["src/lexical/mod.rs#L1-L9"]
+"sha2 0.11.3" = ["@mbed-tls"]
 "simd-adler32 0.3.10" = ["LICENSE.md", "@chromium-zlib-notice", "@chromium-bsd"]
 "simdutf8 0.1.5" = ["LICENSE-Apache", "LICENSE-MIT", "README.md#L153-L166", "@simdjson"]
 "siphasher 1.0.4" = ["COPYING", "src/sip.rs#L1-L9"]
@@ -123,13 +120,13 @@ crates = [
 "equivalent 1.0.3" = "The upstream MIT text gives years but leaves the holder unnamed; it is reproduced as shipped."
 "getrandom 0.4.3" = "The source credits Linux's RDRAND self-test in the optional `rdrand` backend; the published wheel targets use the default operating-system backends, not this opt-in backend."
 "hashbrown 0.17.1" = "This crate is a Rust port of Google's SwissTable. The Abseil attribution is reproduced with the Apache-2.0 terms in `LICENSE-APACHE`."
-"indexmap 2.14.2" = "The upstream MIT text gives years but leaves the holder unnamed; it is reproduced as shipped."
+"indexmap 2.15.0" = "The upstream MIT text gives years but leaves the holder unnamed; it is reproduced as shipped."
 "libc 0.2.191" = "The crate credits a [Linux Rust source file marked GPL-2.0](https://github.com/torvalds/linux/blob/8a696a29c6905594e4abf78eaafcb62165ac61f1/rust/kernel/ioctl.rs) for its ioctl-number helpers. No calls to these helpers were found in this extension or its locked dependents. This is an upstream provenance flag, not a change to the crate's declared license."
-"lopdf 0.47.0" = "The upstream README mentions an exception for the Montserrat font; the locked crate archive does not contain the font. The glyph-name data is separately credited to Adobe."
+"lopdf 0.48.0" = "The upstream README mentions an exception for the Montserrat font; the locked crate archive does not contain the font. The glyph-name data is separately credited to Adobe."
 "pyo3 0.29.2" = "PyO3 credits the Cython traversal code in `src/impl_/pymethods.rs`; its [Apache-2.0 terms](https://github.com/cython/cython/blob/7acfb375fb54a033f021b0982a3cd40c34fb22ac/LICENSE.txt) are the same terms reproduced in `LICENSE-APACHE`."
 "pyo3-ffi 0.29.2" = "PyO3 ports a CPython exception helper to Rust (`src/pyerrors.rs`) and adapts `pythoncapi-compat` for compatibility shims (`src/compat/mod.rs`). This attribution is for the ported code, not the separately installed Python runtime."
 "r-efi 6.0.0" = "This target-specific crate offers three alternatives; the MIT option is used for this notice. The upstream `AUTHORS` file contains the full MIT terms and copyright."
-"sha2 0.11.1" = "The AArch64 backends credit Mbed TLS. For those adaptations see the Mbed TLS notice and the Apache-2.0 terms in `LICENSE-APACHE`."
+"sha2 0.11.3" = "The AArch64 backends credit Mbed TLS. For those adaptations see the Mbed TLS notice and the Apache-2.0 terms in `LICENSE-APACHE`."
 "simd-adler32 0.3.10" = "The AArch64 NEON implementation adapts Chromium's zlib code and retains its attribution and BSD-style license here."
 "simdutf8 0.1.5" = "Upstream credits the Rust simd-json port and C++ simdjson. For the Apache-2.0 terms see `LICENSE-Apache`."
 "zlib-rs 0.6.8" = "This is a Rust port/adaptation of zlib; it also credits the Vector Class Library, Tokio and (for WebAssembly) simd-adler32. See the crate's license, the third-party materials, `simd-adler32`'s `LICENSE.md`, and the Apache-2.0 terms reproduced above for the Vector Class Library."
