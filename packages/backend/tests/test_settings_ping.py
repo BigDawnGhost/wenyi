@@ -140,13 +140,13 @@ def test_web_tests_the_draft_without_persisting_it(api, draft_probe):
     state.client = ProbingClient(saved)
     body = {
         "draft_id": "draft",
-        "provider": {"kind": "deepseek", "base_url": "https://draft.invalid"},
+        "provider": {"kind": "deepseek", "base_url": "https://api.deepseek.com"},
         "models": {"new-model": {"max_output_tokens": 200}},
     }
     response = client.post("/settings/models/ping/draft", json=body)
     assert response.status_code == 200, response.text
     connection, provider, models, credentials, timeout = draft_probe.pop()
-    assert connection == "draft" and provider.base_url == "https://draft.invalid"
+    assert connection == "draft" and provider.base_url == "https://api.deepseek.com"
     assert models["new-model"].max_output_tokens == 200
     assert credentials is None and timeout == 30
     assert client.get("/settings").json()["effective"]["llm"]["providers"].keys() == {"deepseek"}

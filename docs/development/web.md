@@ -117,6 +117,8 @@ Do not hand-edit generated types or add Desktop credential/IPC routes to the sha
 
 `WENYI_API_TOKEN` enables shared-token authentication, not individual user authorization. HTTP clients use Bearer authentication; the health route remains accessible without a token. CORS configuration applies to HTTP browser access and is not a WebSocket origin authorization mechanism. Public deployments also need the [network controls in the deployment guide](../guide/web.md#authentication-and-network).
 
+`POST /settings/models/list` and `POST /settings/models/ping/draft` accept a caller-written connection, so they must not let the caller choose who receives a server key. An environment variable is used only at the provider's default address or at an address saved with that same variable; anything else returns `422` with code `connection_not_saved`. Both routes parse the body themselves and therefore require `Content-Type: application/json` (`415` otherwise): browsers can send other types across origins without a preflight. Keep both checks when adding a route that takes a draft connection.
+
 For a progress subscription:
 
 1. Connect to `/ws/projects/{pid}/progress`.

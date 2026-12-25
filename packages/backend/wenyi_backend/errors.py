@@ -22,6 +22,8 @@ CHAPTER_NOT_FOUND = "chapter_not_found"
 SEGMENT_NOT_FOUND = "segment_not_found"
 INVALID_CONFIGURATION = "invalid_configuration"
 UNSUPPORTED_CLIENT = "unsupported_client"
+# A draft probe asked for a server key at an address nobody has saved.
+CONNECTION_NOT_SAVED = "connection_not_saved"
 # Added by the upload guard (audit C-2).
 SOURCE_TOO_LARGE = "source_too_large"
 GLOSSARY_IMPORT_TOO_LARGE = "glossary_import_too_large"
