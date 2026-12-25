@@ -1,5 +1,6 @@
 """Web assembly. Public entry: uvicorn wenyi_api.main:app."""
 
+import logging
 import os
 from contextlib import asynccontextmanager
 from typing import cast
@@ -16,6 +17,8 @@ from . import __version__
 from .adapters import create_context, postgres_repository
 from .config import Settings, settings
 
+logger = logging.getLogger(__name__)
+
 # A saturated database pool is transient backpressure, not a server fault.
 POOL_TIMEOUT_RETRY_AFTER = "5"
 
@@ -27,6 +30,19 @@ async def pool_timeout_handler(request: Request, exc: PoolTimeout) -> JSONRespon
         status_code=503,
         headers={"Retry-After": POOL_TIMEOUT_RETRY_AFTER},
     )
+
+
+def cors_origins(context: BackendContext) -> list[str]:
+    """Read the browser origins allowed to call the API; the bundled Web UI needs none."""
+    configured = os.environ.get("WENYI_CORS_ORIGINS", "").split(",")
+    origins = [origin.strip() for origin in configured if origin.strip()]
+    if "*" in origins and not (context.api_token and context.require_token):
+        logger.warning(
+            "WENYI_CORS_ORIGINS=* without an enforced WENYI_API_TOKEN lets any web page opened "
+            "in a browser that can reach this server control it. Clear WENYI_CORS_ORIGINS "
+            "unless a separately hosted client needs it, or require a token."
+        )
+    return origins
 
 
 def create_app(config: Settings | None = None, *, context: BackendContext | None = None):
@@ -46,7 +62,7 @@ def create_app(config: Settings | None = None, *, context: BackendContext | None
     application = create_http_app(
         context,
         lifespan=lifespan,
-        origins=os.environ.get("WENYI_CORS_ORIGINS", "*").split(","),
+        origins=cors_origins(context),
     )
     application.add_exception_handler(PoolTimeout, cast(ExceptionHandler, pool_timeout_handler))
     application.version = __version__

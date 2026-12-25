@@ -93,11 +93,11 @@ docker compose up -d --force-recreate api worker export-worker
 公开服务前：
 
 1. 设置强随机、保密的 `WENYI_API_TOKEN`。HTTP 客户端发送 `Authorization: Bearer …`；Web 界面目前没有 token 输入框，需在每个浏览器中打开文译页面，并在开发者控制台运行 `localStorage.setItem("wenyi_token", "YOUR_TOKEN")`，然后刷新。持有同一 token 的用户共享整个服务的访问权限。
-2. 将 `WENYI_CORS_ORIGINS=*` 改为允许访问 API 的精确浏览器 origin，包含协议与非默认端口，例如 `https://wenyi.example.com`。多个 origin 用逗号分隔，不加空格或 URL 路径。CORS 是浏览器策略，不代替鉴权或项目权限。
+2. 使用自带的 Web 界面时，`WENYI_CORS_ORIGINS` 留空即可，它通过自身地址访问 API。只有另外部署了浏览器客户端时，才填写该客户端的精确 origin，包含协议与非默认端口，例如 `https://wenyi.example.com`。多个 origin 用逗号分隔，不加 URL 路径。CORS 是浏览器策略，不代替鉴权或项目权限。
 3. 在反向代理终止 TLS，通过 HTTPS 提供浏览器访问，同时转发安全 WebSocket。代理需覆盖 `/api` 与 `/ws`，不能保留绕过防护的 API 8000 端口入口。
 4. 用网络策略限制直接访问 API、PostgreSQL 和 Redis。不要把开发端口覆盖文件用于公开部署。
 
-默认 Compose 不配置 TLS，也不是多用户授权系统。`WENYI_API_TOKEN` 默认为空，`WENYI_CORS_ORIGINS` 默认为 `*`，这不构成公网安全策略。允许来源的预检请求及鉴权失败响应保留正确的 CORS 行为。自建客户端应遵循 [HTTP 与 WebSocket 契约](../development/web.md#http-contract)。
+默认 Compose 不配置 TLS，也不是多用户授权系统。`WENYI_API_TOKEN` 默认为空，任何能访问 8000 或 8080 端口的人都可以读取项目、修改设置，包括更改提供商密钥的发送地址。在局域网内共享前也应设置 token。不要在 token 为空时使用 `WENYI_CORS_ORIGINS=*`，否则你打开的任何网页都可能控制该服务。允许来源的预检请求及鉴权失败响应保留正确的 CORS 行为。自建客户端应遵循 [HTTP 与 WebSocket 契约](../development/web.md#http-contract)。
 
 <a id="backup-and-restore"></a>
 
@@ -142,6 +142,8 @@ docker compose up -d --force-recreate api worker export-worker
 首次升级到 PostgreSQL 数据库结构版本 3 时，需要为事件和任务历史建立索引，期间可能阻塞写入。
 请预留时间，一起升级 API 和两个 Worker。只支持版本 2 的程序会拒绝连接版本 3 的数据库；
 如需回滚，请恢复升级前的配套备份。
+
+从 v1.11.0 或更早版本升级后，请清空 `deploy/.env` 中的 `WENYI_CORS_ORIGINS=*`。旧模板写入了该值，已有文件会继续沿用。如果另外部署了浏览器客户端，改为填写它的 origin。
 
 **当前 PostgreSQL schema 不迁移旧 Web 架构的项目、策略或状态数据库。** 不要让新安装直接使用旧数据，并假定启动时会自动转换。保留旧服务及其数据卷，为新版使用独立的 Compose project、数据库和卷，例如：
 

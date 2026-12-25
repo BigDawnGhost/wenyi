@@ -56,6 +56,27 @@ test("listing failures explain the cause in Chinese", async ({ page }) => {
   await expect(page.getByRole("listbox")).toHaveCount(0);
 });
 
+test("an unsaved address asks to save the provider first", async ({ page }) => {
+  await fakeApi(page);
+  const rejected = {
+    status: 422,
+    json: { code: "connection_not_saved", message: "Save the connection before sending X" },
+  };
+  await page.route("**/api/settings/models/list", (route) => route.fulfill(rejected));
+  await page.route("**/api/settings/models/ping/draft", (route) => route.fulfill(rejected));
+  await page.goto("/settings/providers");
+  await page.getByRole("button", { name: "Edit provider deepseek" }).click();
+  await page.getByLabel("API base URL", { exact: true }).fill("https://new.invalid/v1");
+  const notice = page.getByRole("alert").filter({ hasText: "Save this provider first." });
+  await page.getByRole("button", { name: "Fetch models", exact: true }).click();
+  await expect(notice).toHaveCount(1);
+  await page.getByRole("button", { name: "Test connection", exact: true }).click();
+  await expect(notice).toHaveCount(2);
+  // The draft survives the rejection and can still be saved.
+  await expect(page.getByLabel("API base URL", { exact: true })).toHaveValue("https://new.invalid/v1");
+  await expect(page.getByRole("button", { name: "Save provider", exact: true })).toBeEnabled();
+});
+
 for (const outcome of ["success", "failure", "http error"] as const) {
   test(`a late listing ${outcome} is ignored after editing the connection`, async ({ page }) => {
     await fakeApi(page);
