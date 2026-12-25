@@ -229,11 +229,14 @@ names. Unsupported default templates and invalid saved strategies reset to curre
 defaults instead of being interpreted on read. New setting writes use strict validation.
 
 CLI takes a per-file upgrade lock, rechecks the current bytes, publishes an exact
-content-addressed backup, then atomically replaces the YAML. Web and Desktop
-insert the original document and discarded paths into `configuration_backups`
-in the same transaction as the replacement. A null `project_id` identifies global
-settings, including their revision and default-template metadata; a project ID
-identifies a backup containing that project's `config` and `strategy`.
+content-addressed backup, then atomically replaces the YAML. Before that it rejects
+an unusable supplied language, because a default would silently change what gets
+translated; the shared pure functions still discard it so Web and Desktop can start.
+Web and Desktop insert the original document and discarded paths into
+`configuration_backups` in the same transaction as the replacement. A null
+`project_id` identifies global settings, including their revision and
+default-template metadata; a project ID identifies a backup containing that
+project's `config` and `strategy`.
 Unchanged documents produce no writes.
 Backup or replacement failure preserves the original document; each project's
 transaction is independent, so a later failure does not undo earlier upgrades.

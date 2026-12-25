@@ -1,5 +1,6 @@
 """Invocation isolation and the installed console entry point."""
 
+import json
 from importlib.metadata import distribution
 from io import StringIO
 
@@ -82,6 +83,34 @@ def test_installed_entry_point_runs_real_bootstrap_before_help(tmp_path, monkeyp
         entry.load()()
     assert exit_info.value.code == 0
     assert "translate" in capsys.readouterr().out
+
+
+def test_unknown_target_language_stops_the_command_and_keeps_the_file(tmp_path):
+    path = tmp_path / "config.yaml"
+    path.write_text("llm: {preset: fake}\nlanguage: {target: xx}\n", encoding="utf-8")
+    original = path.read_bytes()
+    result = CliRunner().invoke(create_app(), ["-c", str(path), "language-policy"])
+    assert result.exit_code == 1
+    assert "Configuration error: Unsupported target language: 'xx'" in result.output
+    assert path.read_bytes() == original
+    assert not list(tmp_path.glob("*.backup-*"))
+
+
+def test_discarded_settings_are_named_on_stderr_without_touching_json_output(tmp_path):
+    path = tmp_path / "config.yaml"
+    path.write_text(
+        "llm: {preset: fake}\nlanguage: {target: th, old: 1}\nhonorific: {strategy: drop}\n",
+        encoding="utf-8",
+    )
+    arguments = ["-c", str(path), "language-policy"]
+    first = CliRunner().invoke(create_app(), arguments)
+    second = CliRunner().invoke(create_app(), arguments)
+    assert first.exit_code == second.exit_code == 0
+    assert json.loads(first.stdout) == json.loads(second.stdout)
+    (backup,) = tmp_path.glob("config.yaml.backup-*.yaml")
+    assert "discarded unsupported settings: language.old, honorific" in first.stderr
+    assert str(backup) in first.stderr
+    assert "discarded" not in second.stderr
 
 
 def test_early_argument_error_with_missing_config_fails_fast(tmp_path):

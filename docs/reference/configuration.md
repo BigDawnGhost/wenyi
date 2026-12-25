@@ -617,6 +617,12 @@ without rewriting the mounted file. Reading defaults from bootstrap YAML applies
 the same reconstruction without changing the file or saved settings. Unchanged
 settings are not rewritten, and repeated startup does not duplicate backups.
 
+The CLI does not replace an unusable `language.source` or `language.target`: it
+reports the value and stops without changing the file, so a mistyped code never
+translates a book into the default language. Omitted or blank (`target:`) values
+use the defaults. For other fields, the command that rebuilds the file lists the discarded
+settings and the backup path on standard error.
+
 If a backup or replacement cannot be saved, the original settings stay intact
 and loading/startup fails. Malformed YAML must be corrected rather than guessed.
 Reconstruction does not change source books, chapter translations, usage, or

@@ -7,6 +7,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from functools import wraps
 from io import StringIO
+from pathlib import Path
 
 import typer
 import yaml
@@ -31,13 +32,21 @@ class CommandContext:
     def load_config(self) -> Config:
         """Load this invocation's config and apply its non-persisted translation style."""
         try:
-            config = load_rebuilt_config(self.config_path)
+            config = load_rebuilt_config(self.config_path, on_rebuilt=self.report_rebuilt)
             config.set_prompt_genre(self.prompt_genre)
             load_env_file(config, self.config_path)
             return config
         except (OSError, ValueError, yaml.YAMLError, WenyiError) as error:
             self.console.print(f"[red]Configuration error: {error}[/]")
             raise typer.Exit(1) from None
+
+    def report_rebuilt(self, discarded: tuple[str, ...], backup: Path) -> None:
+        """Name the discarded settings on stderr; stdout may carry a command's JSON."""
+        typer.echo(
+            f"Updated {self.config_path}: discarded unsupported settings: {', '.join(discarded)}. "
+            f"Current defaults apply. Backup: {backup}",
+            err=True,
+        )
 
     def credential_error(self, error: Exception) -> str:
         """Say what is wrong with the credentials and, for a missing key, where it may go."""

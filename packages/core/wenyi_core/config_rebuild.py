@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import stat
+from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
@@ -19,6 +20,7 @@ from pydantic import BaseModel, ValidationError
 
 from .config import CONFIG_SECTIONS, Config, parse_config_yaml
 from .files.publish import publish_target
+from .i18n.languages import require_source_language, require_target_language
 from .llm.configuration import ProviderConfig, merge_llm_settings
 
 logger = logging.getLogger(__name__)
@@ -184,12 +186,48 @@ def _publish_config(target: Path, data: bytes, mode: int) -> None:
             handle.write(data)
 
 
-def load_rebuilt_config(path: str | Path) -> Config:
-    """Upgrade a CLI YAML file only after an exact-byte, content-addressed backup."""
+def _require_usable_languages(raw: Any) -> None:
+    """Reject a supplied language the schema cannot use instead of defaulting it.
+
+    A default suits a retired option, but here it would translate the whole book into a
+    language nobody asked for. Omitted and null settings still use the defaults.
+    """
+    section = raw.get("language") if isinstance(raw, dict) else None
+    if section is None:
+        return
+    if not isinstance(section, dict):
+        raise ValueError(f"language must contain source and target settings, not {section!r}")
+    for field in ("source", "target"):
+        value = section.get(field)
+        if value is None:
+            continue
+        if not isinstance(value, str):
+            raise ValueError(
+                f'language.{field} must be text, not {value!r}; quote codes such as "no" in YAML'
+            )
+        if field == "source":
+            require_source_language(value, allow_auto=True)
+        else:
+            require_target_language(value)
+
+
+def _rebuild_yaml(data: bytes) -> RebuiltConfig:
+    raw = parse_config_yaml(data.decode("utf-8"))
+    _require_usable_languages(raw)
+    return rebuild_config({} if raw is None else raw)
+
+
+def load_rebuilt_config(
+    path: str | Path, *, on_rebuilt: Callable[[tuple[str, ...], Path], None] | None = None
+) -> Config:
+    """Upgrade a CLI YAML file only after an exact-byte, content-addressed backup.
+
+    ``on_rebuilt`` receives the discarded setting names and the backup path after this call
+    replaced the file. An unusable language raises before anything is written.
+    """
     target = Path(path)
     data = target.read_bytes()
-    raw = parse_config_yaml(data.decode("utf-8"))
-    rebuilt = rebuild_config({} if raw is None else raw)
+    rebuilt = _rebuild_yaml(data)
     if not rebuilt.changed:
         return Config.from_dict(rebuilt.document)
 
@@ -198,8 +236,7 @@ def load_rebuilt_config(path: str | Path) -> Config:
     with exclusive_file_lock(target.with_name(f".{target.name}.upgrade.lock"), timeout_ms=5000):
         # Another command may have repaired or edited the file while this one waited.
         data = target.read_bytes()
-        raw = parse_config_yaml(data.decode("utf-8"))
-        rebuilt = rebuild_config({} if raw is None else raw)
+        rebuilt = _rebuild_yaml(data)
         if rebuilt.changed:
             digest = hashlib.sha256(data).hexdigest()
             mode = stat.S_IMODE(target.stat().st_mode)
@@ -225,4 +262,6 @@ def load_rebuilt_config(path: str | Path) -> Config:
                 len(rebuilt.removed),
                 backup,
             )
+            if on_rebuilt is not None:
+                on_rebuilt(rebuilt.removed, backup)
     return Config.from_dict(rebuilt.document)
