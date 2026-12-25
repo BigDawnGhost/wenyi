@@ -31,6 +31,7 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 
 use crate::diagnostics::{Diagnostics, Event, Source};
+use crate::digest::hex;
 use crate::ipc_error::codes;
 
 /// Stable application identity, independent of the platform's registration scheme.
@@ -311,10 +312,7 @@ enum Command {
 }
 
 pub fn install(app: &tauri::AppHandle, diagnostics: Diagnostics, workspace: &Path) -> Center {
-    let identity = format!(
-        "{:x}",
-        Sha256::digest(workspace.to_string_lossy().as_bytes())
-    );
+    let identity = hex(Sha256::digest(workspace.to_string_lossy().as_bytes()));
     let group = format!("{APP_ID}:{}", &identity[..16]);
     with_preferences(
         platform_sink(app, workspace),

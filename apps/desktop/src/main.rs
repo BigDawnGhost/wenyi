@@ -4,6 +4,7 @@
 mod background;
 mod diagnostics;
 mod diagnostics_ui;
+mod digest;
 mod graphics;
 mod instance;
 mod interface_zoom;
