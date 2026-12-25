@@ -163,6 +163,7 @@ def test_checkpoint_beyond_the_round_limit_resumes_in_the_last_round(tmp_path):
     ):
         orch._review.run_session(store, [])
     previous = store.load_latest_review_result()
+    assert previous is not None
 
     resumed, _, client = _project(tmp_path)
     outcome = resumed._review.run_session(store, [])
