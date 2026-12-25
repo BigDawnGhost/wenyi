@@ -14,8 +14,11 @@ pub(super) fn number(object: &Object) -> Result<f64> {
 }
 
 pub(super) fn real(value: f64) -> Result<Object> {
-    let value = value as f32;
-    ensure!(value.is_finite(), "coordinate exceeds PDF number range");
+    // Readers may store numbers in single precision, so keep the range but not the rounding.
+    ensure!(
+        (value as f32).is_finite(),
+        "coordinate exceeds PDF number range"
+    );
     Ok(Object::Real(value))
 }
 
@@ -119,5 +122,18 @@ impl Layout {
         placement.matrix[4] += x;
         placement.matrix[5] += y;
         placement
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn real_keeps_coordinates_exact_within_the_single_precision_range() {
+        // Rounding 0.1 to f32 would write 0.10000000149011612 into the file.
+        assert_eq!(real(0.1).unwrap(), Object::Real(0.1));
+        assert!(real(f64::from(f32::MAX) * 10.).is_err());
+        assert!(real(f64::NAN).is_err());
     }
 }

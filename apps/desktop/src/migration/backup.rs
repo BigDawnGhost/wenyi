@@ -29,6 +29,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::Error;
+use crate::digest::hex;
 
 const MANIFEST: &str = "MANIFEST.json";
 const ATTEMPT: &str = ".upgrade-attempt.json";
@@ -564,7 +565,7 @@ fn copy_file(source: &Path, root: &Path, relative: &str) -> Result<Entry, Error>
     Ok(Entry {
         path: relative.to_owned(),
         size,
-        sha256: format!("{:x}", hasher.finalize()),
+        sha256: hex(hasher.finalize()),
     })
 }
 
@@ -591,7 +592,7 @@ fn digest(path: &Path) -> Result<String, Error> {
         }
         hasher.update(&buffer[..read]);
     }
-    Ok(format!("{:x}", hasher.finalize()))
+    Ok(hex(hasher.finalize()))
 }
 
 fn mismatch(path: &str) -> Error {
