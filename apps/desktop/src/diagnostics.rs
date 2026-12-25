@@ -12,6 +12,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use crate::digest::hex;
 use crate::mutex::lock;
 use cap_fs_ext::{FollowSymlinks, OpenOptionsFollowExt};
 use cap_std::{ambient_authority, fs::Dir};
@@ -1092,7 +1093,7 @@ impl Diagnostics {
             let mut hash = Sha256::new();
             hash.update(salt);
             hash.update(value.as_bytes());
-            format!("{:x}", hash.finalize())[..32].to_string()
+            hex(hash.finalize())[..32].to_string()
         };
         let mut sources: BTreeMap<&str, Vec<u8>> = BTreeMap::new();
         let mut errors = VecDeque::new();
@@ -1168,7 +1169,7 @@ impl Diagnostics {
         );
         sources.insert("report.md", report.into_bytes());
         let files: Vec<_> = sources.iter().map(|(name, data)| json!({
-            "name": name, "bytes": data.len(), "sha256": format!("{:x}", Sha256::digest(data))
+            "name": name, "bytes": data.len(), "sha256": hex(Sha256::digest(data))
         })).collect();
         let manifest = json!({
             "schema_version": 1, "bundle_id": id(), "created_at": now, "range": range,
@@ -1499,7 +1500,7 @@ mod tests {
                 .read_to_end(&mut data)
                 .unwrap();
             assert!(!String::from_utf8_lossy(&data).contains("fake-secret"));
-            assert_eq!(file["sha256"], format!("{:x}", Sha256::digest(&data)));
+            assert_eq!(file["sha256"], hex(Sha256::digest(&data)));
         }
         let mut report = String::new();
         archive
