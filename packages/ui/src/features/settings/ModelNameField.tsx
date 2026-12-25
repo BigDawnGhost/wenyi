@@ -8,7 +8,7 @@ import { useI18n } from "../../i18n";
 import { Input, fieldAria } from "../../components/ui/form";
 import { Button } from "../../components/ui/button";
 import { cn } from "../../lib/utils";
-import { listingFailure } from "./listingFailure";
+import { listingError, listingFailure } from "./listingFailure";
 import { SettingsRow, SETTINGS_CONTROL_CLASSNAME } from "./SettingsRow";
 
 type Document = Record<string, unknown>;
@@ -45,7 +45,7 @@ export function ModelNameField({
   const [active, setActive] = useState(-1);
   const [filter, setFilter] = useState("");
   const [pending, setPending] = useState(false);
-  const [reply, setReply] = useState<{ signature: symbol; result?: ModelListResult }>();
+  const [reply, setReply] = useState<{ signature: symbol; result?: ModelListResult; error?: unknown }>();
   // Invalidate a listing when its connection or account changes, without
   // serializing a key or attaching it to the result.
   const signature = useMemo(() => Symbol(), [connection, provider, credential]);
@@ -70,8 +70,8 @@ export function ModelNameField({
         setOpen(true);
         inputRef.current?.focus();
       }
-    } catch {
-      setReply({ signature });
+    } catch (error) {
+      setReply({ signature, error });
     } finally {
       setPending(false);
     }
@@ -87,7 +87,7 @@ export function ModelNameField({
   const failure = result && !result.ok
     ? listingFailure(t, result.category)
     : current && !result
-      ? t("modelList.failed")
+      ? listingError(t, reply.error)
       : null;
   const expanded = open && shown.length > 0;
   const dialog = inputRef.current?.closest<HTMLElement>('[role="dialog"]');

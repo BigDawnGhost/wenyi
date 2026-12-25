@@ -36,7 +36,7 @@ On Desktop, common providers only need an [API key](desktop.md#api-keys) pasted 
 5. Select a model for each stage. If available, **Thinking effort** can also be set for each stage.
 
 > [!NOTE]
-> **Test connection** sends short live requests that may be billed. On Web, save a new environment-variable name before fetching names or testing.
+> **Test connection** sends short live requests that may be billed. On Web, save a new environment-variable name or API base URL before fetching names or testing. The server only sends its keys to saved addresses and provider defaults.
 
 ### Save settings
 

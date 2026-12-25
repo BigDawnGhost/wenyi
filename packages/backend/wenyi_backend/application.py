@@ -69,7 +69,8 @@ def create_app(
 
         app.add_middleware(TokenMiddleware)
 
-    allowed_origins = origins if origins is not None else ["*"]
+    # Hosts opt in to cross-origin access; same-origin pages never need a CORS grant.
+    allowed_origins = origins or []
     app.add_middleware(
         CORSMiddleware,
         allow_origins=allowed_origins,
