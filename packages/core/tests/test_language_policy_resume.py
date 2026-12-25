@@ -25,7 +25,7 @@ def book(tmp_path):
                 "polish": False,
                 "review": False,
                 "review_agent_loop": False,
-                "review_fix_loop": False,
+                "review_rounds": 1,
             },
             "paths": {"state_dir": str(tmp_path / "state")},
         }

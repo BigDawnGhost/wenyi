@@ -456,13 +456,14 @@ CLI 只覆盖其参数明确支持的设置；Web/Desktop 项目限制见[作用
 | `pipeline.review_agent_loop` | `true` | 通过选择性取证核查初始候选。 |
 | `pipeline.review_agent_max_evidence_rounds` | `2` | 每个循环取证轮数；`0`–`2`。 |
 | `pipeline.review_conflict_arbitration` | `true` | 取证审校后仲裁矛盾的一致性建议。 |
-| `pipeline.review_fix_loop` | `true` | 修订本次运行的影子译文，再盲审复查。 |
-| `pipeline.review_fix_max_rounds` | `2` | 临时 Fix 轮数；`0`–`4`，不是审校总次数。 |
-| `pipeline.review_clean_confirmations` | `2` | 连续无问题的全书确认次数；`1`–`2`。 |
+| `pipeline.review_rounds` | `3` | 全书最多审校几轮；`1`–`5`。每轮之间修订本次运行的影子译文，再盲审复查。连续两轮没有问题即提前结束。 |
 | `pipeline.review_autofix` | `true` | 发布审校修订到正式章节译文。 |
 
-`review_fix_loop` 只控制临时修订。关闭它**不会**阻止自动修复修改已保存的译文，
+`review_rounds: 1` 只审校一轮，不做上述临时修订。它**不会**阻止自动修复修改已保存的译文，
 需要关闭的是 `review_autofix`。
+
+`review_rounds` 取代了 `review_fix_loop`、`review_fix_max_rounds` 和 `review_clean_confirmations`。
+用旧名称保存的值会先备份再丢弃，审校恢复为 3 轮；如果改过，请重新设置 `review_rounds`。
 
 命令行选项可以覆盖 `polish` 和 `review`；单独运行 `review` 时，还可以覆盖 `review_autofix`。
 `translate` 没有 `--no-autofix` 选项。如何只获取建议、中断后如何处理，以及何时复用结果，

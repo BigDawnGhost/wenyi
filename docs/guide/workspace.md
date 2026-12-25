@@ -104,6 +104,8 @@ Review checks a completed translation for consistency and errors. It can run aut
 
 Turning Autofix off does not undo earlier fixes. If an earlier run was interrupted while writing fixes, resuming may finish writing them first.
 
+Set how many times Review may go through the book with **Review rounds** in **Settings → Workflow** or **Project settings**. The default is 3. Review stops earlier when it no longer finds issues; more rounds use more tokens. After you change this value, the next Review starts again instead of reusing an earlier result.
+
 Results show suggestions separately from fixes actually applied. Check both, then export again if the translation changed. If nothing relevant has changed, Review may reuse an earlier result. See [Review and Autofix](pipeline.md#review-and-autofix) for details.
 
 ## Export and delete

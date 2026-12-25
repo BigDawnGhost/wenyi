@@ -232,7 +232,7 @@ def test_review_workflow_loads_epub_object_registry(tmp_path):
     store.save_annotation_contexts(registry)
     config = autofix_config(str(tmp_path / "state"))
     config.pipeline.review_agent_loop = False
-    config.pipeline.review_fix_loop = False
+    config.pipeline.review_rounds = 1
     config.pipeline.review_conflict_arbitration = False
 
     def handler(messages, *_):
@@ -256,8 +256,7 @@ def test_review_verification_and_fixer_receive_epub_objects(tmp_path, autofix):
     store.save_annotation_contexts(registry)
     config = autofix_config(str(tmp_path / "state"))
     config.pipeline.review_agent_loop = True
-    config.pipeline.review_fix_loop = not autofix
-    config.pipeline.review_clean_confirmations = 1
+    config.pipeline.review_rounds = 1 if autofix else 2
     config.pipeline.review_conflict_arbitration = False
     # Keep this reference test independent of the format-owned placement policy.
     config.pipeline.annotation_alignment = False
@@ -322,7 +321,7 @@ def test_review_reuse_binds_readonly_references(tmp_path, interrupted, changed):
     store.save_annotation_contexts(registry)
     config = autofix_config(str(tmp_path / "state"))
     config.pipeline.review_agent_loop = False
-    config.pipeline.review_fix_loop = False
+    config.pipeline.review_rounds = 1
     config.pipeline.review_conflict_arbitration = False
     client = FakeClient(handler=lambda messages, *_: review_json(messages[-1]["content"], []))
     orchestrator = Orchestrator(config, client)
@@ -364,7 +363,7 @@ def test_autofix_reuses_finished_fixer_only_with_identical_object_references(tmp
     store.save_annotation_contexts(registry)
     config = autofix_config(str(tmp_path / "state"))
     config.pipeline.review_agent_loop = False
-    config.pipeline.review_fix_loop = False
+    config.pipeline.review_rounds = 1
     config.pipeline.review_conflict_arbitration = False
     config.pipeline.annotation_alignment = False
     needle = "<msup>"

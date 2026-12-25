@@ -7,11 +7,13 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+from wenyi_core.llm.operations import configured_operations
 from wenyi_core.llm.retrying import ProviderRequestError
 from wenyi_core.models.document import Segment
 from wenyi_core.pipeline.orchestrator import Orchestrator
 from wenyi_core.review.evidence import BookEvidenceIndex
 from wenyi_core.review.run_store import ReviewRunStore
+from wenyi_core.review.session import ReviewPolicy, ReviewRoundResult, ReviewSessionState
 
 from tests.fake_llm import METERED_TOTAL_TOKENS, MeteredFakeClient
 from tests.review_fixtures import autofix_config as _config
@@ -25,8 +27,6 @@ def _project(directory):
     config.pipeline.review_autofix = False
     config.pipeline.review_agent_loop = False
     config.pipeline.review_conflict_arbitration = False
-    config.pipeline.review_fix_loop = True
-    config.pipeline.review_clean_confirmations = 2
 
     def handler(messages, tier, json_mode):
         system, user = messages[0]["content"], messages[-1]["content"]
@@ -103,11 +103,79 @@ def test_review_recovers_checkpoint_and_usage_boundaries(tmp_path, boundary, aft
     assert Path(store.manifest_path).read_bytes() == manifest
 
 
+@pytest.mark.parametrize(
+    ("limit", "rounds", "actions", "termination"),
+    [
+        (1, "X", ["stop"], "max_rounds"),
+        (1, "o", ["stop"], "clean_confirmed"),
+        (3, "XXX", ["fix", "fix", "stop"], "max_rounds"),
+        # An issue first found in the last round is reported, never revised without a review.
+        (3, "oXX", ["continue", "fix", "stop"], "max_rounds"),
+        (3, "Xoo", ["fix", "continue", "stop"], "clean_confirmed"),
+        (5, "oo", ["continue", "stop"], "clean_confirmed"),
+    ],
+)
+def test_round_limit_is_the_number_of_whole_book_reviews(limit, rounds, actions, termination):
+    policy = ReviewPolicy(limit)
+    state = ReviewSessionState()
+    decisions = []
+    for number, outcome in enumerate(rounds, start=1):
+        issues = [{"issue_key": f"issue-{number}"}] if outcome == "X" else []
+        current = ReviewRoundResult(issues, issues, [], [], [], 0)
+        decisions.append(state.after_scan(current, number, "digest", policy).action)
+    assert decisions == actions
+    assert state.termination == termination
+
+
+@pytest.mark.parametrize(("rounds", "revises"), [(1, False), (2, True)])
+def test_single_round_needs_no_revision_model(tmp_path, rounds, revises):
+    config = _config(str(tmp_path / "state"))
+    config.pipeline.review_autofix = False
+    config.pipeline.review_rounds = rounds
+    assert ("review.fix" in configured_operations(config, "review")) is revises
+    assert ("review_fixer" in config._policy_tasks("review")) is revises
+
+
+def test_renamed_setting_keeps_the_identity_of_saved_reviews(tmp_path):
+    """Reviews completed before the setting was renamed must not be repeated and billed again."""
+    orch, _, _ = _project(tmp_path)
+    snapshot = orch._review._review_config_snapshot()
+    assert snapshot["review_fix_loop"] is True
+    assert snapshot["review_fix_max_rounds"] == 2
+    assert snapshot["review_clean_confirmations"] == 2
+    assert "review_rounds" not in snapshot
+
+
+def test_checkpoint_beyond_the_round_limit_resumes_in_the_last_round(tmp_path):
+    """Earlier versions could checkpoint confirmation rounds past the current limit."""
+    orch, store, _ = _project(tmp_path)
+    save = ReviewRunStore.save_checkpoint
+
+    def checkpoint(debug, value):
+        if value["phase"] == "round_done" and value["next_round"] == 3:
+            save(debug, {**value, "next_round": 5})
+            raise KeyboardInterrupt()
+        return save(debug, value)
+
+    with (
+        patch.object(ReviewRunStore, "save_checkpoint", checkpoint),
+        pytest.raises(KeyboardInterrupt),
+    ):
+        orch._review.run_session(store, [])
+    previous = store.load_latest_review_result()
+
+    resumed, _, client = _project(tmp_path)
+    outcome = resumed._review.run_session(store, [])
+    assert outcome.result["review_id"] == previous["review_id"]
+    assert outcome.result["termination"] == "clean_confirmed"
+    assert [call["operation"] for call in client.calls] == ["review.scan"]
+    assert len(outcome.changes) == 1
+
+
 @pytest.mark.parametrize("failed_operation", ["review.verify", "review.fix"])
 def test_provider_interrupt_resumes_review_and_publishes_once(tmp_path, failed_operation):
     config = _config(str(tmp_path / "state"))
     config.segment.max_tokens_per_batch = 1
-    config.pipeline.review_clean_confirmations = 1
     store = _store(str(tmp_path))
     chapter = store.load_chapter(0)
     chapter.segments.append(Segment(index=1, source="Second source.", target="Second target."))
@@ -173,7 +241,7 @@ def test_provider_interrupt_resumes_review_and_publishes_once(tmp_path, failed_o
     assert outcome.issues == []
     calls = first_client.calls + client.calls
     assert Counter(call["operation"] for call in calls) == {
-        "review.scan": 4,
+        "review.scan": 6,
         "review.verify": 2 + (failed_operation == "review.verify"),
         "review.fix": 2 + (failed_operation == "review.fix"),
     }
@@ -243,8 +311,6 @@ def _chunked_project(directory):
     config.pipeline.review_autofix = False
     config.pipeline.review_agent_loop = False
     config.pipeline.review_conflict_arbitration = False
-    config.pipeline.review_fix_loop = True
-    config.pipeline.review_clean_confirmations = 2
 
     def handler(messages, tier, json_mode):
         system, user = messages[0]["content"], messages[-1]["content"]

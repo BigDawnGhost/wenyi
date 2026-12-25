@@ -483,6 +483,8 @@ const zhCN = {
   "settings.operationModel": "{operation}模型",
   "settings.bookUnderstanding": "全书预理解",
   "settings.polishing": "润色",
+  "settings.reviewRounds": "审校轮数",
+  "settings.reviewRoundsHelp": "全书最多审校几轮，每轮之间会修订发现的问题。轮数越多，token 用量越大。",
   "settings.applyAutofixesToTheSavedTranslation":
     "审校后自动修复并写回正式译文",
   "settings.paragraphAnnotationAlignment": "逐段注释定位",

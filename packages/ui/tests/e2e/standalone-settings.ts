@@ -462,7 +462,7 @@ for (const chinese of [false, true]) {
     const yaml = page.getByRole("textbox", { name: advancedName, exact: true });
     await expect(yaml).toBeVisible();
     await expect(page.getByRole("link", { name: advancedName, exact: true })).toHaveCount(0);
-    await expect(main.getByRole("combobox")).toHaveCount(7);
+    await expect(main.getByRole("combobox")).toHaveCount(8);
     await expect(main.getByRole("switch")).toHaveCount(6);
     await expect(main.getByRole("spinbutton", { includeHidden: true })).toHaveCount(0);
     await expect(page.getByLabel(chinese ? "分批翻译章节" : "Translate chapters in batches", { exact: true })).toHaveCount(0);
@@ -719,6 +719,34 @@ test("rapid settings changes save in order without reverting newer edits", async
   await expect(polish).not.toBeChecked();
   await expect(understanding).not.toBeChecked();
 });
+
+for (const chinese of [false, true]) {
+  for (const scope of ["global", "project"]) {
+    test(`${scope} settings save the number of review rounds in ${chinese ? "Chinese" : "English"}`, async ({ page }, testInfo) => {
+      await page.addInitScript(locale => localStorage.setItem("wenyi.locale", locale), chinese ? "zh-CN" : "en");
+      const url = scope === "global" ? "**/api/settings" : `**/api/projects/${pid}/config`;
+      let saved: any = structuredClone(scope === "global" ? globalConfiguration : configuration);
+      await page.route(url, async route => {
+        if (route.request().method() === "PUT") {
+          const { yaml } = route.request().postDataJSON();
+          saved = { ...saved, yaml, effective: JSON.parse(yaml) };
+        }
+        await route.fulfill({ json: saved });
+      });
+      await page.goto(scope === "global" ? "/settings/workflow" : `/projects/${pid}/settings`);
+      const rounds = page.getByRole("combobox", { name: chinese ? "审校轮数" : "Review rounds", exact: true });
+      await expect(rounds).toBeEnabled();
+      await expect(rounds).toHaveText("3");
+      await page.screenshot({ path: testInfo.outputPath(`review-rounds-${scope}.png`) });
+      await chooseOption(rounds, "1", ["1", "2", "3", "4", "5"]);
+      await expect.poll(() => saved.effective.pipeline).toEqual({
+        ...configuration.effective.pipeline, review_rounds: 1,
+      });
+      await page.reload();
+      await expect(rounds).toHaveText("1");
+    });
+  }
+}
 
 test("a failed automatic save keeps the edit available for retry", async ({ page }) => {
   let saved = configuration;

@@ -139,9 +139,7 @@ def test_a_copy_of_the_workflow_is_a_workflow_of_your_own(book, tmp_path, monkey
 
 def test_stages_can_be_run_one_at_a_time(book, tmp_path):
     model = BookModel(issues=[{"index": 0, "type": "missing", "detail": "d", "suggestion": "s"}])
-    flow = workflow(
-        model, tmp_path, review_agent_loop=False, review_fix_loop=False, review_autofix=False
-    )
+    flow = workflow(model, tmp_path, review_agent_loop=False, review_rounds=1, review_autofix=False)
     flow.translate(book)
     assert "review.scan" not in {call["operation"] for call in model.calls}
     assert flow.review(book).issues[0]["detail"] == "d"

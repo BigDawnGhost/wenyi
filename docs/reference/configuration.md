@@ -490,13 +490,15 @@ limitations belong in [formats](formats.md).
 | `pipeline.review_agent_loop` | `true` | Verify initial candidates with selectively requested evidence. |
 | `pipeline.review_agent_max_evidence_rounds` | `2` | Evidence rounds per loop; `0`–`2`. |
 | `pipeline.review_conflict_arbitration` | `true` | Arbitrate contradictory consistency recommendations after evidence review. |
-| `pipeline.review_fix_loop` | `true` | Revise a run-local shadow translation and blindly review it again. |
-| `pipeline.review_fix_max_rounds` | `2` | Provisional Fix rounds; `0`–`4`, not the total Review pass count. |
-| `pipeline.review_clean_confirmations` | `2` | Consecutive clean whole-book confirmations; `1`–`2`. |
+| `pipeline.review_rounds` | `3` | Maximum whole-book Review rounds; `1`–`5`. Between rounds, Review revises a run-local shadow translation, then blindly reviews it again. Two clean rounds in a row finish early. |
 | `pipeline.review_autofix` | `true` | Publish Review revisions to formal chapter translations. |
 
-`review_fix_loop` controls only temporary revisions. Turning it off does **not** stop
-Autofix from changing the saved translation; use `review_autofix` for that.
+`review_rounds: 1` reviews the book once, without these temporary revisions. It does
+**not** stop Autofix from changing the saved translation; use `review_autofix` for that.
+
+`review_rounds` replaces `review_fix_loop`, `review_fix_max_rounds` and
+`review_clean_confirmations`. Values saved under the old names are backed up, then
+discarded, so Review returns to 3 rounds; set `review_rounds` if you had changed them.
 
 CLI options can override `polish`, `review` and, for the separate `review` command,
 `review_autofix`. `translate` has no `--no-autofix` option. See
