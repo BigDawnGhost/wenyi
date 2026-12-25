@@ -222,7 +222,7 @@ def test_honorific_guidance_is_owned_by_language_pairs():
     assert guidance["configured_lang_guidance"] == guidance["lang_guidance"]
 
 
-@pytest.mark.parametrize("invalid", ["[]", "false", "language: {target: typo}"])
+@pytest.mark.parametrize("invalid", ["[]", "false", "language: {target: null}"])
 def test_cli_invalid_saved_values_are_backed_up_before_using_defaults(tmp_path, invalid):
     path = tmp_path / "config.yaml"
     path.write_text(invalid, encoding="utf-8")
@@ -230,6 +230,42 @@ def test_cli_invalid_saved_values_are_backed_up_before_using_defaults(tmp_path, 
     backups = list(tmp_path.glob("config.yaml.backup-*.yaml"))
     assert len(backups) == 1
     assert backups[0].read_text(encoding="utf-8") == invalid
+
+
+@pytest.mark.parametrize(
+    ("language", "message"),
+    [
+        ("{target: typo}", "Unsupported target language: 'typo'"),
+        ("{target: auto}", "Unsupported target language: 'auto'"),
+        ("{source: typo, target: th}", "Unsupported source language: 'typo'"),
+        # YAML reads an unquoted Norwegian code as a boolean.
+        ("{target: no}", 'language.target must be text, not False; quote codes such as "no"'),
+        ("Thai", "language must contain source and target settings, not 'Thai'"),
+    ],
+)
+def test_cli_never_replaces_an_unusable_language_with_the_default(tmp_path, language, message):
+    path = tmp_path / "config.yaml"
+    original = f"language: {language}\nhonorific: {{strategy: drop}}\n"
+    path.write_text(original, encoding="utf-8")
+    with pytest.raises(ValueError) as error:
+        load_rebuilt_config(path)
+    assert message in str(error.value)
+    assert path.read_text(encoding="utf-8") == original
+    assert list(tmp_path.iterdir()) == [path]
+
+
+def test_cli_reconstruction_reports_discarded_fields_once(tmp_path):
+    path = tmp_path / "config.yaml"
+    path.write_text(
+        "language: {source: ja, target: th, old_option: 1}\nhonorific: {strategy: drop}\n",
+        encoding="utf-8",
+    )
+    reports = []
+    for _ in range(2):
+        config = load_rebuilt_config(path, on_rebuilt=lambda *report: reports.append(report))
+        assert (config.source_lang, config.target_lang) == ("ja", "th")
+    (backup,) = tmp_path.glob("config.yaml.backup-*.yaml")
+    assert reports == [(("language.old_option", "honorific"), backup)]
 
 
 def test_cli_reconstruction_backs_up_exact_bytes_and_is_idempotent(tmp_path):
