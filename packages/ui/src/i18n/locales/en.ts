@@ -510,6 +510,9 @@ const en = {
   "settings.operationModel": "Model: {operation}",
   "settings.bookUnderstanding": "Book understanding",
   "settings.polishing": "Polishing",
+  "settings.reviewRounds": "Review rounds",
+  "settings.reviewRoundsHelp":
+    "The most times the whole book is reviewed, with revisions between rounds. More rounds use more tokens.",
   "settings.applyAutofixesToTheSavedTranslation":
     "Apply autofixes to the saved translation after review",
   "settings.paragraphAnnotationAlignment": "Paragraph annotation alignment",

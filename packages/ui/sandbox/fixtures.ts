@@ -125,6 +125,7 @@ export const effective = {
     polish: true,
     review: true,
     review_autofix: true,
+    review_rounds: 3,
     annotation_alignment: true,
     review_concurrency: 4,
     pdf_backend: "mineru",

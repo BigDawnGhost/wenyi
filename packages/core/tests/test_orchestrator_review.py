@@ -253,8 +253,6 @@ class TestReviewReporting(unittest.TestCase):
                 8  # Split each chapter into multiple top-level review blocks.
             )
             cfg.pipeline.review_agent_loop = False
-            cfg.pipeline.review_fix_loop = True
-            cfg.pipeline.review_clean_confirmations = 2
             cfg.pipeline.review_concurrency = 2
             orch = Orchestrator(cfg, client=FakeClient(handler=routing_handler))
             orch.run(txt)
@@ -833,7 +831,7 @@ class TestReviewReporting(unittest.TestCase):
             txt = os.path.join(d, "novel.txt")
             write_sample_txt(txt)
             cfg = _config(os.path.join(d, "state"))
-            cfg.pipeline.review_fix_loop = False
+            cfg.pipeline.review_rounds = 1
             orch = Orchestrator(cfg, client=FakeClient(handler=routing_handler))
             orch.run(txt)
             progress_events: list[tuple[int, int, str]] = []
@@ -959,9 +957,7 @@ class TestReviewReporting(unittest.TestCase):
             cfg = _config(os.path.join(directory, "state"))
             cfg.pipeline.review_agent_loop = False
             cfg.pipeline.review_conflict_arbitration = False
-            cfg.pipeline.review_fix_loop = True
-            cfg.pipeline.review_fix_max_rounds = 2
-            cfg.pipeline.review_clean_confirmations = 2
+            cfg.pipeline.review_rounds = 3
             cfg.pipeline.review_concurrency = 1
             client = MeteredFakeClient(handler=handler)
             orch = Orchestrator(cfg, client=client)
@@ -1061,8 +1057,6 @@ class TestReviewReporting(unittest.TestCase):
             write_sample_txt(txt)
             cfg = _config(os.path.join(directory, "state"))
             cfg.pipeline.review_agent_loop = False
-            cfg.pipeline.review_fix_loop = True
-            cfg.pipeline.review_clean_confirmations = 2
             cfg.pipeline.review_concurrency = 1
             orch = Orchestrator(cfg, client=FakeClient(handler=handler))
             orch.run(txt)
@@ -1076,8 +1070,8 @@ class TestReviewReporting(unittest.TestCase):
         self.assertEqual(summary["clean_streak"], 2)
         self.assertEqual(result["review_result"]["termination"], "clean_confirmed")
 
-    def test_last_allowed_fix_still_gets_two_clean_review_passes(self):
-        """Allow two complete blind review rounds after the final fix round."""
+    def test_clean_confirmation_does_not_extend_the_round_limit(self):
+        """Stop at the chosen number of rounds although one confirmation is still missing."""
         review_calls = 0
         fix_calls = 0
 
@@ -1112,9 +1106,7 @@ class TestReviewReporting(unittest.TestCase):
             cfg = _config(os.path.join(directory, "state"))
             cfg.pipeline.review_agent_loop = False
             cfg.pipeline.review_conflict_arbitration = False
-            cfg.pipeline.review_fix_loop = True
-            cfg.pipeline.review_fix_max_rounds = 2
-            cfg.pipeline.review_clean_confirmations = 2
+            cfg.pipeline.review_rounds = 3
             cfg.pipeline.review_concurrency = 1
             orch = Orchestrator(cfg, client=FakeClient(handler=handler))
             orch.run(txt)
@@ -1122,12 +1114,13 @@ class TestReviewReporting(unittest.TestCase):
             result = orch.run_review(txt)
             summary = result["review_result"]["summary"]
 
-        self.assertEqual(review_calls, 8)  # Two chapters across four whole-book review rounds.
+        self.assertEqual(review_calls, 6)  # Two chapters across three whole-book review rounds.
         self.assertEqual(fix_calls, 2)
-        self.assertEqual(summary["review_round_count"], 4)
+        self.assertEqual(summary["review_round_count"], 3)
         self.assertEqual(summary["fix_round_count"], 2)
-        self.assertEqual(summary["clean_streak"], 2)
-        self.assertEqual(result["review_result"]["termination"], "clean_confirmed")
+        self.assertEqual(summary["clean_streak"], 1)
+        self.assertEqual(summary["issue_count"], 0)
+        self.assertEqual(result["review_result"]["termination"], "max_rounds")
 
     def test_clean_pass_before_a_fix_does_not_consume_post_fix_confirmation(self):
         """Clean rounds before a fix must not replace two independent confirmations after the
@@ -1167,9 +1160,7 @@ class TestReviewReporting(unittest.TestCase):
             cfg = _config(os.path.join(directory, "state"))
             cfg.pipeline.review_agent_loop = False
             cfg.pipeline.review_conflict_arbitration = False
-            cfg.pipeline.review_fix_loop = True
-            cfg.pipeline.review_fix_max_rounds = 1
-            cfg.pipeline.review_clean_confirmations = 2
+            cfg.pipeline.review_rounds = 4
             cfg.pipeline.review_concurrency = 1
             orch = Orchestrator(cfg, client=FakeClient(handler=handler))
             orch.run(txt)
@@ -1225,9 +1216,7 @@ class TestReviewReporting(unittest.TestCase):
             cfg = _config(os.path.join(directory, "state"))
             cfg.pipeline.review_agent_loop = False
             cfg.pipeline.review_conflict_arbitration = False
-            cfg.pipeline.review_fix_loop = True
-            cfg.pipeline.review_fix_max_rounds = 2
-            cfg.pipeline.review_clean_confirmations = 2
+            cfg.pipeline.review_rounds = 3
             cfg.pipeline.review_concurrency = 1
             orch = Orchestrator(cfg, client=FakeClient(handler=handler))
             orch.run(txt)
@@ -1310,9 +1299,7 @@ class TestReviewReporting(unittest.TestCase):
             cfg.segment.max_tokens_per_batch = 100_000
             cfg.pipeline.review_agent_loop = False
             cfg.pipeline.review_conflict_arbitration = False
-            cfg.pipeline.review_fix_loop = True
-            cfg.pipeline.review_fix_max_rounds = 2
-            cfg.pipeline.review_clean_confirmations = 2
+            cfg.pipeline.review_rounds = 3
             cfg.pipeline.review_concurrency = 1
             orch = Orchestrator(cfg, client=FakeClient(handler=handler))
             orch.run(txt)
@@ -1375,7 +1362,6 @@ class TestReviewReporting(unittest.TestCase):
             cfg.segment.max_tokens_per_batch = 100_000
             cfg.pipeline.review_agent_loop = False
             cfg.pipeline.review_conflict_arbitration = False
-            cfg.pipeline.review_fix_loop = True
             cfg.pipeline.review_concurrency = 1
             orch = Orchestrator(cfg, client=FakeClient(handler=handler))
             orch.run(txt)
@@ -1441,9 +1427,7 @@ class TestReviewReporting(unittest.TestCase):
             cfg.segment.max_tokens_per_batch = 100_000
             cfg.pipeline.review_agent_loop = False
             cfg.pipeline.review_conflict_arbitration = False
-            cfg.pipeline.review_fix_loop = True
-            cfg.pipeline.review_fix_max_rounds = 1
-            cfg.pipeline.review_clean_confirmations = 2
+            cfg.pipeline.review_rounds = 2
             cfg.pipeline.review_concurrency = 1
             orch = Orchestrator(cfg, client=FakeClient(handler=handler))
             orch.run(txt)
@@ -1533,8 +1517,7 @@ class TestReviewReporting(unittest.TestCase):
             cfg.segment.max_tokens_per_batch = 100_000
             cfg.pipeline.review_agent_loop = False
             cfg.pipeline.review_conflict_arbitration = False
-            cfg.pipeline.review_fix_loop = True
-            cfg.pipeline.review_fix_max_rounds = 2
+            cfg.pipeline.review_rounds = 3
             cfg.pipeline.review_concurrency = 1
             orch = Orchestrator(cfg, client=FakeClient(handler=handler))
             store = require_file_storage(orch.run(txt))
@@ -1572,9 +1555,7 @@ class TestReviewReporting(unittest.TestCase):
             cfg = _config(os.path.join(directory, "state"))
             cfg.pipeline.review_agent_loop = True
             cfg.pipeline.review_conflict_arbitration = False
-            cfg.pipeline.review_fix_loop = True
-            cfg.pipeline.review_fix_max_rounds = 2
-            cfg.pipeline.review_clean_confirmations = 2
+            cfg.pipeline.review_rounds = 3
             cfg.pipeline.review_concurrency = 1
             orch = Orchestrator(cfg, client=FakeClient(handler=handler))
             orch.run(txt)
@@ -1701,8 +1682,7 @@ class TestReviewReporting(unittest.TestCase):
             cfg = _config(os.path.join(directory, "state"))
             cfg.pipeline.review_agent_loop = False
             cfg.pipeline.review_conflict_arbitration = False
-            cfg.pipeline.review_fix_loop = True
-            cfg.pipeline.review_fix_max_rounds = 2
+            cfg.pipeline.review_rounds = 3
             cfg.pipeline.review_concurrency = 1
             orch = Orchestrator(cfg, client=FakeClient(handler=handler))
             store = require_file_storage(orch.run(txt))

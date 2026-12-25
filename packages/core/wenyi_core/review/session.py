@@ -68,21 +68,19 @@ def content_digest(chapters) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
+# Consecutive clean rounds that finish a review before it uses every round.
+CLEAN_CONFIRMATIONS = 2
+
+
 @dataclass(frozen=True)
 class ReviewPolicy:
-    """Existing confirmation and revision limits, independent of configuration storage."""
+    """Round limit, independent of configuration storage; confirmations never extend it."""
 
-    fix_loop: bool
-    max_fix_rounds: int
-    clean_confirmations: int
+    max_review_rounds: int
 
     @property
     def required_clean(self) -> int:
-        return self.clean_confirmations if self.fix_loop else 1
-
-    @property
-    def max_review_rounds(self) -> int:
-        return (self.max_fix_rounds + 1) * self.required_clean if self.fix_loop else 1
+        return min(CLEAN_CONFIRMATIONS, self.max_review_rounds)
 
 
 @dataclass(frozen=True)
@@ -252,12 +250,9 @@ class ReviewSessionState:
         clean_progress = 0 if self.clean_streak else None
         self.clean_streak = 0
         round_summary["clean_streak_after"] = 0
-        if not policy.fix_loop:
-            self.termination = "issues_reported"
-        elif self.fix_rounds >= policy.max_fix_rounds:
-            self.termination = "max_rounds"
-        else:
+        if review_round < policy.max_review_rounds:
             return ReviewDecision("fix", round_summary, clean_progress)
+        self.termination = "max_rounds"
         round_summary["patch_count"] = 0
         round_summary["termination"] = self.termination
         return ReviewDecision("stop", round_summary, clean_progress)

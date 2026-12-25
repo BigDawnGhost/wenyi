@@ -40,7 +40,7 @@ def _run_conflict(tmp_path, proposals=("安", "安妮"), *, citation="sample", c
     config = _config()
     config.pipeline.review_agent_loop = True
     config.pipeline.review_conflict_arbitration = True
-    config.pipeline.review_fix_loop = False
+    config.pipeline.review_rounds = 1
     config.pipeline.review_autofix = False
     config.pipeline.review_concurrency = 1
     store = autofix_store(str(tmp_path))
