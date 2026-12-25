@@ -23,7 +23,12 @@ from wenyi_core.models.contexts import object_contexts_for_segments
 from wenyi_core.review import ReviewOutcome
 from wenyi_core.review.evidence import BookEvidenceIndex
 from wenyi_core.review.run_store import ReviewRunStore
-from wenyi_core.review.session import ReviewPolicy, content_digest, review_overlay_digest
+from wenyi_core.review.session import (
+    CLEAN_CONFIRMATIONS,
+    ReviewPolicy,
+    content_digest,
+    review_overlay_digest,
+)
 from wenyi_core.storage import STATUS_DONE, Storage
 
 from ..run.language_policies import persist_plan
@@ -86,11 +91,10 @@ class ReviewService:
             "review_conflict_arbitration": (
                 self._runtime.config.pipeline.review_conflict_arbitration
             ),
-            "review_fix_loop": self._runtime.config.pipeline.review_fix_loop,
-            "review_fix_max_rounds": self._runtime.config.pipeline.review_fix_max_rounds,
-            "review_clean_confirmations": (
-                self._runtime.config.pipeline.review_clean_confirmations
-            ),
+            # Saved reviews match on these names; renaming them would repeat finished work.
+            "review_fix_loop": True,
+            "review_fix_max_rounds": self._runtime.config.pipeline.review_rounds - 1,
+            "review_clean_confirmations": CLEAN_CONFIRMATIONS,
         }
 
     @staticmethod
@@ -269,11 +273,7 @@ class ReviewService:
             self._runtime.usage.flush(store, scope="review", review=debug)
             return debug.load_usage() or empty_usage()
 
-        policy = ReviewPolicy(
-            self._runtime.config.pipeline.review_fix_loop,
-            self._runtime.config.pipeline.review_fix_max_rounds,
-            self._runtime.config.pipeline.review_clean_confirmations,
-        )
+        policy = ReviewPolicy(self._runtime.config.pipeline.review_rounds)
         max_review_rounds = policy.max_review_rounds
 
         checkpoint = ReviewCheckpoint(debug)

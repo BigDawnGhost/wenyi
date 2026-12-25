@@ -36,7 +36,7 @@ On Desktop, common providers only need an [API key](desktop.md#api-keys) pasted 
 5. Select a model for each stage. If available, **Thinking effort** can also be set for each stage.
 
 > [!NOTE]
-> **Test connection** sends short live requests that may be billed. On Web, save a new environment-variable name before fetching names or testing.
+> **Test connection** sends short live requests that may be billed. On Web, save a new environment-variable name or API base URL before fetching names or testing. The server only sends its keys to saved addresses and provider defaults.
 
 ### Save settings
 
@@ -103,6 +103,8 @@ Review checks a completed translation for consistency and errors. It can run aut
 > Autofix is on by default, so Review can change the saved translation. For suggestions only, turn off **Project settings → Apply autofixes to the saved translation after review** and wait for it to save before starting.
 
 Turning Autofix off does not undo earlier fixes. If an earlier run was interrupted while writing fixes, resuming may finish writing them first.
+
+Set how many times Review may go through the book with **Review rounds** in **Settings → Workflow** or **Project settings**. The default is 3. Review stops earlier when it no longer finds issues; more rounds use more tokens. After you change this value, the next Review starts again instead of reusing an earlier result.
 
 Results show suggestions separately from fixes actually applied. Check both, then export again if the translation changed. If nothing relevant has changed, Review may reuse an earlier result. See [Review and Autofix](pipeline.md#review-and-autofix) for details.
 

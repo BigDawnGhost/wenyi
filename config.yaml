@@ -44,9 +44,9 @@ pipeline:
   review_agent_loop: true # Use evidence-based verification after the initial review identifies candidates
   review_agent_max_evidence_rounds: 2 # At most two rounds of selective evidence requests before a final decision
   review_conflict_arbitration: true # Arbitrate contradictory consistency proposals after all review blocks finish
-  review_fix_loop: true # Revise an in-memory shadow translation and review it blindly; this loop does not publish changes
-  review_fix_max_rounds: 2 # At most two replacement rounds; consecutive clean confirmations also affect total review rounds
-  review_clean_confirmations: 2 # Require two consecutive clean rounds to accept the shadow translation
+  # Review the whole book at most this many times (1-5), revising an in-memory shadow translation between
+  # rounds without publishing it. Two clean rounds in a row finish early; 1 reviews once without revisions.
+  review_rounds: 3
   review_autofix: true # Publish review revisions to formal chapters; use --no-autofix for recommendations only
   # PDF backend: mineru (default, supports scans) | babeldoc (optional, preserves layout via external AGPL HTTP bridge)
   pdf_backend: mineru

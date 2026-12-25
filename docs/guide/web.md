@@ -93,11 +93,11 @@ Fetching a provider's model list does not consume model tokens. **Test connectio
 Before making the service publicly reachable:
 
 1. Set a strong, private `WENYI_API_TOKEN`. HTTP clients send `Authorization: Bearer …`; the Web UI has no token field yet, so in each browser, open Wenyi, run `localStorage.setItem("wenyi_token", "YOUR_TOKEN")` in the developer console, and reload. Everyone with this token shares access to the installation.
-2. Replace `WENYI_CORS_ORIGINS=*` with the exact browser origins that should access the API, including scheme and any nondefault port, for example `https://wenyi.example.com`. Separate multiple origins with commas, without spaces or URL paths. CORS is a browser policy, not a substitute for authentication or project permissions.
+2. Leave `WENYI_CORS_ORIGINS` empty for the bundled Web UI, which reaches the API through its own address. Only if you host another browser client separately, list its exact origin, including scheme and any nondefault port, for example `https://wenyi.example.com`. Separate multiple origins with commas, without URL paths. CORS is a browser policy, not a substitute for authentication or project permissions.
 3. Terminate TLS at a reverse proxy and serve the browser over HTTPS, including secure WebSocket forwarding. Proxy both `/api` and `/ws`; do not expose an unprotected alternate route to API port 8000.
 4. Restrict direct API, PostgreSQL, and Redis access with network policy. Keep the development port overlay out of public deployments.
 
-The supplied Compose stack does not configure TLS or a multi-user authorization system. `WENYI_API_TOKEN` defaults to empty and `WENYI_CORS_ORIGINS` defaults to `*`; those defaults are not a public-service security policy. Allowed-origin preflight requests and authentication failures retain the expected CORS behavior. Custom clients should follow the [HTTP and WebSocket contracts](../development/web.md#http-contract).
+The supplied Compose stack does not configure TLS or a multi-user authorization system. `WENYI_API_TOKEN` defaults to empty, so anyone who can reach ports 8000 or 8080 can read projects and change settings, including where provider keys are sent. Set a token before sharing the service on a local network too. Never combine an empty token with `WENYI_CORS_ORIGINS=*`: any web page you open could then control the service. Allowed-origin preflight requests and authentication failures retain the expected CORS behavior. Custom clients should follow the [HTTP and WebSocket contracts](../development/web.md#http-contract).
 
 <a id="backup-and-restore"></a>
 
@@ -143,6 +143,8 @@ Allow time for the first startup of PostgreSQL schema version 3 to index the eve
 and job histories. Index creation can block writes. Upgrade the API and both workers
 together. Versions that only support schema 2 refuse to start on schema 3; to roll
 back, restore the matching pre-upgrade backup.
+
+After upgrading from v1.11.0 or earlier, clear `WENYI_CORS_ORIGINS=*` in `deploy/.env`. Older templates set it, and an existing file keeps that value. If you host a browser client separately, list its origin instead.
 
 **The current PostgreSQL schema does not migrate the legacy Web architecture's projects, strategies, or state databases.** Do not point a new installation at old data and assume startup will convert it. Preserve the old stack and its volumes; use a separate Compose project, database, and volumes for the new installation, for example:
 

@@ -35,7 +35,7 @@ def _config(tmp_path):
                 "polish": False,
                 "book_understanding": False,
                 "review_agent_loop": False,
-                "review_fix_loop": False,
+                "review_rounds": 1,
                 "review_autofix": False,
             },
             "paths": {"state_dir": str(tmp_path / "state")},

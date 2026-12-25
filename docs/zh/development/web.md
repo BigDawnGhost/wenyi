@@ -115,6 +115,10 @@ pnpm check:schema
 
 `WENYI_API_TOKEN` 启用共享 token 鉴权，不提供独立用户授权。HTTP 客户端使用 Bearer 鉴权；健康检查路由仍可无 token 访问。CORS 配置约束 HTTP 浏览器访问，不是 WebSocket origin 授权机制。公开部署还需落实[部署指南中的网络控制](../guide/web.md#authentication-and-network)。
 
+只有 `WENYI_CORS_ORIGINS` 列出的 origin 才能跨域访问；Web 代理和 Vite 开发服务器让界面保持同源。使用通配符但未强制 token 时，启动日志会给出警告。
+
+`POST /settings/models/list` 和 `POST /settings/models/ping/draft` 接受调用方填写的连接，因此不能让调用方决定谁会收到服务端密钥。环境变量只用于提供商的默认地址，或与同一变量一起保存过的地址；其他情况返回 `422`，code 为 `connection_not_saved`。两个路由自行解析请求体，所以要求 `Content-Type: application/json`，否则返回 `415`：浏览器跨域发送其他类型时不会触发预检。新增接受草稿连接的路由时，需保留这两项检查。
+
 订阅进度时：
 
 1. 连接 `/ws/projects/{pid}/progress`。

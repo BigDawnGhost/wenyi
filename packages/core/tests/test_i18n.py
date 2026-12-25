@@ -216,7 +216,7 @@ def test_detected_language_without_profile_translates_reviews_exports_and_resume
         "pipeline": {
             "book_understanding": False,
             "review_agent_loop": False,
-            "review_fix_loop": False,
+            "review_rounds": 1,
             "review_autofix": False,
         },
     }
@@ -335,7 +335,7 @@ def test_direct_translation_polishing_review_and_resume(source, target):
                 "paths": {"state_dir": str(root / "state")},
                 "pipeline": {
                     "review_agent_loop": False,
-                    "review_fix_loop": False,
+                    "review_rounds": 1,
                     "review_autofix": False,
                 },
             }
@@ -576,7 +576,7 @@ def test_review_rechecks_when_language_resources_change():
                 "pipeline": {
                     "polish": False,
                     "book_understanding": False,
-                    "review_fix_loop": False,
+                    "review_rounds": 1,
                     "review_agent_loop": False,
                     "review_autofix": False,
                 },

@@ -19,6 +19,11 @@ from .exporting import ExportDependencies, render_export
 from .operations import OperationServices, run_operation
 from .ports import WorkflowRunner
 
+RETIRED_SNAPSHOT_FIELDS = {
+    "output": {"punctuation_normalize"},
+    "pipeline": {"review_fix_loop", "review_fix_max_rounds", "review_clean_confirmations"},
+}
+
 
 def build_workflow(
     config: Config,
@@ -65,12 +70,11 @@ def build_config_for(context: BackendContext, pid: str, run_id: str | None = Non
     state_dir = str(context.project_dir(pid))
     if snapshot:
         document = {**snapshot, "paths": {"state_dir": state_dir}}
-        output = document.get("output")
-        if isinstance(output, dict) and "punctuation_normalize" in output:
-            # Frozen job snapshots are not rewritten by saved-settings rebuilds.
-            output = dict(output)
-            output.pop("punctuation_normalize")
-            document["output"] = output
+        # Frozen job snapshots are not rewritten by saved-settings rebuilds.
+        for name, retired in RETIRED_SNAPSHOT_FIELDS.items():
+            section = document.get(name)
+            if isinstance(section, dict):
+                document[name] = {k: v for k, v in section.items() if k not in retired}
         return config_from_document(document)
     return effective_config(
         project, defaults=context.settings_store.load().config, state_dir=state_dir

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import yaml
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from pydantic import ValidationError
 from wenyi_core.llm.configuration import ModelConfig, ProviderConfig
@@ -13,7 +13,7 @@ from wenyi_core.llm.registry import provider_spec
 
 from ..config_documents import global_document
 from ..context import current_context
-from ..errors import INVALID_CONFIGURATION, ApiError
+from ..errors import CONNECTION_NOT_SAVED, INVALID_CONFIGURATION, ApiError
 from ..global_settings import (
     GlobalSettings,
     load_settings,
@@ -34,6 +34,13 @@ from ..schemas import (
 )
 
 router = APIRouter(prefix="/settings", tags=["settings"])
+
+
+async def require_json(request: Request) -> None:
+    """Reject bodies that a web page could send to a manually parsed route without preflight."""
+    media_type = request.headers.get("content-type", "").partition(";")[0].strip().lower()
+    if media_type != "application/json":
+        raise HTTPException(415, "Content-Type must be application/json")
 
 
 def response(value: GlobalSettings) -> dict:
@@ -108,6 +115,7 @@ def ping_models(body: ModelPingRequest) -> list[dict]:
 @router.post(
     "/models/ping/draft",
     response_model=list[ModelPingResult],
+    dependencies=[Depends(require_json)],
     openapi_extra={
         "requestBody": {
             "required": True,
@@ -136,7 +144,7 @@ def _ping_draft(body: DraftModelPingRequest) -> list[dict]:
         if body.api_key is not None:
             raise ApiError(INVALID_CONFIGURATION, 422, "Use a server environment variable")
         try:
-            _require_known_environment(provider)
+            _require_saved_destination(provider)
         except ValueError as error:
             raise HTTPException(422, str(error)) from None
     else:
@@ -156,6 +164,7 @@ def _ping_draft(body: DraftModelPingRequest) -> list[dict]:
 @router.post(
     "/models/list",
     response_model=ModelListResult,
+    dependencies=[Depends(require_json)],
     openapi_extra={
         "requestBody": {
             "required": True,
@@ -186,9 +195,8 @@ def _list_models(body: ModelListRequest) -> dict:
             credential = resolve(body.connection, provider)
             injected = True
         else:
-            # Web reads the environment named by the connection, like real requests do. Only
-            # names already in use may be read, so a draft cannot send arbitrary variables.
-            _require_known_environment(provider)
+            # Web reads the environment named by the connection, like real requests do.
+            _require_saved_destination(provider)
             credential, injected = None, False
         result = list_connection_models(
             provider, credential=credential, use_credential=injected, timeout=body.timeout
@@ -200,10 +208,31 @@ def _list_models(body: ModelListRequest) -> dict:
     return result.describe()
 
 
-def _require_known_environment(provider: ProviderConfig) -> None:
-    name = provider.api_key_env
-    if name is None or name == provider_spec(provider.kind).adapter_type().default_api_key_env:
+def _require_saved_destination(provider: ProviderConfig) -> None:
+    """Refuse to send a server key anywhere the saved configuration would not send it.
+
+    The caller writes the draft, but the key belongs to the server. Only the provider's own
+    default address, or an address saved together with the same variable, may receive it.
+    """
+    name, endpoint = _key_destination(provider)
+    if name is None:
         return
-    saved = load_settings().config.llm.providers.values()
-    if name not in {connection.api_key_env for connection in saved}:
-        raise ValueError(f"Save the configuration before reading {name}")
+    saved = [_key_destination(item) for item in load_settings().config.llm.providers.values()]
+    if (name, endpoint) in saved:
+        return
+    default_name, default_endpoint = _key_destination(ProviderConfig(kind=provider.kind))
+    known = name == default_name or name in {saved_name for saved_name, _ in saved}
+    if not known or endpoint != default_endpoint:
+        raise ApiError(
+            CONNECTION_NOT_SAVED, 422, f"Save the connection before sending {name} to its address"
+        )
+
+
+def _key_destination(connection: ProviderConfig) -> tuple[str | None, str | None]:
+    """Return the environment variable a connection reads and the address that receives it."""
+    adapter = provider_spec(connection.kind).adapter_type()
+    endpoint = connection.base_url or adapter.default_base_url
+    return (
+        connection.api_key_env or adapter.default_api_key_env,
+        endpoint.rstrip("/") if endpoint else None,
+    )

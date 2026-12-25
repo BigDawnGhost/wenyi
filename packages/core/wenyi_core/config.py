@@ -93,9 +93,9 @@ pipeline:
   review_agent_loop: true # Use evidence-based verification after the initial review identifies candidates
   review_agent_max_evidence_rounds: 2 # At most two rounds of selective evidence requests before a final decision
   review_conflict_arbitration: true # Arbitrate contradictory consistency proposals after all review blocks finish
-  review_fix_loop: true # Revise an in-memory shadow translation and review it blindly; this loop does not publish changes
-  review_fix_max_rounds: 2 # At most two replacement rounds; consecutive clean confirmations also affect total review rounds
-  review_clean_confirmations: 2 # Require two consecutive clean rounds to accept the shadow translation
+  # Review the whole book at most this many times (1-5), revising an in-memory shadow translation between
+  # rounds without publishing it. Two clean rounds in a row finish early; 1 reviews once without revisions.
+  review_rounds: 3
   review_autofix: true # Publish review revisions to formal chapters; use --no-autofix for recommendations only
   # PDF backend: mineru (default, supports scans) | babeldoc (optional, preserves layout via external AGPL HTTP bridge)
   pdf_backend: mineru
@@ -166,6 +166,10 @@ class PipelineConfig(BaseModel):
     def use_glossary_notes(self) -> bool:
         return self.glossary_note_workers > 0
 
+    @property
+    def use_review_revisions(self) -> bool:
+        return self.review_rounds > 1
+
     # Prescan for a synopsis and chapter digests; disable to save prescan cost.
     book_understanding: bool = True
     prescan_concurrency: int = (
@@ -199,11 +203,8 @@ class PipelineConfig(BaseModel):
     review_conflict_arbitration: bool = (
         True  # Arbitrate contradictory consistency proposals after all blocks finish
     )
-    review_fix_loop: bool = (
-        True  # Revise only the in-memory shadow translation and review it blindly
-    )
-    review_fix_max_rounds: int = Field(default=2, ge=0, le=4)
-    review_clean_confirmations: int = Field(default=2, ge=1, le=2)
+    # Whole-book reviews; each one after the first follows a revision of the in-memory shadow.
+    review_rounds: int = Field(default=3, ge=1, le=5)
     review_autofix: bool = True  # Publish formal translations through a separate stage after review
     # PDF: mineru=HTML path for scans (default); babeldoc=external AGPL HTTP bridge (no imports)
     pdf_backend: Literal["mineru", "babeldoc"] = "mineru"
@@ -372,7 +373,7 @@ class Config(BaseModel):
                 groups.append("review_agent")
             if self.pipeline.review_agent_loop and self.pipeline.review_conflict_arbitration:
                 groups.append("review_arbiter")
-            if self.pipeline.review_fix_loop or self.pipeline.review_autofix:
+            if self.pipeline.use_review_revisions or self.pipeline.review_autofix:
                 groups.append("review_fixer")
             return tuple(groups)
         return ()

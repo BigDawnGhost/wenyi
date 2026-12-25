@@ -1,6 +1,8 @@
+import { Fragment } from "react";
 import { useI18n } from "../../i18n";
 import { Label, Switch } from "../../components/ui/form";
-import { SettingsRow } from "./SettingsRow";
+import { Select, SelectItem } from "../../components/ui/select";
+import { SettingsRow, SETTINGS_CONTROL_CLASSNAME } from "./SettingsRow";
 import { cardSurface } from "../../components/ui/card";
 import { cn } from "../../lib/utils";
 
@@ -80,19 +82,40 @@ export function WorkflowSettings({
       )}
       {showPipeline && <div className={cn(cardSurface, "overflow-hidden")}>
         {PIPELINE.map(([key, label]) => (
-          <SettingsRow
-            key={key}
-            label={label}
-            htmlFor={`pipeline-${key}`}
-            control={
-              <Switch
-                id={`pipeline-${key}`}
-                disabled={disabled || (key === "polish" && precision)}
-                checked={Boolean(section(config, "pipeline")[key])}
-                onCheckedChange={(checked) => onField("pipeline", key, checked)}
+          <Fragment key={key}>
+            <SettingsRow
+              label={label}
+              htmlFor={`pipeline-${key}`}
+              control={
+                <Switch
+                  id={`pipeline-${key}`}
+                  disabled={disabled || (key === "polish" && precision)}
+                  checked={Boolean(section(config, "pipeline")[key])}
+                  onCheckedChange={(checked) => onField("pipeline", key, checked)}
+                />
+              }
+            />
+            {key === "review" && (
+              <SettingsRow
+                label={tr("settings.reviewRounds")}
+                htmlFor="pipeline-review-rounds"
+                description={tr("settings.reviewRoundsHelp")}
+                control={
+                  <Select
+                    id="pipeline-review-rounds"
+                    className={SETTINGS_CONTROL_CLASSNAME}
+                    disabled={disabled}
+                    value={String(section(config, "pipeline").review_rounds ?? 3)}
+                    onValueChange={(rounds) => onField("pipeline", "review_rounds", Number(rounds))}
+                  >
+                    {["1", "2", "3", "4", "5"].map((rounds) => (
+                      <SelectItem key={rounds} value={rounds}>{rounds}</SelectItem>
+                    ))}
+                  </Select>
+                }
               />
-            }
-          />
+            )}
+          </Fragment>
         ))}
       </div>}
     </fieldset>

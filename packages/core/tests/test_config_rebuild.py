@@ -74,6 +74,27 @@ def test_saved_export_preferences_drop_retired_punctuation_setting():
     assert rebuilt.removed == ("output.punctuation_normalize",)
 
 
+def test_saved_review_limits_are_discarded_for_the_single_round_setting():
+    original = {
+        "pipeline": {
+            "review_fix_loop": False,
+            "review_fix_max_rounds": 0,
+            "review_clean_confirmations": 1,
+            "polish": False,
+        }
+    }
+    with pytest.raises(ValidationError, match="review_fix_max_rounds"):
+        Config.from_dict(original)
+    rebuilt = rebuild_config(original)
+    assert rebuilt.document == {"pipeline": {"polish": False}}
+    assert set(rebuilt.removed) == {
+        "pipeline.review_fix_loop",
+        "pipeline.review_fix_max_rounds",
+        "pipeline.review_clean_confirmations",
+    }
+    assert Config.from_dict(rebuilt.document).pipeline.review_rounds == 3
+
+
 def test_single_provider_configuration_is_discarded_not_converted():
     original = {
         "llm": {"provider": "deepseek", "tiers": {"fast": {"options": {"thinking": False}}}},

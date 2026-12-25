@@ -28,7 +28,10 @@ class OperationSpec:
     protocol_version: int = 1
 
 
-KNOWN_OPERATION_FLAGS = frozenset(PipelineConfig.model_fields) | {"language_auto"}
+KNOWN_OPERATION_FLAGS = frozenset(PipelineConfig.model_fields) | {
+    "language_auto",
+    "review_revisions",
+}
 
 
 def register_operations(specs: Iterable[OperationSpec]) -> Mapping[str, OperationSpec]:
@@ -130,7 +133,7 @@ OPERATIONS = register_operations(
             "review.fix",
             "Propose shadow translation replacements",
             workflows=("translate", "review"),
-            flags=("review_fix_loop",),
+            flags=("review_revisions",),
             review=True,
             protocol_version=2,
         ),
@@ -178,4 +181,5 @@ def configured_operations(config: Config, workflow: str) -> tuple[str, ...]:
     """Map product settings to registry flags without constructing a model client."""
     flags = config.pipeline.model_dump()
     flags["language_auto"] = config.source_lang == "auto"
+    flags["review_revisions"] = config.pipeline.use_review_revisions
     return workflow_operations(workflow, flags)

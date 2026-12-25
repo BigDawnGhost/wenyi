@@ -483,6 +483,8 @@ const zhCN = {
   "settings.operationModel": "{operation}模型",
   "settings.bookUnderstanding": "全书预理解",
   "settings.polishing": "润色",
+  "settings.reviewRounds": "审校轮数",
+  "settings.reviewRoundsHelp": "全书最多审校几轮，每轮之间会修订发现的问题。轮数越多，token 用量越大。",
   "settings.applyAutofixesToTheSavedTranslation":
     "审校后自动修复并写回正式译文",
   "settings.paragraphAnnotationAlignment": "逐段注释定位",
@@ -685,6 +687,7 @@ const zhCN = {
   "error.segmentNotFound": "该段落已不存在。",
   "error.invalidConfiguration": "配置无效，请检查设置。",
   "error.unsupportedClient": "当前客户端版本不受支持，请更新文翼。",
+  "error.connectionNotSaved": "请先保存此提供商。服务端密钥只会发送到已保存的地址。",
   "error.sourceTooLarge": "文件超过 512 MiB 的上传上限。",
   "error.validationFailed": "部分取值未被接受，请检查输入后重试。",
   "error.requestTimeout": "服务器未在规定时间内响应，请重试。",

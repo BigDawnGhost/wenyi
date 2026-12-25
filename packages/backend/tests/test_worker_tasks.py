@@ -51,7 +51,15 @@ def test_previously_queued_exports_drop_retired_options(monkeypatch, fmt):
 def test_previously_queued_jobs_keep_other_frozen_config_settings():
     context = current_context()
     repository = cast(Mock, context.repository)
-    snapshot = {"output": {"punctuation_normalize": True, "bilingual_order": "source_first"}}
+    snapshot = {
+        "output": {"punctuation_normalize": True, "bilingual_order": "source_first"},
+        "pipeline": {
+            "review_fix_loop": True,
+            "review_fix_max_rounds": 2,
+            "review_clean_confirmations": 2,
+            "review_concurrency": 7,
+        },
+    }
     repository.get_project.return_value = {"id": "p"}
     repository.get_job_by_arq_id.return_value = {"params": {"config_snapshot": snapshot}}
 
@@ -59,7 +67,10 @@ def test_previously_queued_jobs_keep_other_frozen_config_settings():
 
     assert config.output.bilingual_order == "source_first"
     assert "punctuation_normalize" not in config.output.model_dump()
+    assert config.pipeline.review_concurrency == 7
+    assert config.pipeline.review_rounds == 3
     assert snapshot["output"]["punctuation_normalize"] is True
+    assert snapshot["pipeline"]["review_fix_max_rounds"] == 2
 
 
 @pytest.mark.parametrize("order", ["target_first", "source_first"])
