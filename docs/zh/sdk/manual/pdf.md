@@ -92,8 +92,8 @@ project = engine.open("paper.wenyi", "paper.pdf", pdf=bridge, select=wanted)
 
 ## 链接和斜体要多花请求
 
-公式是占位符，会跟着句子走，由 bridge 照原样印出来。链接和样式不同的词则要在译文里找到对应位置，
-每处需要一次小请求。引用很多的论文，这类请求可能比翻译本身还多。如果可以不要它们：
+公式是占位符，会跟着句子走，由 bridge 照原样印出来。链接和样式不同的词则要在译文里找到对应位置。
+引文和变量通常原样留在译文里，不花请求就能找到；译过的片段每处需要一次小请求。如果可以不要它们：
 
 ```python
 for batch in project.pending("translate"):

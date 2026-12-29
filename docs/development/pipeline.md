@@ -146,6 +146,17 @@ fallback policy. `formats/markup/placements.py` applies that policy once: `write
 built-in workflow both store placements through `PlacementRecord`, which also selects the
 items worth a request. The model agent does not inspect format-specific relation tags.
 
+`alignment.ranges` settles ranges from the text before `AnnotationAligner` asks a model.
+Text kept literally is matched as whole words with punctuation width ignored. Repetitions
+need unchanged neighboring letters that single out one match, or equal counts in an order
+that nothing contradicts. In a script shared by both languages, a plain word is no
+evidence, because it can be a different word of the target language. A range that covers more than half of the
+letters is located by its remainder: find the words outside it and take what they leave
+over, provided that they stand at the edges. A request for that remainder is only made for
+ranges of 40 characters or more and at most once; an unusable answer falls back to the
+request for the range itself, whose contents are unchanged. Uncertain cases return `None`,
+never a guess.
+
 Protected-object transport lives in `alignment.objects`. Each `ObjectAnchor` supplies
 an ID, marker and original source boundary; it needs no EPUB metadata. Marker IDs use
 ASCII letters, digits and `_ . : -`. Stored source stays unchanged; markers are added

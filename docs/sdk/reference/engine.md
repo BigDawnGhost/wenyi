@@ -81,7 +81,7 @@ strings.
 | `synopsis` | A summary of the whole work | |
 | `digest` | A summary of the current part | |
 | `precise` | Writes three drafts and merges them, for four times the requests | |
-| `align` | Puts links, styles and lost objects in place, with one small request each. With `False`, they stay `unresolved`. | |
+| `align` | Puts links, styles and lost objects in place, with a small request for each one that the text alone does not settle. With `False`, they stay `unresolved`. | |
 
 The column "For a batch" is what the engine looks up if you do not pass the argument. Without a
 batch, it is empty. The same arguments of the other methods work in the same way.

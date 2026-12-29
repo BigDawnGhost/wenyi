@@ -33,7 +33,7 @@ The default export is monolingual; a bilingual edition is optional.
 | Whole-book understanding | Chapter facts and an overview before the first body batch | Reads all chapter source text; long chapters need multiple prescan calls |
 | Polishing | A second pass for target-language expression | Adds a model call to a normal standard batch; fluency is not proof of fidelity |
 | Three drafts + synthesis | Three independent attempts followed by source-aware synthesis | Normally four body-stage calls instead of two with standard translation and polishing |
-| Annotation/style alignment | Places links and mixed formatting in translated text | Partial spans can require additional model calls; uncertain placements use format-specific fallbacks |
+| Annotation/style alignment | Places links and mixed formatting in translated text | Translated partial spans can require additional model calls; uncertain placements use format-specific fallbacks |
 | Review and Autofix | Whole-book consistency checks, evidence gathering and revisions | Can make several passes and additional Fixer calls; publishing changes the saved translation |
 | Larger context or terminology evidence | More cross-passage evidence | Larger prompts and, for evidence production, additional calls |
 

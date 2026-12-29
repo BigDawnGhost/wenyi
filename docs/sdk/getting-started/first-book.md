@@ -62,8 +62,8 @@ Then change `project.pending("translate")` to `project.pending("translate", wher
 Chapters are counted from 0, and the first ones are often only a cover and a title page. Remove
 `where` again, and the next run translates the rest. The summary always reads the whole book.
 
-Every link, note and differently styled phrase costs one small alignment request. Textbooks have many
-of them, so they cost more.
+Every note and every translated phrase with a link or a style of its own costs one small alignment
+request. Textbooks have many of them, so they cost more.
 
 ## Where to go next
 

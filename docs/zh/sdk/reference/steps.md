@@ -125,6 +125,9 @@ aligner.align(sources, targets)  # -> list[RichText]
 aligner.align_unit(unit)  # -> AlignmentResult
 ```
 
+译文原样保留的文字，例如引文和变量，不用请求就能找到。区间很长时，先定位它外面的文字，剩下的就是它。
+其余每项需要一次小请求。
+
 `align_unit` 在普通文本里定位点和区间，供自己维护偏移量的格式使用。
 
 ## Polisher

@@ -24,9 +24,11 @@ _LOGGER = logging.getLogger(__name__)
 class Aligner(ModelStep):
     """Resolve the ``unresolved`` items of translations without changing their wording.
 
-    Each item costs one small request, except a span around the whole text or around
-    objects alone, which needs none. An item the model cannot place reliably stays
-    unresolved: use ``RichText.with_fallback()`` or your own policy when writing.
+    Text the translation kept, such as a citation, is found without a request, and so is a
+    span around the whole text or around objects alone. Other items cost one small request
+    each; a long span can take a second one, because the words outside it are located first.
+    An item without a reliable place stays unresolved: use ``RichText.with_fallback()`` or
+    your own policy when writing.
     """
 
     _agent_types = (AnnotationAligner,)

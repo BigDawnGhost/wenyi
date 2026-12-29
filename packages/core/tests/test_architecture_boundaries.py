@@ -552,6 +552,7 @@ def test_text_contracts_are_format_and_runtime_independent():
                     "hashlib",
                     "re",
                     "typing",
+                    "unicodedata",
                 }, (path, module)
     agent_imports = _imported_modules(AGENTS_DIR / "annotation_aligner.py")
     assert any(module.startswith("wenyi_core.text.alignment") for module in agent_imports)
