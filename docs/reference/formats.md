@@ -91,8 +91,8 @@ not borrowed as note content. Spine note resources remain normal translatable
 content; the borrowed context is not appended to the body paragraph.
 
 After translation, annotation alignment locates links against the fixed target.
-Whole-source ranges can map directly without a model call; partial ranges and point
-notes may need model requests. Unusable/conflicting placements degrade to clickable
+Whole-source ranges and text the translation kept unchanged, such as citations, map
+directly without a model call; translated ranges and point notes may need model requests. Unusable/conflicting placements degrade to clickable
 end markers instead of dropping the translation or link. Turning alignment off
 avoids its calls but can lose inline placement. A full translation run can retry
 fallback annotations; export alone does not.
@@ -149,7 +149,8 @@ paid translation state.
 Inline ranges use validated annotation placements. Crossed/overlapping sibling
 ranges are rejected rather than guessed. Failed style placements leave text intact;
 an unaligned ordinary link survives at the paragraph end with its source label.
-Partial spans can add alignment calls; whole-source wrappers do not need them.
+Translated partial spans can add alignment calls; whole-source wrappers and unchanged
+text do not need them.
 
 HTML exports are single `.html` files:
 

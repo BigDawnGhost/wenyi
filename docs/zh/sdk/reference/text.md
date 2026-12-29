@@ -38,7 +38,7 @@ text.items  # -> tuple[Placeholder | Span, ...]
 | `str(...)` | 便于阅读的文字：不含样式，只显示数据为字符串的占位符。 |
 | `render(placeholder=, span=, text=)` | 按你的格式写出文本。三个函数分别负责渲染对象、包裹区间、转义普通文字。 |
 | `iter_runs()` | 按阅读顺序逐个返回连续的 [`TextRun`](#textrun)，跳过 `unresolved` 中的项。要把未定位的对象补到末尾，用 `text.with_fallback().iter_runs()`。 |
-| `unresolved` | 出现在译文上，列出原文中还没有可靠位置的区间和占位符。`render` 不会写出它们；其中有注释以外的对象时，会记录一条警告。 |
+| `unresolved` | 出现在译文上，列出原文中还没有可靠位置的区间和占位符。覆盖全部原文的区间不会出现在这里，它直接覆盖全部译文。`render` 不会写出它们；其中有注释以外的对象时，会记录一条警告。 |
 | `with_fallback()` | 把 `unresolved` 中的占位符补到末尾，放弃其中的区间。 |
 | `items` | 全部占位符和区间。 |
 | `readings` | 这段文字里的 `〘…〙` 是否代表标在文字上方的读音，由 `read` 设置。 |

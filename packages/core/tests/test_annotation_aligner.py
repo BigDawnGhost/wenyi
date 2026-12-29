@@ -128,15 +128,13 @@ def test_whole_source_range_does_not_skip_model_alignment_for_other_items():
     assert result.placements[1]["target_start"] == 6
 
 
-def test_punctuation_outside_source_link_keeps_range_on_model_path():
+def test_punctuation_outside_source_link_stays_outside_without_model():
     value = unit()
     value = replace(value, items=({**value.items[0], "source_end": len(value.source) - 1},))
-    result, client = align(
-        value, lambda _: {"target_quote": value.target[:-1], "context": value.target}
-    )
-    assert len(client.calls) == 1
+    result, client = align(value, lambda _: pytest.fail("Only punctuation is outside the link"))
+    assert not client.calls
     assert not result.has_unresolved
-    assert result.placements[0]["method"] == "llm_source_focus"
+    assert result.placements[0]["method"] == "inverted_remainder"
     assert result.placements[0]["target_end"] == len(value.target) - 1
 
 

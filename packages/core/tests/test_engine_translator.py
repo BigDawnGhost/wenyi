@@ -213,6 +213,50 @@ def test_whole_text_and_settled_translations_cost_nothing():
     assert aligner.align([], []) == []
 
 
+@pytest.mark.parametrize(
+    ("raw", "expected", "left"),
+    [
+        ("<i>All of it.</i>", "<i>全部。</i>", []),
+        (" <i><b>All of it.</b></i>\n", "<i><b>全部。</b></i>", []),
+        ("<i>All <b>of</b> it.</i>", "<i>全部。</i>", ["b"]),  # The inner one has to be located.
+        ("<i>All of it</i>.", "全部。", ["i"]),
+        ("<i>All</i> <b>of it.</b>", "全部。", ["i", "b"]),
+        ("<i>All of it.</i>{x}", "全部。", ["{x}", "i"]),
+    ],
+)
+def test_a_span_around_the_whole_text_is_inherited_without_alignment(raw, expected, left):
+    source = parse(raw)
+    unit = Unit(source, target="全部。")  # Also for a translation from somewhere else.
+    assert render(unit.output) == expected
+    assert [item.data for item in unit.output.unresolved] == left
+
+
+def test_translate_returns_whole_spans_in_place():
+    model = ScriptedModel(lambda text: "译" + text)
+    out = Translator(model, "en", "zh").translate(
+        [parse("<i>Let {x} be.</i>"), parse("<i>Let</i> {x} be.")]
+    )
+    assert render(out[0]) == "<i>译Let {x} be.</i>" and not out[0].unresolved
+    assert [item.data for item in out[1].unresolved] == ["i"]
+
+
+@pytest.mark.parametrize("edge", ["start", "end"])
+def test_an_object_put_back_at_the_edge_stays_inside_the_whole_span(edge):
+    source = parse("<i>{x} grows</i>" if edge == "start" else "<i>grows {x}</i>")
+
+    def locate(payload: dict) -> dict:
+        [marker] = payload["markers"]
+        return {
+            "id": payload["id"],
+            "search": "增长",
+            "replacement": f"{marker}增长" if edge == "start" else f"增长{marker}",
+        }
+
+    [out] = Aligner(ScriptedModel(locate=locate), "en", "zh").align([source], ["增长"])
+    assert render(out) == ("<i>{x}增长</i>" if edge == "start" else "<i>增长{x}</i>")
+    assert out.unresolved == ()
+
+
 def test_lost_object_is_put_back_beside_the_ones_that_survived():
     source = variables("Hello {a}, you owe {b} coins.")
 

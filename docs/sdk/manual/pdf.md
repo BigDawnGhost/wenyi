@@ -100,8 +100,9 @@ without bookmarks is one chapter.
 ## Links and italics cost requests
 
 Formulas are placeholders. They travel with the sentence, and the bridge prints the original again. Links
-and words in another style have to be found in the translation, with one small request each. A
-paper with many references can need more of these than translations. If you can do without them:
+and words in another style have to be found in the translation. Citations and variables usually stand
+there unchanged and are found for free; each translated phrase needs one small request. If you can do
+without them:
 
 ```python
 for batch in project.pending("translate"):

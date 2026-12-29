@@ -74,9 +74,10 @@ def test_epub_round_trip_restores_notes_formulas_images_links_and_titles(epub, t
     assert "译Part Two: Return" in nav and "译One" in nav
     assert "译The Lighthouse" in package and "译Sea stories" in package
     assert "Wenyi" not in package + first  # A library does not sign its user's work.
-    # One request per chapter and one for the titles, plus one each for the note and the link.
+    # One request per chapter and one for the titles, plus one for the note. The scripted
+    # translation keeps the words of the link, so finding it needs none.
     assert len(model.bodies) == 3
-    assert len(model.requests) == 5
+    assert len(model.requests) == 4
 
 
 def test_epub_output_is_identical_to_the_book_workflow(epub, tmp_path):

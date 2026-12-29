@@ -1,8 +1,10 @@
 """Locate annotations and style spans in an immutable translated text.
 
-Whole-source ranges map directly to the whole target. Partial source ranges use
-exact target quotes with unique context. Point annotations use small local insertion
-patches, without guessing a source span. Neither model protocol may modify target text.
+Whole-source ranges map directly to the whole target. A partial range is first located
+from the text itself: the translation kept it literally, or it is what the short rest of
+the passage leaves over. Only then does a request ask for an exact target quote with unique
+context. Point annotations use small local insertion patches, without guessing a source
+span. Neither model protocol may modify target text.
 
 Failures return unresolved placements without offsets. Rendering policy belongs
 to callers: this agent does not decide whether a note moves to the paragraph end,
@@ -30,9 +32,13 @@ from ...text.alignment import (
     target_digest,
     unresolved_alignment,
 )
+from ...text.alignment.ranges import Range, range_beside, remainder, unchanged_range
 from .base import Agent, is_output_error
 
 _MARKER_RE = re.compile(r"⟪([^⟪⟫]+)⟫")
+# Copying a quote exactly gets harder with its length. From about one line of text on, a
+# request for the shorter remainder is the better first attempt.
+_LONG_RANGE = 40
 
 PATCH_ALIGNMENT_PROMPT = """\
 Locate ONE source annotation in an already-completed translation using a SMALL LOCAL
@@ -323,17 +329,12 @@ class AnnotationAligner(Agent):
                     and not unit.source[end:].strip()
                 ):
                     # Structural coverage is exact even if translation changes word order.
-                    placement = {
-                        "id": _item_id(item),
-                        "mode": "range",
-                        "target_start": 0,
-                        "target_end": len(unit.target),
-                        "status": "aligned",
-                        "method": "whole_source_range",
-                    }
-                    return AnnotationAlignment(
-                        unit.unit_id, target_digest(unit.target), (placement,)
-                    )
+                    return _located(single, (0, len(unit.target)), "whole_source_range")
+                if start < end:
+                    if found := unchanged_range(unit.source, start, end, unit.target):
+                        return _located(single, found, "unchanged_source_text")
+                    if found := self._invert_remainder(single, start, end):
+                        return _located(single, found, "inverted_remainder")
                 prompt = SOURCE_FOCUS_PROMPT
                 payload = build_focus_payload(single)
                 validate = validate_focus_response
@@ -341,12 +342,7 @@ class AnnotationAligner(Agent):
                 prompt = PATCH_ALIGNMENT_PROMPT
                 payload = build_patch_payload(single)
                 validate = validate_patch_response
-            response = self._ask_json(
-                prompt,
-                "INPUT JSON:\n" + json.dumps(payload, ensure_ascii=False),
-                operation="annotation.align",
-            )
-            placement = validate(single, response)
+            placement = validate(single, self._ask(prompt, payload))
             return AnnotationAlignment(unit.unit_id, target_digest(unit.target), (placement,))
         except Exception as error:  # noqa: BLE001 - failed metadata must not discard completed text
             if self.raise_request_errors and not (
@@ -361,6 +357,53 @@ class AnnotationAligner(Agent):
                     else type(error).__name__
                 )
             return result
+
+    def _ask(self, prompt: str, payload: dict[str, Any]) -> Any:
+        return self._ask_json(
+            prompt,
+            "INPUT JSON:\n" + json.dumps(payload, ensure_ascii=False),
+            operation="annotation.align",
+        )
+
+    def _invert_remainder(self, unit: AnnotationUnit, start: int, end: int) -> Range | None:
+        """Locate a dominant range by what it leaves out, with one request at most."""
+        parts = remainder(unit.source, start, end)
+        if parts is None:
+            return None
+        found = [unchanged_range(unit.source, *part, unit.target) for part in parts]
+        if found.count(None) > 1 or (None in found and end - start < _LONG_RANGE):
+            return None
+        if None in found:
+            index = found.index(None)
+            part_start, part_end = parts[index]
+            [item] = unit.items
+            part = replace(
+                unit, items=({**item, "source_start": part_start, "source_end": part_end},)
+            )
+            try:
+                response = self._ask(SOURCE_FOCUS_PROMPT, build_focus_payload(part))
+                row = validate_focus_response(part, response)
+            except Exception as error:  # noqa: BLE001 - only unusable replies are ignored
+                if isinstance(error, AnnotationAlignmentError) or is_output_error(error):
+                    return None  # The range itself can still be requested.
+                raise
+            found[index] = (row["target_start"], row["target_end"])
+        located = [position for position in found if position is not None]
+        return range_beside(unit.source, start, end, unit.target, located)
+
+
+def _located(unit: AnnotationUnit, position: Range, method: str) -> AnnotationAlignment:
+    """Report a range position that needed no request of its own."""
+    [item] = unit.items
+    placement = {
+        "id": _item_id(item),
+        "mode": "range",
+        "target_start": position[0],
+        "target_end": position[1],
+        "status": "aligned",
+        "method": method,
+    }
+    return AnnotationAlignment(unit.unit_id, target_digest(unit.target), (placement,))
 
 
 def patch_unit(unit: AnnotationUnit) -> AnnotationUnit:

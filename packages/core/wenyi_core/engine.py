@@ -209,8 +209,8 @@ class Engine:
         guide. All are only read, not translated.
 
         ``precise`` writes three drafts and merges them, for four times the requests. Links,
-        styles and lost objects are put in place, with one small request each; ``align=False``
-        leaves them ``unresolved``.
+        styles and lost objects are put in place, with a small request for each one that the text
+        alone does not settle; ``align=False`` leaves them ``unresolved``.
 
         Units in the group ``titles``, the contents and book titles that ``read`` gives, go to
         ``Translator.translate_titles`` together, with only the glossary.

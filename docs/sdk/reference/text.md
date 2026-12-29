@@ -39,7 +39,7 @@ make one.
 | `str(...)` | Readable text: no styles, and only placeholders whose data is a string are shown. |
 | `render(placeholder=, span=, text=)` | Writes the text in your format's syntax. The functions render an object, wrap a span and escape literal text. |
 | `iter_runs()` | Yields consecutive [`TextRun`](#textrun) objects in reading order. Skips `unresolved` items; use `text.with_fallback().iter_runs()` to append missing objects. |
-| `unresolved` | On a translation, the spans and placeholders of the source without a reliable position. `render` leaves them out, and logs a warning if one is an object other than a note. |
+| `unresolved` | On a translation, the spans and placeholders of the source without a reliable position. A span around the whole source is never among them: it is around the whole translation. `render` leaves them out, and logs a warning if one is an object other than a note. |
 | `with_fallback()` | Appends unresolved placeholders to the end and drops unresolved spans. |
 | `items` | All placeholders and spans. |
 | `readings` | Whether `〘…〙` in this text is pronunciation printed above a word. `read` sets it. |

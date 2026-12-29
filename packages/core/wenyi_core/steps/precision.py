@@ -11,7 +11,7 @@ from ..llm.base import LLMClient
 from ..text.markers import mark
 from ..text.richtext import RichText
 from ..text.ruby import strip_ruby_markers
-from ..text.units import Unit, as_rich, unit_list
+from ..text.units import Unit, as_rich, as_translation, unit_list
 from .agents.precision import (
     PrecisionAgent,
     PrecisionCallRecorder,
@@ -83,7 +83,9 @@ class PrecisionTranslator(ModelStep):
         return [
             replace(source, unresolved=(), readings=False)
             if text == item.plain
-            else item.restore([strip_ruby_markers(text) if source.readings else text], source.spans)
+            else as_translation(
+                item.restore([strip_ruby_markers(text) if source.readings else text]), source
+            )
             for source, item, text in zip(
                 sources, marked, self.synthesize(inputs, drafts), strict=True
             )

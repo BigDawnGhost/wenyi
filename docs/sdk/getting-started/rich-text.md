@@ -119,7 +119,7 @@ Path("italics.srt").write_text("\n\n".join(blocks), encoding="utf-8")
 - `wy.RichTextBuilder` assembles the text in reading order. `open` starts a span and `close` ends it.
   What you give to `open` is yours; here it is the name of the tag.
 - After the translation, the engine looks for the same words. This costs one small request for each
-  span, unless it covers the whole line.
+  span, unless it covers the whole line or its words were kept as they are.
 - The engine does not guess. A span without a reliable place is left out by `with_fallback()`. A
   missing italic does no harm.
 - `render` calls `add_tag` for each span, with the words inside and the name of the tag.

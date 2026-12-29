@@ -21,7 +21,7 @@ from ..text.tokens import (
     render_recent_translations,
     split_text,
 )
-from ..text.units import Unit, as_rich, unit_list
+from ..text.units import Unit, as_rich, as_translation, unit_list
 from .agents.title_translator import TitleOutputError, TitleTranslator
 from .agents.translator import AlignmentError
 from .agents.translator import Translator as TranslatorAgent
@@ -118,8 +118,8 @@ class Translator(ModelStep):
         ``context`` holds earlier translations, ``following`` the next source text, ``style``
         a style guide, ``synopsis`` and ``digest`` a summary of the whole work and of the
         current part. All are references the model must not translate. Placeholders travel with the text. Spans
-        need a separate location step, so they are returned as ``unresolved``. Input over
-        ``max_request_tokens`` is sent as several requests, in order.
+        need a separate location step, so they are returned as ``unresolved``, except those around
+        the whole text. Input over ``max_request_tokens`` is sent as several requests, in order.
         """
         sources = [
             as_rich(unit.text if isinstance(unit, Unit) else unit) for unit in unit_list(units)
@@ -168,7 +168,9 @@ class Translator(ModelStep):
             parts[piece.unit].append(piece.source)
             targets[piece.unit].append(text)
         return [
-            marked[index].restore((join_text(parts[index], targets[index]),), source.spans)
+            as_translation(
+                marked[index].restore((join_text(parts[index], targets[index]),)), source
+            )
             if index in asked
             else replace(source, unresolved=(), readings=False)
             for index, source in enumerate(sources)

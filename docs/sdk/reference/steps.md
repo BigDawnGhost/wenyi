@@ -128,6 +128,10 @@ aligner.align(sources, targets)  # -> list[RichText]
 aligner.align_unit(unit)  # -> AlignmentResult
 ```
 
+Text the translation kept, such as a citation or a variable, is found without a request. For a long
+span, the aligner locates the words outside it first and takes the rest. Everything else costs one
+small request per item.
+
 `align_unit` locates points and ranges in plain text, for formats that keep their own offsets.
 
 ## Polisher
