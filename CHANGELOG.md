@@ -12,6 +12,32 @@ Historical releases remain available in the repository's GitHub Releases pages.
 ## Unreleased
 _No changes recorded._
 
+## v1.12.0 - 2026-12-29
+- Breaking changes
+  - review: set the number of review rounds with one option
+- Features
+  - core: carry a style around the whole text over to the translation
+  - core: find kept text and long styles without a request each
+- Bug fixes
+  - cli: stop on an unusable language instead of using the default
+  - api: allow no cross-origin access by default
+  - backend: send server keys only to saved model addresses
+  - desktop: format SHA-256 digests with sha2 0.11
+  - pdf: adapt to lopdf 0.48 and review the native notices
+  - core: bundle the tokenizer vocabulary
+- Internal changes
+  - review: check the interrupted review exists before resuming
+  - desktop: keep transitive windows-sys versions
+  - deps: bump the python-minor-and-patch group across 1 directory with 9 updates
+  - deps: bump react-dropzone from 14.4.1 to 20.2.3
+  - deps-dev: bump @vitejs/plugin-react from 5.2.0 to 6.3.1
+  - deps: bump the javascript-minor-and-patch group with 15 updates
+  - deps: bump sha2 from 0.10.9 to 0.11.3
+  - deps: bump windows-sys from 0.61.2 to 0.101.0
+  - deps: bump the rust-workspace-minor-and-patch group with 6 updates
+  - deps: bump lopdf from 0.47.0 to 0.48.0 in /packages/core/rust
+  - deps: bump the rust-epub-minor-and-patch group
+
 ## v1.11.0 - 2026-12-24
 - Features
   - cli: read API keys from a .env file beside the configuration
