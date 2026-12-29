@@ -204,7 +204,7 @@ class Reviser(ModelStep):
                 _LOGGER.warning("Kept the translation of unit %d: %s", index, error)
                 return None
             # Accept markers of either side: the translation may hold objects the source lacks.
-            revised = mark_revision(source, target).restore([patch.after], ())
+            revised = mark_revision(source, target).restore([patch.after])
             return as_translation(revised, items[index].text)
 
         todo = []

@@ -55,7 +55,7 @@ class Polisher(ModelStep):
         for index, text in zip(editable, edited, strict=True):
             if text != marked[index].text and text.strip():
                 unit, _ = pairs[index]
-                polished = marked[index].restore([text], ())
+                polished = marked[index].restore([text])
                 if any(isinstance(i, Placeholder) and not i.note for i in polished.unresolved):
                     _LOGGER.warning("Kept a translation whose polished version lost an object")
                     continue

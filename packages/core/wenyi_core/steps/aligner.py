@@ -14,7 +14,7 @@ from ..text.alignment.object_repair import repair_object_markers
 from ..text.alignment.objects import object_marker
 from ..text.markers import describe
 from ..text.richtext import OBJECT_CHAR, Placeholder, RichText, Span
-from ..text.units import Unit, as_rich, as_translation, unit_list
+from ..text.units import Unit, as_rich, as_translation, unit_list, whole_spans
 from .agents.annotation_aligner import AnnotationAligner
 from .base import ModelStep
 
@@ -172,7 +172,10 @@ def _plain_offset(text: str, position: int) -> int:
 def _insert_object(
     source: RichText, target: RichText, item: Placeholder, plain_offset: int
 ) -> RichText:
-    """Insert at a boundary in source order among objects already there, shifting spans."""
+    """Insert at a boundary in source order among objects already there, shifting spans.
+
+    A span around the whole source keeps the object inside, even at the edge of the text.
+    """
     order = {own.key: number for number, own in enumerate(source.placeholders)}
     objects = iter(target.placeholders)
     position = seen = 0
@@ -185,17 +188,22 @@ def _insert_object(
             break
         position += 1
     index = target.text.count(OBJECT_CHAR, 0, position)
+    length = len(target.text)
+    around = {own.key for own in whole_spans(source)}
+
+    def shifted(span: Span) -> Span:
+        if span.key in around and (span.start, span.end) == (0, length):
+            return replace(span, end=length + 1)
+        return replace(
+            span,
+            start=span.start + (span.start >= position),
+            end=span.end + (span.end > position),
+        )
+
     return RichText(
         target.text[:position] + OBJECT_CHAR + target.text[position:],
         (*target.placeholders[:index], item, *target.placeholders[index:]),
-        tuple(
-            replace(
-                span,
-                start=span.start + (span.start >= position),
-                end=span.end + (span.end > position),
-            )
-            for span in target.spans
-        ),
+        tuple(map(shifted, target.spans)),
         tuple(other for other in target.unresolved if other.key != item.key),
     )
 

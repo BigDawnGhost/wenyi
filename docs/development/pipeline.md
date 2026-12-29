@@ -146,7 +146,13 @@ fallback policy. `formats/markup/placements.py` applies that policy once: `write
 built-in workflow both store placements through `PlacementRecord`, which also selects the
 items worth a request. The model agent does not inspect format-specific relation tags.
 
-`alignment.ranges` settles ranges from the text before `AnnotationAligner` asks a model.
+A range around the whole source is around the whole translation, so it is never aligned.
+`as_translation` places such spans whenever a `RichText` translation is tied to its source,
+even with alignment off or for a translation from elsewhere, and an object put back later
+stays inside them. `AnnotationAligner` applies the same rule to stored offsets. Formats
+should emit one span around everything instead of keeping such a style on the side.
+
+`alignment.ranges` settles other ranges from the text before `AnnotationAligner` asks a model.
 Text kept literally is matched as whole words with punctuation width ignored. Repetitions
 need unchanged neighboring letters that single out one match, or equal counts in an order
 that nothing contradicts. In a script shared by both languages, a plain word is no

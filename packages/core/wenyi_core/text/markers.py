@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
 from .alignment.objects import ObjectAnchor, marked_sources, object_marker, resolve_objects
-from .richtext import OBJECT_CHAR, Placeholder, RichText, Span
+from .richtext import OBJECT_CHAR, Placeholder, RichText
 
 
 @dataclass(frozen=True)
@@ -46,8 +46,8 @@ class Marked:
             if inside(anchor)
         ]
 
-    def restore(self, parts: Sequence[str], spans: Iterable[Span]) -> RichText:
-        """Turn validated markers back into objects; report every other item as unresolved."""
+    def restore(self, parts: Sequence[str]) -> RichText:
+        """Turn validated markers back into objects; report every other one as unresolved."""
         # The model has no reason to emit U+FFFC; only a validated marker becomes an object.
         cleaned = tuple(part.replace(OBJECT_CHAR, "") for part in parts)
         resolved = resolve_objects(cleaned, self.anchors, self.plain)
@@ -68,7 +68,6 @@ class Marked:
             unresolved=(
                 *(item for key, item in items.items() if key not in found),
                 *(item for _, item in self.notes),
-                *spans,
             ),
         )
 

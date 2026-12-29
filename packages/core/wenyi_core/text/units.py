@@ -112,6 +112,7 @@ def as_translation(value: RichText | str, source: RichText) -> RichText:
 
     Items are recognized by key, or by their data when the translation was built on its own,
     for example with ``protect``. In a plain string, variables written out literally count.
+    A span around the whole source is around the whole translation, whatever its wording.
     """
     if isinstance(value, str):
         value = _find_objects(value, source)
@@ -135,7 +136,30 @@ def as_translation(value: RichText | str, source: RichText) -> RichText:
             ),
         )
     placed = {item.key for item in value.items}
-    return replace(value, unresolved=tuple(item for item in source.items if item.key not in placed))
+    inherited: tuple[Span, ...] = ()
+    if value.text.strip():
+        inherited = tuple(
+            replace(span, start=0, end=len(value.text))
+            for span in whole_spans(source)
+            if span.key not in placed
+        )
+        placed.update(span.key for span in inherited)
+    return replace(
+        value,
+        spans=(*inherited, *value.spans),
+        unresolved=tuple(item for item in source.items if item.key not in placed),
+    )
+
+
+def whole_spans(text: RichText) -> tuple[Span, ...]:
+    """Return the spans that leave nothing but white space outside."""
+    return tuple(
+        span
+        for span in text.spans
+        if text.text[span.start : span.end].strip()
+        and not text.text[: span.start].strip()
+        and not text.text[span.end :].strip()
+    )
 
 
 def _match(items: Sequence[ItemT], own: Sequence[ItemT]) -> Iterator[ItemT]:
