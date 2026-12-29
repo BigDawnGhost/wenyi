@@ -12,6 +12,7 @@ from pydantic import BaseModel
 from ..retrying import (
     EmptyResponseError,
     InterruptedStreamError,
+    InvalidCredentialError,
     TruncatedResponseError,
     error_status_code,
 )
@@ -26,6 +27,25 @@ from ..usage import (
 
 OptionsT = TypeVar("OptionsT", bound=BaseModel)
 _JSON_MODE_INSTRUCTION = "Output must be valid json."
+
+
+class _ModelListingError(RuntimeError):
+    """Keep only the HTTP error code from a gateway's successful HTTP response."""
+
+    def __init__(self, code: object):
+        super().__init__("The provider could not list models")
+        status = error_status_code(SimpleNamespace(code=code))
+        self.status_code = status if status is not None and status >= 400 else None
+
+
+def check_model_listing_error(error: object) -> None:
+    """A gateway may return an error alongside data even with HTTP 200."""
+    if not error and not isinstance(error, dict):
+        return
+    code = error.get("code") if isinstance(error, dict) else None
+    if code == "invalid_api_key":
+        raise InvalidCredentialError("The provider rejected the API key")
+    raise _ModelListingError(code)
 
 
 def base_request_kwargs(
@@ -194,8 +214,12 @@ class OpenAICompatibleBaseClient(ProviderAdapter, Generic[OptionsT]):
         return self._client
 
     def list_models(self) -> list[str]:
-        """Read ``GET /models``; the OpenAI SDK pages through gateways that paginate."""
-        return [str(item.id) for item in self._ensure_client().models.list() if item.id]
+        """Check each SDK page before accepting any model names."""
+        names = []
+        for page in self._ensure_client().models.list().iter_pages():
+            check_model_listing_error(getattr(page, "error", None))
+            names.extend(str(item.id) for item in page.data if item.id)
+        return names
 
     @classmethod
     def output_limit(cls, options: BaseModel, hint: int | None, explicit: int | None) -> int | None:
