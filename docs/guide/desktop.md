@@ -36,7 +36,7 @@ Each Windows account keeps its own settings and projects in either case. Install
 
 ### Model connections
 
-Open **Settings → Models & connections**. For DeepSeek, OpenAI, Gemini, OpenRouter, OpenCode Go and OrcaRouter:
+Open **Settings → Models & connections**. For DeepSeek, OpenAI, Gemini, OpenRouter, OpenCode Go, OrcaRouter and Xindu:
 
 1. Choose **Get a key** to open the provider's website, and copy a key.
 2. Paste it next to the provider and press Enter. Wenyi checks the key by reading the model list, which uses no model tokens. A rejected key is not saved; if the provider cannot be reached, the key is saved and marked as unverified.

@@ -249,6 +249,27 @@ def test_model_listing_checks_errors_before_data(monkeypatch, kind, error, data,
     assert requested == ["/v1/models/user" if kind == "openrouter" else "/v1/models"]
 
 
+def test_xindu_lists_models_only_with_its_own_key(monkeypatch):
+    requested = []
+
+    def respond(request):
+        requested.append(str(request.url))
+        assert request.headers["Authorization"] == f"Bearer {SECRET}"
+        return httpx2.Response(200, json={"object": "list", "data": [{"id": "gpt-6.3-astra"}]})
+
+    _mock_openai(monkeypatch, respond)
+    connection = ProviderConfig(kind="xindu")
+    monkeypatch.setenv("OPENAI_API_KEY", "unrelated")
+    monkeypatch.setenv("XINDU_API_KEY", " ")
+    assert list_connection_models(connection).category == "missing_credential"
+    monkeypatch.setenv("XINDU_API_KEY", SECRET)
+    empty = list_connection_models(connection, credential="", use_credential=True)
+    assert empty.category == "missing_credential"
+    assert requested == []
+    assert list_connection_models(connection).models == ("gpt-6.3-astra",)
+    assert requested == ["https://xindu.xyz/v1/models"]
+
+
 def test_invalid_timeout_and_control_characters_are_rejected():
     with pytest.raises(ValueError, match="Timeout"):
         list_connection_models(_connection(), timeout=0)
