@@ -67,12 +67,6 @@ export function GlossaryActions({
             >
               {tr("glossary.jsonFile")}
             </button>
-            <button
-              className="w-full rounded-lg px-3 py-2 text-left text-sm transition-colors duration-75 hover:bg-hover"
-              onClick={() => handleExport("apkg")}
-            >
-              {tr("glossary.ankiDeck")}
-            </button>
           </div>
         )}
       </div>

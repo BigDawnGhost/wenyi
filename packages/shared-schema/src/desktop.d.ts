@@ -453,7 +453,7 @@ export interface operations {
     plan_glossary_desktop_projects__pid__glossary_plan_get: {
         parameters: {
             query?: {
-                format?: "json" | "csv" | "apkg";
+                format?: "json" | "csv";
             };
             header?: never;
             path: {
