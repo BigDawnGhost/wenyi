@@ -16,6 +16,7 @@ from wenyi_core.events import ProgressFn
 from wenyi_core.files.source_hash import source_sha256
 from wenyi_core.i18n.policy.models import Phase, content_hash
 from wenyi_core.llm.errors import ProviderFailure, describe_provider_failure
+from wenyi_core.llm.routing import inference_snapshot
 from wenyi_core.models import Document
 from wenyi_core.storage import Storage
 
@@ -259,7 +260,7 @@ class PreparationService:
                     "sample": sample,
                     "digests": digests,
                     "policy": policy.task_fingerprint("analyzer"),
-                    "routing": self._runtime.config.llm.model_dump(mode="json"),
+                    "routing": inference_snapshot(self._runtime.config.llm, ("analysis.style",)),
                 }
             )
             + ".json"

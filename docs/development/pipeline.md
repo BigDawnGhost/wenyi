@@ -360,7 +360,7 @@ fails; never reinterpret a diagnostic as successful work.
 | --- | --- |
 | Parsed source | Source content and parsing configuration |
 | Chapter digest | Chapter source, digest policy and version, and the `synopsis.chapter` inference identity |
-| Style analysis | Consumed source and summaries, task policy, and model configuration |
+| Style analysis | Consumed source and summaries, task policy, and the `analysis.style` inference identity |
 | Book synopsis | Chapter digests, synopsis policy, style guidance, languages and the `synopsis.book` inference identity |
 | Translation precision | Source and stable segment plan, context, glossary, translation policy and effective inference identity |
 | Annotation/style placement | Complete logical target digest and source item identities |
