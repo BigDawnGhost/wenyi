@@ -358,12 +358,17 @@ def _annotation_roots(
                 marker_wrapper = None
         range_marker = None if marker_wrapper is not None else _range_marker_node(link)
         semantic_text = _semantic_link_text(link, range_marker)
+        # <a><sup>1</sup></a>: the link holds nothing but its marker, so the whole link is the note.
+        sole_marker = range_marker is not None and not semantic_text
+        if sole_marker:
+            range_marker = None
+            semantic_text = _semantic_link_text(link)
         if not semantic_text and marker_wrapper is None:
             # Image-only links and empty anchors have no text needing cross-language alignment. Preserve
             # the entire link through atomic inline handling instead of misclassifying and clearing it as a note.
             continue
         marker_shaped = bool(_ANNOTATION_MARKER_ONLY.fullmatch(semantic_text))
-        marker_only = bool(
+        marker_only = sole_marker or bool(
             marker_shaped
             and (
                 _has_annotation_hint(link, link, semantic_text) or _inside_implicit_note_body(link)

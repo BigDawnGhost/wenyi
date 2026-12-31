@@ -358,7 +358,7 @@ fn annotations(dom: &mut Dom, block: Id, anchor: &str, href: &str) -> Vec<Annota
                 break;
             }
         }
-        let marker = if wrapper.is_none() {
+        let mut marker = if wrapper.is_none() {
             dom.children(link)
                 .iter()
                 .rev()
@@ -390,12 +390,20 @@ fn annotations(dom: &mut Dom, block: Id, anchor: &str, href: &str) -> Vec<Annota
             }
         }
         let body = SPACE.replace_all(&body, " ");
-        let body = strip(&body);
+        let mut body = strip(&body).to_owned();
+        // <a><sup>1</sup></a>: the link holds nothing but its marker, so the whole link is the note.
+        let sole_marker = body.is_empty() && marker.is_some();
+        if sole_marker {
+            body = marker
+                .take()
+                .map_or_else(String::new, |n| dom.text(n, "", true));
+        }
         if body.is_empty() && wrapper.is_none() {
             continue;
         }
-        let marker_only = MARKER.is_match(body)
-            && (hint(dom, link, link, body, false) || inside_implicit(dom, link, body));
+        let marker_only = sole_marker
+            || (MARKER.is_match(&body)
+                && (hint(dom, link, link, &body, false) || inside_implicit(dom, link, &body)));
         let point = marker_only || wrapper.is_some();
         let node = wrapper.unwrap_or(link);
         if !roots.insert(node) {
