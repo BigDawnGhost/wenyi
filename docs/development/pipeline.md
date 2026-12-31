@@ -365,7 +365,7 @@ fails; never reinterpret a diagnostic as successful work.
 | Translation precision | Source and stable segment plan, context, glossary, translation policy and effective inference identity |
 | Annotation/style placement | Complete logical target digest and source item identities |
 | Review | Reviewed content, ordered full glossary including all metadata, guidance, policy, Review options and reachable inference identities |
-| Terminology requests | Entry/source identity, exact request inputs, policy and routing; publication rechecks current entry identity |
+| Terminology requests | Entry/source identity, exact request inputs, policy, and the `glossary.note` or `glossary.align_history` inference identity; publication rechecks current entry identity |
 
 Bind only applicable inference inputs where the workflow provides an effective
 operation snapshot. For example, Review should not be invalidated by an unrelated
