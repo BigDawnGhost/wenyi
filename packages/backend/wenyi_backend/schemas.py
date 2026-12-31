@@ -194,7 +194,7 @@ class PrecisionDraftsOut(BaseModel):
 
 
 # Glossary terms.
-GlossaryExportFormat = Literal["json", "csv", "apkg"]
+GlossaryExportFormat = Literal["json", "csv"]
 
 
 class TermOut(BaseModel):

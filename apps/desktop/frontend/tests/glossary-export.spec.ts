@@ -22,14 +22,14 @@ test.beforeEach(async ({ page }) => {
   await fakeApi(page, {}, origin);
 });
 
-for (const format of ["csv", "json", "apkg"] as const) {
+for (const format of ["csv", "json"] as const) {
   test(`glossary ${format} uses native saving and reports the destination`, async ({ page }) => {
     const browserDownloads: string[] = [];
     page.on("download", download => browserDownloads.push(download.suggestedFilename()));
     await page.goto(`/projects/${pid}/glossary?type=person`);
     await page.getByRole("button", { name: "Export", exact: true }).click();
     await expect(page.getByText(/Exports all terms, regardless of filters or selection/)).toHaveCount(0);
-    const label = format === "apkg" ? "Anki deck (.apkg)" : `${format.toUpperCase()} file`;
+    const label = `${format.toUpperCase()} file`;
     await page.getByRole("button", { name: label, exact: true }).click();
     await expect.poll(() => page.evaluate(() =>
       (window as unknown as { glossarySaveCalls: unknown[] }).glossarySaveCalls,
@@ -56,7 +56,7 @@ for (const structured of [false, true]) {
     await page.goto(`/projects/${pid}/glossary`);
     const button = page.getByRole("button", { name: "Export", exact: true });
     await button.click();
-    await page.getByRole("button", { name: "Anki deck (.apkg)", exact: true }).click();
+    await page.getByRole("button", { name: "JSON file", exact: true }).click();
     await expect(button).toHaveAttribute("aria-busy", "true");
     await page.evaluate(() => {
       (window as unknown as { finishGlossarySave: (value: unknown) => void }).finishGlossarySave(null);
@@ -64,7 +64,7 @@ for (const structured of [false, true]) {
     await expect(button).not.toHaveAttribute("aria-busy", "true");
     await expect(page.getByText(/^Saved to /)).toHaveCount(0);
     await button.click();
-    await page.getByRole("button", { name: "Anki deck (.apkg)", exact: true }).click();
+    await page.getByRole("button", { name: "CSV file", exact: true }).click();
     await expect(button).toHaveAttribute("aria-busy", "true");
     await page.evaluate(structured => {
       const message = "The destination is read-only.";

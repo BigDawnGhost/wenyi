@@ -83,12 +83,6 @@ Import or export the glossary as **CSV or JSON**:
 - Both the file and its parsed contents must fit within **5 MiB**; otherwise nothing is imported.
 - Existing source terms are checked across the entire glossary, not just the current page.
 
-### Anki export
-
-Choose **Glossary → Export → Anki deck (.apkg)** to export the entire glossary as flashcards. The front shows the source term; the back shows this book's translation and any reading, notes, and aliases. Cards are grouped by book and term type. Unresolved alternatives are not included, and no model is called.
-
-Importing a new export from the same project lets Anki update existing notes without resetting review progress, depending on its import settings. Changing a source term creates a new note. Deleting a term in Wenyi does not delete its Anki card.
-
 ## Style and synopsis
 
 Open **Style & synopsis** to edit the style guide, whole-book synopsis, and chapter summaries. Each has its own save action; saving one does not discard drafts in another.

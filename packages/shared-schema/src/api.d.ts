@@ -3447,7 +3447,7 @@ export interface operations {
     export_glossary_projects__pid__glossary_export_get: {
         parameters: {
             query?: {
-                format?: "json" | "csv" | "apkg";
+                format?: "json" | "csv";
             };
             header?: never;
             path: {
