@@ -73,7 +73,7 @@ class ProviderConfig(BaseModel):
 
     @model_serializer(mode="wrap")
     def _omit_disabled_stream(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        """Keep the dumps of non-streaming connections stable: cache keys hash them."""
+        """Keep the dumps of non-streaming connections stable in saved settings and records."""
         data = handler(self)
         if not self.stream:
             data.pop("stream", None)

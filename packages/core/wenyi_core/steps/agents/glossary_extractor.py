@@ -24,6 +24,7 @@ from ...glossary.store import (
 from ...i18n.policy.models import content_hash
 from ...llm.base import LLMClient
 from ...llm.json_parser import JsonParseError, parse_json_result
+from ...llm.routing import inference_snapshot
 from ...models.glossary import SOURCE_ONLY_TYPES
 from ...storage.protocol import Storage
 from .base import Agent
@@ -197,7 +198,7 @@ class GlossaryExtractor(Agent):
                 "version": _HISTORY_VERSION,
                 "source_sha256": store.load_manifest().get("source_sha256"),
                 "policy": self.language_policy.fingerprint,
-                "routing": self.config.llm.model_dump(mode="json"),
+                "routing": inference_snapshot(self.config.llm, ("glossary.align_history",)),
                 "prompts": [system, user],
             }
             key = f"glossary/history/requests/{content_hash(identity)}.json"

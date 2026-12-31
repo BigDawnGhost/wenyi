@@ -239,6 +239,69 @@ def test_resume_invalidates_only_affected_synopsis_operations(tmp_path, operatio
     assert [call["operation"] for call in client.calls] == expected
 
 
+def test_style_analysis_cache_binds_only_analysis_route(tmp_path):
+    from wenyi_core import Unit
+    from wenyi_core.pipeline.prepare.preparation import PreparationService
+    from wenyi_core.pipeline.run.runtime import PipelineRuntime
+
+    _, config, store = _preparation_inputs(tmp_path)
+    units = [Unit("Paragraph one.", group="0", role="body")]
+
+    def analyze(cfg):
+        client = FakeClient(handler=routing_handler)
+        PreparationService(PipelineRuntime(cfg, client))._analyze_document(
+            store, units, ["Digest"], "source-sha"
+        )
+        return [call["operation"] for call in client.calls]
+
+    config.llm = Config.from_dict(
+        {
+            "llm": {
+                "preset": "deepseek",
+                "routes": {
+                    "analysis.style": {"model": "deepseek/deepseek-flash", "thinking": "off"}
+                },
+            }
+        }
+    ).llm
+    assert analyze(config) == ["analysis.style"]
+
+    # Transport and unrelated route changes must reuse the cached analysis.
+    config.llm = Config.from_dict(
+        {
+            "llm": {
+                "preset": "deepseek",
+                "providers": {
+                    "deepseek": {
+                        "kind": "deepseek",
+                        "timeout": 123,
+                        "max_retries": 7,
+                        "stream": True,
+                    }
+                },
+                "routes": {
+                    "analysis.style": {"model": "deepseek/deepseek-flash", "thinking": "off"},
+                    "translation.body": {"model": "deepseek/deepseek-flash", "thinking": "max"},
+                },
+            }
+        }
+    ).llm
+    assert analyze(config) == []
+
+    # Changing analysis.style itself must invalidate the cache.
+    config.llm = Config.from_dict(
+        {
+            "llm": {
+                "preset": "deepseek",
+                "routes": {
+                    "analysis.style": {"model": "deepseek/deepseek-flash", "thinking": "max"}
+                },
+            }
+        }
+    ).llm
+    assert analyze(config) == ["analysis.style"]
+
+
 def test_style_failure_after_prescan_keeps_initialization_uncommitted(tmp_path):
     source, config, store = _preparation_inputs(tmp_path)
 

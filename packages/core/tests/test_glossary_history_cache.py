@@ -134,6 +134,30 @@ def test_cache_binds_historical_inputs_and_rendered_prompts(tmp_path, monkeypatc
     assert len(store.list_artifacts(REQUESTS)) == 2
 
 
+def test_cache_ignores_unrelated_route_and_transport_changes(tmp_path):
+    from wenyi_core.llm.configuration import split_model_ref
+
+    store, _ = book_store(tmp_path)
+    terms, occurrences = candidates()
+    first, _ = extractor([])
+    first._align_with_first_occurrences(terms, occurrences, store=store)
+
+    config = Config(source_lang="en", target_lang="zh")
+    provider_id, _ = split_model_ref(config.llm.routes["glossary.align_history"].model)
+    config.llm.providers[provider_id] = config.llm.providers[provider_id].model_copy(
+        update={"timeout": 123.0, "max_retries": 7, "stream": True}
+    )
+    body_route = config.llm.routes["translation.body"]
+    other_model = body_route.model + "-other"
+    config.llm.models[other_model] = config.llm.models[body_route.model]
+    config.llm.routes["translation.body"] = body_route.model_copy(update={"model": other_model})
+
+    client = FakeClient(handler=lambda m, t, j: json.dumps({"terms": []}))
+    GlossaryExtractor(client, config)._align_with_first_occurrences(terms, occurrences, store=store)
+    assert client.calls == []
+    assert len(store.list_artifacts(REQUESTS)) == 1
+
+
 @pytest.mark.parametrize(
     "corruption",
     [

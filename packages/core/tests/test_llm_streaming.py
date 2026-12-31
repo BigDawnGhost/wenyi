@@ -198,7 +198,7 @@ def test_streaming_does_not_change_cache_identities():
 
     operations = ("translation.body", "review.scan")
     assert inference_snapshot(plain, operations) == inference_snapshot(streaming, operations)
-    # Some cache keys hash the whole configuration, so an unused setting must not appear in it.
+    # Saved settings and records keep the whole dump, so an unused setting must not appear in it.
     assert "stream" not in plain.model_dump(mode="json")["providers"]["proxy"]
     assert "stream" not in config(stream=False).model_dump(mode="json")["providers"]["proxy"]
     assert LLMConfig.model_validate(streaming.model_dump()).providers["proxy"].stream is True

@@ -360,12 +360,12 @@ fails; never reinterpret a diagnostic as successful work.
 | --- | --- |
 | Parsed source | Source content and parsing configuration |
 | Chapter digest | Chapter source, digest policy and version, and the `synopsis.chapter` inference identity |
-| Style analysis | Consumed source and summaries, task policy, and model configuration |
+| Style analysis | Consumed source and summaries, task policy, and the `analysis.style` inference identity |
 | Book synopsis | Chapter digests, synopsis policy, style guidance, languages and the `synopsis.book` inference identity |
 | Translation precision | Source and stable segment plan, context, glossary, translation policy and effective inference identity |
 | Annotation/style placement | Complete logical target digest and source item identities |
 | Review | Reviewed content, ordered full glossary including all metadata, guidance, policy, Review options and reachable inference identities |
-| Terminology requests | Entry/source identity, exact request inputs, policy and routing; publication rechecks current entry identity |
+| Terminology requests | Entry/source identity, exact request inputs, policy, and the `glossary.note` or `glossary.align_history` inference identity; publication rechecks current entry identity |
 
 Bind only applicable inference inputs where the workflow provides an effective
 operation snapshot. For example, Review should not be invalidated by an unrelated
