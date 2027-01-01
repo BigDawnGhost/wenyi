@@ -395,6 +395,7 @@ class TestProviderFactory(unittest.TestCase):
 
     def test_builds_each_provider_from_its_own_module(self):
         from wenyi_core.llm.factory import build_client
+        from wenyi_core.llm.providers.nodecode import NodecodeClient
         from wenyi_core.llm.providers.ollama import OllamaClient
         from wenyi_core.llm.providers.openai import OpenAIClient
         from wenyi_core.llm.providers.openai_compatible import (
@@ -408,6 +409,7 @@ class TestProviderFactory(unittest.TestCase):
             ("openai", OpenAIClient, None),
             ("openrouter", OpenRouterClient, None),
             ("orcarouter", OrcaRouterClient, None),
+            ("nodecode", NodecodeClient, None),
             ("openai-compatible", OpenAICompatibleClient, "https://example.test/v1"),
             ("ollama", OllamaClient, None),
             ("vllm", VLLMClient, None),
@@ -433,6 +435,22 @@ class TestProviderFactory(unittest.TestCase):
             with pytest.raises(RuntimeError, match="ORCAROUTER_API_KEY"):
                 client.validate_credentials()
         with patch.dict(os.environ, {"ORCAROUTER_API_KEY": "secret"}, clear=True):
+            client.validate_credentials()
+
+    def test_nodecode_defaults_and_api_key_validation(self):
+        from wenyi_core.llm.factory import build_client
+        from wenyi_core.llm.providers.nodecode import NodecodeClient
+
+        client = build_client(self._config("nodecode"))
+        assert isinstance(client.adapter("default"), NodecodeClient)
+
+        self.assertEqual(client.adapter("default").base_url, "https://api.nodecode.ai/v1")
+        self.assertEqual(client.adapter("default").api_key_env, "NODECODE_API_KEY")
+        self.assertTrue(client.adapter("default").requires_api_key)
+        with patch.dict(os.environ, {}, clear=True):
+            with pytest.raises(RuntimeError, match="NODECODE_API_KEY"):
+                client.validate_credentials()
+        with patch.dict(os.environ, {"NODECODE_API_KEY": "sk-nc-test"}, clear=True):
             client.validate_credentials()
 
     def test_local_provider_defaults(self):
