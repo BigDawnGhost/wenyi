@@ -80,7 +80,7 @@ const row = (page: Page, name: string) => page.getByRole("group", { name, exact:
 
 test("pressing Enter on a pasted key verifies it, registers the provider and its default model", async ({ page }) => {
   const state = await setup(page);
-  for (const name of ["DeepSeek", "OpenAI", "Gemini", "OpenRouter", "OpenCode Go", "OrcaRouter"])
+  for (const name of ["DeepSeek", "OpenAI", "Gemini", "OpenRouter", "OpenCode Go", "OrcaRouter", "Xindu"])
     await expect(keyOf(page, name)).toHaveAttribute("type", "password");
   const key = keyOf(page, "Gemini");
   await key.fill(" fake-gemini-key ");
@@ -147,6 +147,31 @@ test("a rejected key writes nothing and stays in its field for another try", asy
   await key.press("Enter");
   await expect(row(page, "OpenAI")).toContainText("Configured");
   expect(state.keys).toEqual([["openai", { mode: "manual", secret: "fake-right-key" }]]);
+});
+
+test("Xindu uses the returned model list and keeps the saved key on a rejected replacement", async ({ page }) => {
+  const state = await setup(page);
+  const xindu = row(page, "Xindu");
+  const key = keyOf(page, "Xindu");
+  await key.fill("fake-first-key");
+  await key.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Choose Xindu models" });
+  await expect(dialog.getByRole("searchbox")).toBeFocused();
+  expect(state.listings).toEqual([{ connection: null, provider: { kind: "xindu" }, api_key: "fake-first-key" }]);
+  await expect(dialog.getByRole("checkbox", { checked: true })).toHaveCount(0);
+  await dialog.getByRole("checkbox", { name: "model-b" }).check();
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(xindu.getByRole("button", { name: "Xindu model-b Configured" })).toBeFocused();
+  expect(state.llm().models).toHaveProperty("xindu/model-b");
+  expect(state.saved.yaml).not.toContain("fake-first-key");
+
+  state.listing = { ok: false, category: "authentication_failed", status_code: 401 };
+  await xindu.getByRole("button", { name: "Replace key" }).click();
+  await key.fill("fake-rejected-key");
+  await key.press("Enter");
+  await expect(xindu.getByRole("alert")).toHaveText("Authentication failed. The key was not saved.");
+  await expect(key).toBeFocused();
+  expect(state.keys).toEqual([["xindu", { mode: "manual", secret: "fake-first-key" }]]);
 });
 
 test("an unreachable provider still stores the key and says it is unverified", async ({ page }) => {
@@ -286,8 +311,9 @@ test("key pages open through the native list of addresses", async ({ page }) => 
     deepseek: { kind: "deepseek", base_url: "https://relay.example/v1" },
   } } });
   await row(page, "OpenAI").getByRole("button", { name: "Get a key: OpenAI" }).click();
+  await row(page, "Xindu").getByRole("button", { name: "Get a key: Xindu" }).click();
   expect(await page.evaluate(() => (window as unknown as { __OPENED__: unknown[] }).__OPENED__))
-    .toEqual([{ provider: "openai" }]);
+    .toEqual([{ provider: "openai" }, { provider: "xindu" }]);
   // A relay issues its own keys.
   await expect(row(page, "DeepSeek").getByRole("button", { name: /Get a key/ })).toHaveCount(0);
 });

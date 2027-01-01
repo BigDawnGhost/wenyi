@@ -403,11 +403,13 @@ class TestProviderFactory(unittest.TestCase):
         from wenyi_core.llm.providers.openrouter import OpenRouterClient
         from wenyi_core.llm.providers.orcarouter import OrcaRouterClient
         from wenyi_core.llm.providers.vllm import VLLMClient
+        from wenyi_core.llm.providers.xindu import XinduClient
 
         cases = (
             ("openai", OpenAIClient, None),
             ("openrouter", OpenRouterClient, None),
             ("orcarouter", OrcaRouterClient, None),
+            ("xindu", XinduClient, None),
             ("openai-compatible", OpenAICompatibleClient, "https://example.test/v1"),
             ("ollama", OllamaClient, None),
             ("vllm", VLLMClient, None),

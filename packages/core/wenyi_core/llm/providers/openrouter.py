@@ -12,6 +12,7 @@ from ..transport import Messages, ResolvedModel
 from ._openai_compatible import (
     OpenAICompatibleBaseClient,
     base_request_kwargs,
+    check_model_listing_error,
     deep_merge,
 )
 
@@ -68,6 +69,7 @@ class OpenRouterClient(OpenAICompatibleBaseClient[OpenRouterOptions]):
             if error_status_code(error) == 404:
                 return super().list_models()
             raise
+        check_model_listing_error(body.get("error"))
         return [str(item["id"]) for item in body["data"] if item.get("id")]
 
     def _build_request_kwargs(

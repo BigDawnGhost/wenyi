@@ -23,6 +23,7 @@ fn console_url(provider: &str) -> Option<&'static str> {
         "openrouter" => "https://openrouter.ai/settings/keys",
         "opencode-go" => "https://opencode.ai/auth",
         "orcarouter" => "https://www.orcarouter.ai/console",
+        "xindu" => "https://xindu.xyz",
         _ => return None,
     })
 }
@@ -55,11 +56,13 @@ mod tests {
             "openrouter",
             "opencode-go",
             "orcarouter",
+            "xindu",
         ] {
             let url = tauri::Url::parse(console_url(provider).unwrap()).unwrap();
             assert_eq!(url.scheme(), "https");
             assert!(url.query().is_none());
         }
+        assert_eq!(console_url("xindu"), Some("https://xindu.xyz"));
         for provider in [
             "",
             "ollama",

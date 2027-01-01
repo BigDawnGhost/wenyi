@@ -33,7 +33,8 @@ def sdk(monkeypatch):
         state.calls += 1
         if isinstance(state.listing, Exception):
             raise state.listing
-        return [SimpleNamespace(id=name) for name in state.listing]
+        page = SimpleNamespace(data=[SimpleNamespace(id=name) for name in state.listing])
+        return SimpleNamespace(iter_pages=lambda: [page])
 
     def ensure(self):
         state.clients.append(
@@ -167,6 +168,20 @@ def test_gemini_reports_a_rejected_key_as_an_authentication_failure(monkeypatch)
     assert (result.category, result.status_code) == ("invalid_request", 400)
 
 
+def _mock_openai(monkeypatch, respond):
+    """Use the real SDK to decode the gateway's response."""
+    import openai
+
+    real = openai.OpenAI
+    monkeypatch.setattr(
+        openai,
+        "OpenAI",
+        lambda **options: real(
+            **options, http_client=httpx2.Client(transport=httpx2.MockTransport(respond))
+        ),
+    )
+
+
 @pytest.mark.parametrize(
     ("status", "paths", "expected"),
     [
@@ -179,8 +194,6 @@ def test_gemini_reports_a_rejected_key_as_an_authentication_failure(monkeypatch)
 def test_openrouter_lists_through_the_endpoint_that_checks_the_key(
     monkeypatch, status, paths, expected
 ):
-    import openai
-
     requested = []
 
     def respond(request):
@@ -192,19 +205,69 @@ def test_openrouter_lists_through_the_endpoint_that_checks_the_key(
             200, json={"object": "list", "data": [{"id": "public/model", "object": "model"}]}
         )
 
-    real = openai.OpenAI
-    monkeypatch.setattr(
-        openai,
-        "OpenAI",
-        lambda **options: real(
-            **options, http_client=httpx2.Client(transport=httpx2.MockTransport(respond))
-        ),
-    )
+    _mock_openai(monkeypatch, respond)
     result = list_connection_models(
         ProviderConfig(kind="openrouter"), credential=SECRET, use_credential=True
     )
     assert (result.ok, result.category, result.models) == expected
     assert requested == paths
+
+
+@pytest.mark.parametrize("kind", ["openrouter", "openai-compatible"])
+@pytest.mark.parametrize(
+    ("error", "data", "expected"),
+    [
+        ({"code": 401, "message": SECRET}, [], (False, "authentication_failed", 401)),
+        ({"code": 401}, None, (False, "authentication_failed", 401)),
+        ({"code": "invalid_api_key"}, None, (False, "authentication_failed", 401)),
+        ({"code": "429", "message": SECRET}, [{"id": "stale"}], (False, "rate_limited", 429)),
+        ({"message": SECRET}, [], (False, "unknown_error", None)),
+        ({}, [{"id": "stale"}], (False, "unknown_error", None)),
+        (None, [], (True, "ok", None)),
+        (False, [], (True, "ok", None)),
+    ],
+)
+def test_model_listing_checks_errors_before_data(monkeypatch, kind, error, data, expected):
+    requested = []
+
+    def respond(request):
+        requested.append(request.url.path)
+        body = {"error": error}
+        if data is not None:
+            body.update(object="list", data=data)
+        return httpx2.Response(200, json=body)
+
+    _mock_openai(monkeypatch, respond)
+    result = list_connection_models(
+        ProviderConfig(kind=kind, base_url="https://example.invalid/v1"),
+        credential=SECRET,
+        use_credential=True,
+    )
+    assert (result.ok, result.category, result.status_code) == expected
+    assert result.models == ()
+    assert SECRET not in str(result.describe())
+    assert requested == ["/v1/models/user" if kind == "openrouter" else "/v1/models"]
+
+
+def test_xindu_lists_models_only_with_its_own_key(monkeypatch):
+    requested = []
+
+    def respond(request):
+        requested.append(str(request.url))
+        assert request.headers["Authorization"] == f"Bearer {SECRET}"
+        return httpx2.Response(200, json={"object": "list", "data": [{"id": "gpt-6.3-astra"}]})
+
+    _mock_openai(monkeypatch, respond)
+    connection = ProviderConfig(kind="xindu")
+    monkeypatch.setenv("OPENAI_API_KEY", "unrelated")
+    monkeypatch.setenv("XINDU_API_KEY", " ")
+    assert list_connection_models(connection).category == "missing_credential"
+    monkeypatch.setenv("XINDU_API_KEY", SECRET)
+    empty = list_connection_models(connection, credential="", use_credential=True)
+    assert empty.category == "missing_credential"
+    assert requested == []
+    assert list_connection_models(connection).models == ("gpt-6.3-astra",)
+    assert requested == ["https://xindu.xyz/v1/models"]
 
 
 def test_invalid_timeout_and_control_characters_are_rejected():
