@@ -143,9 +143,7 @@ impl Dom {
                         ) => start,
                         _ => unreachable!("roxmltree element has no XML start tag"),
                     };
-                    let qualified = std::str::from_utf8(start.name().as_ref())
-                        .unwrap()
-                        .to_owned();
+                    let qualified = start.name().as_ref().to_owned();
                     let mut attrs = Attrs::new();
                     if parent == 0 {
                         // The caller may have selected a subtree rather than the document root.
@@ -160,7 +158,7 @@ impl Dom {
                     } else {
                         for attr in start.attributes() {
                             let attr = attr.expect("roxmltree accepted an invalid attribute");
-                            let name = std::str::from_utf8(attr.key.as_ref()).unwrap();
+                            let name = attr.key.as_ref();
                             let prefix = if name == "xmlns" {
                                 None
                             } else {

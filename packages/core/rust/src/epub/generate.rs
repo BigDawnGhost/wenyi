@@ -173,7 +173,7 @@ fn has_entity_declaration(content: &str) -> bool {
     loop {
         match reader.read_event() {
             Ok(Event::DocType(dtd)) => {
-                let mut markup = std::str::from_utf8(dtd.as_ref()).unwrap();
+                let mut markup: &str = dtd.as_ref();
                 while let Some(i) = markup.find(['<', '\'', '"']) {
                     let tail = &markup[i..];
                     if tail.starts_with("<!ENTITY") {
