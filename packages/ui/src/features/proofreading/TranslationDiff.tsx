@@ -45,7 +45,7 @@ function changes(before: string, after: string, language?: string) {
       value: part.value.join(""),
     }));
   }
-  // jsdiff 9 tokenizes characters by Unicode code point, not UTF-16 unit.
+  // diffChars tokenizes by Unicode code point, not UTF-16 unit.
   return diffChars(before, after, limits);
 }
 
