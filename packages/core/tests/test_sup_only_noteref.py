@@ -15,6 +15,7 @@ from wenyi_core.formats.markup.annotations import _annotation_roots
 )
 def test_link_holding_only_a_superscript_is_a_point_note(link):
     block = BeautifulSoup(f"<p>listened.{link}</p>", "html.parser").p
+    assert block is not None
 
     roots = _annotation_roots(block, "s1", "c.xhtml")
 
