@@ -4,19 +4,20 @@
 # Group files and per-crate extras are required, never guessed. Select either a
 # full archive path, path#Lfirst-Llast (inclusive), or @supplement. Supplemental
 # text is kept here with its upstream provenance for offline regeneration.
-review_sha256 = "b98b615b0cf02572dbfa935cd96bae61c928e71e69692ac23a6e9c528d883168"
+review_sha256 = "5003111f44738bf7920048611f3d1e07b69066a9da0f41596d0ac84b8567cc09"
 
 [group.dual]
 files = ["LICENSE-APACHE", "LICENSE-MIT"]
 crates = [
-    "aes 0.9.4", "anyhow 1.0.105", "arbitrary 1.5.0", "base64 0.22.1", "bitflags 2.13.2",
+    "adler32furious 0.1.3", "aes 0.9.4", "anyhow 1.0.105", "arbitrary 1.5.0", "base64 0.22.1",
+    "bitflags 2.13.2",
     "block-buffer 0.12.1", "block-padding 0.4.2", "cbc 0.2.1",
     "cfg-if 1.0.5", "cipher 0.5.2", "const-oid 0.10.3",
     "core_detect 1.0.0", "cpubits 0.1.1", "cpufeatures 0.3.1",
     "crc32fast 1.5.5", "crossbeam-deque 0.8.8", "crossbeam-epoch 0.9.21", "crossbeam-utils 0.8.23",
     "crypto-common 0.2.2", "derive_arbitrary 1.5.0",
     "digest 0.11.3", "ecb 0.2.1", "either 1.19.0", "equivalent 1.0.3", "fastrand 2.5.0",
-    "flate2 1.1.11", "getrandom 0.4.3", "hashbrown 0.17.1", "heck 0.5.0", "html5ever 0.39.0",
+    "flate2 1.2.0", "getrandom 0.4.3", "hashbrown 0.17.1", "heck 0.5.0", "html5ever 0.39.0",
     "hybrid-array 0.4.15", "indexmap 2.15.0", "inout 0.2.6", "itoa 1.0.19", "libc 0.2.191",
     "lock_api 0.4.14", "log 0.4.35", "markup5ever 0.39.0", "md-5 0.11.0", "once_cell 1.21.4",
     "parking_lot 0.12.5", "parking_lot_core 0.9.12", "percent-encoding 2.3.2",
@@ -31,7 +32,7 @@ crates = [
     "unicode-normalization 0.1.26", "unicode-properties 0.1.5",
     "web_atoms 0.2.6", "weezl 0.2.1", "chardetng 1.0.0", "encoding_rs 0.8.44",
     "multiversion_no_op 1.0.0", "unicode-bidi 0.3.18",
-    "siphasher 1.0.4", "adler2 2.0.1",
+    "siphasher 1.0.4", "sirocco 0.4.3", "adler2 2.0.1",
 ]
 
 [group.license]
@@ -54,7 +55,7 @@ crates = ["miniz_oxide 0.9.1", "tinyvec 1.13.3"]
 [group.individual]
 files = []
 crates = [
-    "alloc-stdlib 0.2.4", "new_debug_unreachable 1.0.6", "quick-xml 0.41.0", "r-efi 6.0.0",
+    "alloc-stdlib 0.2.4", "new_debug_unreachable 1.0.6", "quick-xml 0.43.0", "r-efi 6.0.0",
     "simd-adler32 0.3.10", "simdutf8 0.1.5", "windows-link 0.2.1", "zmij 1.0.23",
 ]
 
@@ -70,7 +71,7 @@ crates = [
 "cpubits 0.1.1" = ["src/lib.rs#L318-L318"]
 "encoding_rs 0.8.44" = ["COPYRIGHT", "LICENSE-WHATWG"]
 "fastrand 2.5.0" = ["@wyrand"]
-"flate2 1.1.11" = ["src/bufreader.rs#L1-L9"]
+"flate2 1.2.0" = ["src/bufreader.rs#L1-L9"]
 "getrandom 0.4.3" = ["src/backends/rdrand.rs#L52-L54"]
 "hashbrown 0.17.1" = ["@abseil-swisstable"]
 "html5ever 0.39.0" = ["src/encoding.rs#L1-L8", "@html5ever-copyright", "@whatwg-html"]
@@ -90,7 +91,7 @@ crates = [
     "src/types/mappingproxy.rs#L1-L1", "src/impl_/pymethods.rs#L450-L450",
 ]
 "pyo3-ffi 0.29.2" = ["@pythoncapi-compat", "@cpython-psf"]
-"quick-xml 0.41.0" = ["LICENSE-MIT.md", "@whatwg-html"]
+"quick-xml 0.43.0" = ["LICENSE-MIT.md", "@whatwg-html"]
 "r-efi 6.0.0" = ["AUTHORS"]
 "regex-syntax 0.8.12" = ["src/unicode_tables/LICENSE-UNICODE"]
 "serde_json 1.0.157" = ["src/lexical/mod.rs#L1-L9"]
