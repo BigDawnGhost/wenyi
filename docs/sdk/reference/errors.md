@@ -4,7 +4,7 @@ Errors that mean "try again or change something":
 
 | Error | Raised when |
 |---|---|
-| `wy.TranslationError` | The model repeatedly returned no usable translation. Nothing was saved; try again, use smaller batches or another model. |
+| `wy.TranslationError` | The model repeatedly returned no usable translation, or one with damaged characters. Nothing was saved; try again, use smaller batches or another model. |
 | `wy.ReviewOutputError` | A review reply is incomplete. Review fewer units at once. |
 | `wy.PrecisionError` | A draft or the synthesis of a `precise` translation stayed unusable. |
 | `wy.TitleOutputError` | A step that translates titles received the wrong number of them. |
@@ -29,7 +29,7 @@ use `redo` if necessary:
 
 | Method | Reply cannot be used |
 |---|---|
-| `translate`, `review` | Raises |
+| `translate`, `review` | Raises. Text with damaged characters is asked for again first. |
 | `describe_style`, `ask_json` | Raises if it is not JSON |
 | `align` | Leaves the item `unresolved` |
 | `polish` | Keeps the previous translations |

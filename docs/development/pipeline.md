@@ -134,6 +134,13 @@ retranslation. A fully checkpointed batch skips both. Chapter completion follows
 its required batch and chapter-level work. Keep interruption tests at the boundaries
 between target persistence, alignment and glossary checkpointing.
 
+A reply with `U+FFFD` where the source has none lost characters on its way. The agents
+ask again for the damaged paragraphs or titles only, as often as for unusable replies;
+polishing and Autofix keep the earlier text instead. If the character stays, steps built
+by a library user raise, while the workflow saves the text and logs a warning: a character
+that the model cannot write must not stop a book at the same place on every run. Saved
+targets are never checked again, and requests for undamaged replies do not change.
+
 `wenyi_core.text.alignment` owns the format-independent text-location contract, not DOM,
 storage or provider behavior. `AlignmentUnit` requests points/ranges in immutable
 source/target text; `TextAligner` returns digest-bound `aligned` or `unresolved`

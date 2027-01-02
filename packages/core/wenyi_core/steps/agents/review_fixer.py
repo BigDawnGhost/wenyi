@@ -16,7 +16,7 @@ from ...llm.json_parser import parse_json_result
 from ...models.glossary import GlossaryTerm
 from ...review.models import text_hash
 from . import prompts
-from .base import Agent
+from .base import Agent, is_damaged
 
 _OUTPUT_FIELDS = {
     "segment_ref",
@@ -332,6 +332,8 @@ class ReviewFixer(Agent):
         if not isinstance(replacement, str) or not replacement.strip():
             raise ReviewFixerProtocolError("empty_replacement")
         replacement = replacement.strip()
+        if is_damaged(replacement, source, current_target):
+            raise ReviewFixerProtocolError("damaged_replacement")
         if replacement == current_target.strip():
             raise ReviewFixerProtocolError("unchanged_replacement")
         required_quote_pairs = min(

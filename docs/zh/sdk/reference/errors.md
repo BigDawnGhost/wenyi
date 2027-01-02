@@ -4,7 +4,7 @@
 
 | 错误 | 何时出现 |
 |---|---|
-| `wy.TranslationError` | 模型多次没有给出可用译文。本批没有保存任何内容，可以重试、缩小批次或换一个模型。 |
+| `wy.TranslationError` | 模型多次没有给出可用译文，或译文里总有损坏的字符。本批没有保存任何内容，可以重试、缩小批次或换一个模型。 |
 | `wy.ReviewOutputError` | 审校回答不完整。请减少一次审校的单元数。 |
 | `wy.PrecisionError` | `precise` 翻译的某份初稿或综合结果始终不可用。 |
 | `wy.TitleOutputError` | 翻译标题的步骤收到的标题数量不对。 |
@@ -28,7 +28,7 @@
 
 | 方法 | 回答不可用时 |
 |---|---|
-| `translate`、`review` | 报错 |
+| `translate`、`review` | 报错。译文里有损坏的字符时，会先重新请求。 |
 | `describe_style`、`ask_json` | 不是 JSON 时报错 |
 | `align` | 该项目留在 `unresolved` |
 | `polish` | 保留原来的译文 |

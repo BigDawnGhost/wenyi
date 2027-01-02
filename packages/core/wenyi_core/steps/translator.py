@@ -234,7 +234,10 @@ class Translator(ModelStep):
         requests = group_by_budget(
             list(titles), self._limit, size=count_tokens, max_items=_TITLES_PER_REQUEST
         )
-        return [title for request in requests for title in agent.translate(request, terms)]
+        try:
+            return [title for request in requests for title in agent.translate(request, terms)]
+        except AlignmentError as error:
+            raise TranslationError(str(error)) from error
 
 
 def _slices(index: int, item: Marked, readings: bool, limit: int) -> Iterator[_Slice]:

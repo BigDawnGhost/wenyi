@@ -69,7 +69,7 @@ class ModelStep:
         self._bind(as_client(model), config)
         for agent in self._agents:
             # A caller saves what a step returns. Only an unusable reply may fall back to the
-            # previous text; a failed request must not look like finished work.
+            # previous text; a failed request or damaged text must not look like finished work.
             agent.raise_request_errors = True
 
     @classmethod
