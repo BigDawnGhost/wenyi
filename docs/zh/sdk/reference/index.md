@@ -25,5 +25,5 @@ import wenyi_core as wy
 | [读写文件](documents.md) | `read`、`write`、`PdfBridge`、`book_title` |
 | [编辑与版本](editing.md) | `Editor`、`Edits`、`Match`、`TextChange`、`Epub`、`TocEntry`、`BookWorkspace` |
 | [内置流程](workflow.md) | `BookWorkflow`、`BookExport`、`BookResult` |
-| [错误](errors.md) | `TranslationError`、`ReviewOutputError`、`PrecisionError`、`TitleOutputError` |
+| [错误](errors.md) | `WenyiError`、`ProviderRequestError`、`TranslationError`、`ReviewOutputError`、`PrecisionError`、`TitleOutputError` |
 | [步骤](steps.md) | `ModelStep`、`Translator`、`PrecisionTranslator`、`Aligner`、`Polisher`、`Reviewer`、`EvidenceReviewer`、`Reviser`、`TermExtractor`、`TermNotes`、`Analyst`、`detect_language`、`Draft`、`PrecisionInputs`、`ProvisionalPatch`、`ReviewFixerProtocolError`、`NoteWindow`、`TranslatedSegmentEvidence` |

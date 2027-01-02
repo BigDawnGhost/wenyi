@@ -57,3 +57,24 @@ class SchemaTooNew(WenyiError):
     """
 
     code = "database_schema_too_new"
+
+
+class MissingKeyError(WenyiError, RuntimeError):
+    """A model needs an API key, and there is none in its environment variable or settings."""
+
+    code = "missing_api_key"
+
+
+class UnsupportedLanguageError(WenyiError, ValueError):
+    """A language is unknown, or the source and the target are the same."""
+
+    code = "unsupported_language"
+
+
+class ProjectFileError(WenyiError, ValueError):
+    """A file is damaged, no Wenyi project, or a project for other languages.
+
+    The file is left as it is.
+    """
+
+    code = "project_file_unusable"

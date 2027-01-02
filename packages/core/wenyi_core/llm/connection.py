@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from dataclasses import KW_ONLY, dataclass, field
 from typing import Any, TypeAlias
 
+from ..errors import MissingKeyError
 from .base import LLMClient
 from .configuration import LLMConfig, ProviderConfig
 from .operations import OPERATIONS
@@ -95,6 +96,7 @@ def connect_models(
         credentials=connections.credentials(),
         adapters=connections.adapters(config.providers),
         custom_steps_like="translation.body",
+        uniform_errors=True,
     )
     # Report a missing key now, not after the document has been parsed and batched.
     client.validate_credentials()
@@ -176,7 +178,7 @@ class _Connections:
             )
             keys[connection] = model.api_key or (os.environ.get(variable) if variable else None)
             if variable and not keys[connection]:
-                raise RuntimeError(
+                raise MissingKeyError(
                     f"Environment variable {variable} ({connection} API key) is not set"
                 )
         return keys

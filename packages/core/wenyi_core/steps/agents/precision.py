@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -14,9 +15,10 @@ from ...llm.retrying import TruncatedResponseError
 from ...models.glossary import GlossaryTerm
 from ...text.alignment.objects import marked_sources
 from . import prompts
-from .base import Agent
+from .base import Agent, is_damaged
 from .translator import Translator
 
+_LOGGER = logging.getLogger(__name__)
 PrecisionCallRecorder = Callable[
     [str, Messages, Callable[[], str], Callable[[str], list[str]]],
     tuple[list[str], str],
@@ -113,7 +115,14 @@ class PrecisionAgent(Agent):
                 data = parse_json_loose(raw)
                 # Match standard translation: accept both {"translations": [...]} and a bare array.
                 items = data.get("translations") if isinstance(data, dict) else data
-                return self._targets(inputs, items)
+                targets = self._targets(inputs, items)
+                # Not part of ``_targets``, which also reads finished work of earlier versions.
+                if any(map(is_damaged, targets, inputs.sources)):
+                    message = f"{operation}: the reply has damaged characters (U+FFFD)"
+                    if retries_remaining > 0 or self.raise_request_errors:
+                        raise PrecisionError(message)
+                    _LOGGER.warning("%s every time; keeping it", message)
+                return targets
 
             try:
                 if self._recorder:

@@ -97,6 +97,7 @@ class ProviderRequestError(WenyiError, RuntimeError):
         status_code: int | None,
         reason: str | None,
         resumable: bool,
+        detail: str = "",
     ):
         self.status_code = status_code
         self.reason = reason
@@ -104,6 +105,7 @@ class ProviderRequestError(WenyiError, RuntimeError):
         super().__init__(
             f"Model request failed: provider={provider} operation={operation} "
             f"error_type={error_type} status={status_code or 'unknown'}"
+            + (f": {detail}" if detail else "")
         )
 
 
@@ -111,11 +113,24 @@ class _SafeTruncatedResponseError(ProviderRequestError, TruncatedResponseError):
     """Retain translation's alignment-recovery signal without provider details."""
 
 
-def safe_provider_error(error: Exception, *, provider: str, operation: str) -> ProviderRequestError:
-    """Classify before discarding the SDK exception, its request and its cause chain."""
+class _SafeEmptyResponseError(ProviderRequestError, EmptyResponseError):
+    """Retain that the model did reply, so that optional steps can keep what they have."""
+
+
+def safe_provider_error(
+    error: Exception, *, provider: str, operation: str, detail: str = ""
+) -> ProviderRequestError:
+    """Classify before discarding the SDK exception, its request and its cause chain.
+
+    ``detail`` ends the message. The caller vouches that it contains no credential.
+    """
     reason = retry_reason(error)
     truncated = any(isinstance(item, TruncatedResponseError) for item in _exception_chain(error))
-    error_class = _SafeTruncatedResponseError if truncated else ProviderRequestError
+    error_class = ProviderRequestError
+    if truncated:
+        error_class = _SafeTruncatedResponseError
+    elif reason == "empty_response":
+        error_class = _SafeEmptyResponseError
     status = error_status_code(error)
     return error_class(
         provider=provider,
@@ -126,6 +141,7 @@ def safe_provider_error(error: Exception, *, provider: str, operation: str) -> P
         status_code=status,
         reason=reason,
         resumable=is_resumable_provider_interrupt(error),
+        detail=detail,
     )
 
 
@@ -249,6 +265,16 @@ def retry_reason(error: Any, *, operation: str | None = None) -> str | None:
         if is_connection_error(item) or isinstance(item, _CONNECTION_ERRORS):
             return "connection"
     return None
+
+
+def is_request_failure(error: Any) -> bool:
+    """Tell a request that failed, for good or not, from a mistake in the code that sent it."""
+    known = (*_PERMANENT_TRANSPORT_ERRORS, TruncatedResponseError)
+    return (
+        error_status_code(error) is not None
+        or retry_reason(error) is not None
+        or any(isinstance(item, known) for item in _exception_chain(error))
+    )
 
 
 def is_retryable_provider_error(error: Any, *, operation: str | None = None) -> bool:
@@ -475,6 +501,7 @@ __all__ = [
     "RetryReporter",
     "TruncatedResponseError",
     "error_status_code",
+    "is_request_failure",
     "is_resumable_provider_interrupt",
     "is_retryable_provider_error",
     "provider_retry",

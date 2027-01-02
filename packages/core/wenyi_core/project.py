@@ -25,7 +25,7 @@ from os import PathLike, fspath
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from .errors import SchemaTooNew
+from .errors import ProjectFileError, SchemaTooNew
 from .files.io_path import require_sqlite_path
 from .models.glossary import GlossaryTerm
 from .steps.terms import Glossary
@@ -195,8 +195,12 @@ class Project:
                 if rows is not None:
                     db.execute("DELETE FROM units")
                     db.executemany("INSERT INTO units VALUES (?, ?, ?, ?, ?, ?, ?, ?)", rows)
-        except BaseException:
+        except BaseException as error:
             self._connection.close()
+            if type(error) is sqlite3.DatabaseError:  # Its subclasses report a file in use, say.
+                raise ProjectFileError(
+                    f"{database} is damaged, or not a Wenyi project: {error}"
+                ) from error
             raise
 
     @staticmethod
@@ -206,7 +210,7 @@ class Project:
             raise SchemaTooNew(f"{database} was created by a newer version of Wenyi")
         if version == 0:
             if db.execute("SELECT 1 FROM sqlite_master").fetchone():
-                raise ValueError(f"{database} is not a Wenyi project")
+                raise ProjectFileError(f"{database} is not a Wenyi project")
             for statement in filter(str.strip, _SCHEMA.split(";")):
                 db.execute(statement)
             db.execute(f"PRAGMA user_version = {_SCHEMA_VERSION}")
@@ -219,7 +223,7 @@ class Project:
         if row is None:
             db.execute("INSERT INTO languages VALUES (?, ?)", languages)
         elif tuple(row) != languages:
-            raise ValueError(
+            raise ProjectFileError(
                 f"{database} holds a translation from {row['source']} to {row['target']}, not from "
                 f"{languages[0]} to {languages[1]}. Use another project file"
             )

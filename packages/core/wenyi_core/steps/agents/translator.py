@@ -8,6 +8,8 @@ entire paragraphs from being omitted.
 from __future__ import annotations
 
 import json
+import logging
+from collections.abc import Callable
 
 from ...glossary import rendering
 from ...llm.json_parser import JsonParseError
@@ -15,8 +17,10 @@ from ...llm.retrying import TruncatedResponseError
 from ...models.glossary import GlossaryTerm
 from ...text.alignment.objects import marked_sources
 from . import prompts
-from .base import Agent, Messages
+from .base import Agent, Messages, is_damaged
 from .note_tools import batch_note_tools
+
+_LOGGER = logging.getLogger(__name__)
 
 
 class AlignmentError(Exception):
@@ -261,8 +265,8 @@ class Translator(Agent):
         """Translate aligned paragraphs with one following source segment as reference only.
 
         Also return the ``system`` / ``user`` / ``assistant`` conversation and the positions it
-        translated, so polishing can append a turn instead of starting over. Per-paragraph
-        fallback has no such conversation.
+        translated, so polishing can append a turn instead of starting over. Without one
+        request that gave every paragraph, there is no such conversation.
         """
         glossary_terms = glossary_terms or []
         n = len(sources)
@@ -283,7 +287,22 @@ class Translator(Agent):
         following_index = translated_indices[-1] + 1
         batch_next_source = sources[following_index] if following_index < n else next_source
 
+        def translate_alone(index: int) -> str:
+            return self._translate_one(
+                sources[index],
+                glossary_terms,
+                style,
+                context,
+                book_synopsis,
+                chapter_digest,
+                annotation_contexts[index],
+                next_source=sources[index + 1] if index + 1 < n else next_source,
+                allow_empty_translations=allow_empty_translations,
+            )
+
         attempts = self.config.pipeline.align_retry_limit + 1
+        targets = list(sources)
+        turn: Messages | None = None
         for _ in range(attempts):
             try:
                 translated, turn = self._call_batch(
@@ -297,37 +316,52 @@ class Translator(Agent):
                     next_source=batch_next_source,
                     allow_empty_translations=allow_empty_translations,
                 )
-                targets = list(sources)
-                for index, target in zip(translated_indices, translated):
-                    targets[index] = target
-                return targets, turn, translated_indices
             except AlignmentError:
                 # Recover only output protocol/alignment errors; the provider handles transport retries.
                 continue
+            for index, target in zip(translated_indices, translated):
+                targets[index] = target
+            break
+        else:
+            # Fall back to individual paragraphs. If any still fails, stop explicitly and preserve saved
+            # batches for resume. Without allow_empty_translations, empty placeholders must not mark
+            # the chapter complete; MinerU may persist "" when the model returns a blank string.
+            for index in translated_indices:
+                try:
+                    targets[index] = translate_alone(index)
+                except Exception as error:
+                    if self.raise_request_errors and not isinstance(error, AlignmentError):
+                        raise
+                    raise AlignmentError(
+                        f"Single-paragraph fallback failed at paragraph {index}"
+                    ) from error
+        if self._mend(sources, targets, translated_indices, translate_alone):
+            turn = None
+        return targets, turn, translated_indices
 
-        # Fall back to individual paragraphs. If any still fails, stop explicitly and preserve saved
-        # batches for resume. Without allow_empty_translations, empty placeholders must not mark
-        # the chapter complete; MinerU may persist "" when the model returns a blank string.
-        targets = list(sources)
-        for index, source, annotation_context in zip(
-            translated_indices,
-            translated_sources,
-            translated_annotation_contexts,
-        ):
-            try:
-                targets[index] = self._translate_one(
-                    source,
-                    glossary_terms,
-                    style,
-                    context,
-                    book_synopsis,
-                    chapter_digest,
-                    annotation_context,
-                    next_source=sources[index + 1] if index + 1 < n else next_source,
-                    allow_empty_translations=allow_empty_translations,
-                )
-            except Exception as error:
-                raise AlignmentError(
-                    f"Single-paragraph fallback failed at paragraph {index}"
-                ) from error
-        return targets, None, translated_indices
+    def _mend(
+        self,
+        sources: list[str],
+        targets: list[str],
+        indices: list[int],
+        translate_alone: Callable[[int], str],
+    ) -> bool:
+        """Replace damaged targets in place, asking for each paragraph on its own.
+
+        Return whether there were any: the conversation still shows the damaged text.
+        """
+        damaged = [index for index in indices if is_damaged(targets[index], sources[index])]
+        for index in damaged:
+            for _ in range(self.config.pipeline.align_retry_limit + 1):
+                try:
+                    targets[index] = translate_alone(index)
+                except AlignmentError:
+                    continue
+                if not is_damaged(targets[index], sources[index]):
+                    break
+            else:
+                message = f"Paragraph {index} arrived with damaged characters (U+FFFD) every time"
+                if self.raise_request_errors:
+                    raise AlignmentError(message)
+                _LOGGER.warning("%s; keeping it", message)
+        return bool(damaged)

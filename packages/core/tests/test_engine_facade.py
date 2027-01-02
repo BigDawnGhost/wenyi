@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -408,3 +409,73 @@ def test_many_threads_can_read_one_project(tmp_path):
         for batch, (targets, *_rest) in wy.parallel(work, batches, max_workers=16):
             batch.save(targets)
     assert len(project.units()) == 24 and not project.pending("translate")
+
+
+# Requests at once.
+
+
+class CountingModel(ScriptedModel):
+    """Remember the largest number of requests that were open at the same time."""
+
+    def __init__(self, **options) -> None:
+        super().__init__(**options)
+        self._open, self.peak = 0, 0
+
+    def complete(self, messages, **options) -> str:
+        with self._lock:
+            self._open += 1
+            self.peak = max(self.peak, self._open)
+        time.sleep(0.02)
+        try:
+            return super().complete(messages, **options)
+        finally:
+            with self._lock:
+                self._open -= 1
+
+
+def busy_model() -> CountingModel:
+    return CountingModel(
+        answers={
+            "review.fix": fix_reply(lambda user: "Better."),
+            "synopsis.chapter": lambda messages: "Digest.",
+            "synopsis.book": lambda messages: "Synopsis.",
+        },
+    )
+
+
+def align_eight(one: wy.Engine):
+    return one.align([parse("I saw <i>it</i> today.")] * 8, ["今天我看见了"] * 8)
+
+
+def revise_eight(one: wy.Engine):
+    units = [wy.Unit(f"Line {i}.", target=f"译文{i}") for i in range(8)]
+    return one.revise(units, [wy.Issue(i, "missing", "d", "s") for i in range(8)])
+
+
+def summarize_eight(one: wy.Engine):
+    return one.summarize([wy.Unit(f"Line {i}.", group=str(i)) for i in range(8)])
+
+
+def translate_precisely(one: wy.Engine):
+    return one.translate(["Hello there."], precise=True)
+
+
+@pytest.mark.parametrize("call", [align_eight, revise_eight, summarize_eight, translate_precisely])
+def test_the_caller_decides_how_many_requests_one_call_sends_at_once(call):
+    def peak(**options) -> int:
+        model = busy_model()
+        if call is translate_precisely:
+            model._answers |= dict.fromkeys(
+                ("translation.body", "polish.body"), lambda messages: {"translations": ["你好"]}
+            )
+        call(engine(model, **options))
+        return model.peak
+
+    assert peak(max_workers=1) == 1
+    assert peak(max_workers=2) == 2
+    assert peak() == (3 if call is translate_precisely else 4)
+
+
+def test_requests_at_once_are_checked_before_anything_is_paid_for():
+    with pytest.raises(ValueError, match="max_workers must be at least 1"):
+        engine(max_workers=0)

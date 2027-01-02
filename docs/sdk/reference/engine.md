@@ -11,6 +11,7 @@ wy.Engine(
     prompts=None,
     genre="literary",
     readings="hint",
+    max_workers=4,
 )
 wy.Engine.from_config(
     path="config.yaml",
@@ -18,6 +19,7 @@ wy.Engine.from_config(
     target=None,
     prompts=None,
     readings="hint",
+    max_workers=4,
 )  # -> Engine
 ```
 
@@ -29,6 +31,7 @@ wy.Engine.from_config(
 | `prompts` | A dictionary from method names to your instructions, or to a [`Prompt`](#prompt) |
 | `genre` | The built-in wording: `"literary"` or `"academic"` |
 | `readings` | What to do with [pronunciation above words](../manual/prompts.md#readings): `"hint"`, `"ignore"`, `"inline"` or a [`Readings`](#readings) object |
+| `max_workers` | How many requests one call may send at once. `align`, `revise`, `summarize` and `precise=True` make use of it. Choose 1 if you [call the engine from several threads](../manual/concurrency.md#limits). |
 
 The names in `models` and `prompts` are `translate`, `align`, `polish`, `review`, `verify`,
 `revise`, `extract_terms`, `summarize` and `describe_style`. `align` has no prompt.

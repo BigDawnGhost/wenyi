@@ -7,6 +7,7 @@ from functools import lru_cache
 from string import Template
 from typing import Any
 
+from ..errors import UnsupportedLanguageError
 from .genres import DEFAULT_GENRE, compose
 from .resources import read_json
 
@@ -32,7 +33,7 @@ def require_language(code: str, *, allow_auto: bool = False) -> str:
         return "auto"
     language = normalize_language(code)
     if not language:
-        raise ValueError(
+        raise UnsupportedLanguageError(
             f"Unsupported language: {code!r}; choose: {' / '.join(supported_languages())}"
         )
     return language
@@ -89,7 +90,7 @@ def require_source_language(code: str, *, allow_auto: bool = False) -> str:
         return "auto"
     language = normalize_source_language(code)
     if not language:
-        raise ValueError(
+        raise UnsupportedLanguageError(
             f"Unsupported source language: {code!r}; use an ISO 639 language code or "
             "English name, such as ja, zh-Hant, th or Thai"
         )
@@ -100,7 +101,7 @@ def require_target_language(code: str) -> str:
     """Require a specific language; only sources can be detected automatically."""
     language = normalize_iso_language(code)
     if not language:
-        raise ValueError(
+        raise UnsupportedLanguageError(
             f"Unsupported target language: {code!r}; use an ISO 639 language code or "
             "English name, such as zh, es-MX, th or Thai"
         )

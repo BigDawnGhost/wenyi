@@ -54,6 +54,8 @@ the wave, the more often this happens. Some ways to pay less:
 - Use concurrency for tasks that do not depend on their neighbors. `revise` and `summarize`
   already work on several parts at once.
 
+<a id="limits"></a>
+
 ## Failures and limits
 
 If a request fails, no further ones are started. Those already running are still delivered
@@ -63,6 +65,10 @@ have used.
 
 Your provider may limit how many requests you can send at once. `wy.Model("deepseek",
 max_concurrency=4)` stays below such a limit, however many threads you use.
+
+`align`, `revise`, `summarize` and `precise=True` send up to four requests at once by themselves, and
+so does `translate` when it puts styles and links in place. Called from eight threads, that makes up
+to 32. With `wy.Engine("deepseek", "en", "zh", max_workers=1)`, every thread sends one at a time.
 
 An engine can be shared between threads. Save results in your own loop, as the program does, and
 not inside the function: then everything is written in order.

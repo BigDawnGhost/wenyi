@@ -31,6 +31,15 @@ _FALLBACKABLE_ERRORS = (
 )
 
 
+def is_damaged(text: str, *references: str) -> bool:
+    """Return True if U+FFFD in ``text`` stands for bytes that were lost on the way.
+
+    Providers sometimes cut a character in half. Where a reference, such as the source, shows
+    the character too, it may belong to the text.
+    """
+    return "\ufffd" in text and not any("\ufffd" in reference for reference in references)
+
+
 def is_output_error(error: Exception) -> bool:
     """Return True when the model did reply, but with something unusable."""
     return isinstance(error, (EmptyResponseError, TruncatedResponseError, JsonParseError))
@@ -82,7 +91,9 @@ def _validated_collection(
 class Agent:
     policy_phase: ClassVar[Phase] = "translation"
     # The built-in workflow treats optional steps as best effort and has its own records of
-    # what is done. Callers that save whatever they get back need failed requests to raise.
+    # what is done. Callers that save whatever they get back need failed requests to raise, and
+    # text that stays damaged too: in the workflow, that would stop a book at the same place
+    # every time if the model cannot write a character.
     raise_request_errors = False
 
     def __init__(self, client: LLMClient, config: Config):

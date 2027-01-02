@@ -7,10 +7,14 @@ polishing cannot drop paragraphs.
 
 from __future__ import annotations
 
+import logging
+
 from ...glossary import rendering
 from ...models.glossary import GlossaryTerm
 from . import prompts
-from .base import Agent, Messages
+from .base import Agent, Messages, is_damaged
+
+_LOGGER = logging.getLogger(__name__)
 
 
 class Polisher(Agent):
@@ -23,7 +27,10 @@ class Polisher(Agent):
         next_source: str = "",
         sources: list[str] | None = None,
     ) -> list[str]:
-        """Polish an aligned list in a fresh conversation; return input unchanged on failure."""
+        """Polish an aligned list in a fresh conversation; return input unchanged on failure.
+
+        A paragraph that arrives with damaged characters keeps its translation as well.
+        """
         if not targets:
             return []
         n = len(targets)
@@ -54,9 +61,14 @@ class Polisher(Agent):
             default=None,
             item_type=str,
         )
-        if isinstance(items, list) and len(items) == n:
-            return items
-        return list(targets)
+        if not isinstance(items, list) or len(items) != n:
+            return list(targets)
+        damaged = [is_damaged(new, old) for new, old in zip(items, targets, strict=True)]
+        if any(damaged):
+            _LOGGER.warning(
+                "Kept %d translations whose polished version has damaged characters", sum(damaged)
+            )
+        return [old if bad else new for new, old, bad in zip(items, targets, damaged, strict=True)]
 
     def polish_continue(
         self,
@@ -90,6 +102,7 @@ class Polisher(Agent):
             default=None,
             item_type=str,
         )
-        if isinstance(items, list) and len(items) == n:
-            return items
-        return None
+        if not isinstance(items, list) or len(items) != n:
+            return None
+        shown = [message["content"] for message in turn]
+        return None if any(is_damaged(item, *shown) for item in items) else items

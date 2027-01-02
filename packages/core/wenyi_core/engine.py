@@ -80,6 +80,9 @@ class Engine:
     ``literary`` or ``academic`` wording. ``readings`` decides about pronunciation printed above
     words, see Readings.
 
+    Some methods send several requests at once, up to ``max_workers``. Choose 1 if you call the
+    engine from threads of your own, or both numbers multiply.
+
     Give a method a batch of a project, and it looks up the batch's terms, the translations
     before it and the text after it. Pass these arguments to decide yourself. An engine keeps
     no state between calls and may be shared between threads.
@@ -95,7 +98,11 @@ class Engine:
         prompts: Mapping[str, str | Prompt] | None = None,
         genre: str = DEFAULT_GENRE,
         readings: str | Readings = "hint",
+        max_workers: int = 4,
     ) -> None:
+        if max_workers < 1:
+            raise ValueError("max_workers must be at least 1")
+        self.max_workers = max_workers
         self.source = require_source_language(source, allow_auto=True)
         self.target = require_target_language(target)
         self.genre = genre
@@ -128,10 +135,13 @@ class Engine:
         target: str | None = None,
         prompts: Mapping[str, str | Prompt] | None = None,
         readings: str | Readings = "hint",
+        max_workers: int = 4,
     ) -> Engine:
         """Use the models, languages and genre of a configuration file of the applications."""
         config = Config.load(fspath(path))
-        client = RoutedLLMClient(config.llm, custom_steps_like="translation.body")
+        client = RoutedLLMClient(
+            config.llm, custom_steps_like="translation.body", uniform_errors=True
+        )
         client.validate_credentials()
         return cls(
             client,
@@ -140,6 +150,7 @@ class Engine:
             prompts=prompts,
             genre=config.prompt_genre,
             readings=readings,
+            max_workers=max_workers,
         )
 
     def open(
@@ -310,6 +321,7 @@ class Engine:
             glossary=_chosen(glossary, offered, "terms", ()),
             style=style,
             synopsis=synopsis,
+            max_workers=self.max_workers,
         )
         return self.align(items, targets) if align else targets
 
@@ -350,7 +362,10 @@ class Engine:
         """
         analyst = self._step("summarize", Analyst)
         parts = list(chapter_texts(_whole(units)).values())
-        digests = [digest for _, digest in parallel(analyst.digest_chapter, parts)]
+        digests = [
+            digest
+            for _, digest in parallel(analyst.digest_chapter, parts, max_workers=self.max_workers)
+        ]
         return analyst.book_synopsis(digests, style) if digests and all(digests) else ""
 
     def describe_style(self, units: Project | Iterable[Unit]) -> str:
@@ -415,6 +430,8 @@ class Engine:
         if step is None:
             prompt = self._prompts.get("translate" if name == "precise" else name, Prompt())
             options: dict[str, Any] = {}
+            if kind in (Aligner, PrecisionTranslator):
+                options["max_workers"] = self.max_workers
             if kind is not Aligner:
                 options |= {
                     "instructions": prompt.instructions,

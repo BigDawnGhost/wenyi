@@ -11,6 +11,7 @@ from typing import Any, Generic, TypeVar
 
 from pydantic import BaseModel, ConfigDict
 
+from ..errors import MissingKeyError
 from .configuration import ProviderConfig
 from .retrying import RetryReporter, provider_retry
 from .thinking import ThinkingControl
@@ -53,6 +54,8 @@ class ProviderAdapter(ABC):
     requires_api_key = False
     requires_base_url = True
     supports_streaming = False
+    # The caller's own function may also fail by mistake, which is no failed request.
+    runs_callers_code = False
     protocol_version = 1
     connection_options: type[BaseModel] = ConnectionOptions
     thinking_control: ThinkingControl | None = None
@@ -81,15 +84,15 @@ class ProviderAdapter(ABC):
     def validate_credentials(self) -> None:
         if self._credentials is not None:
             if not self.api_key() and (self.requires_api_key or self.api_key_env):
-                raise RuntimeError(f"Provider {self.cfg.kind} has no configured credential")
+                raise MissingKeyError(f"Provider {self.cfg.kind} has no configured credential")
             return
         if self.api_key_env:
             if not os.environ.get(self.api_key_env, "").strip():
-                raise RuntimeError(
+                raise MissingKeyError(
                     f"Environment variable {self.api_key_env} ({self.cfg.kind} API key) is not set"
                 )
         elif self.requires_api_key:
-            raise RuntimeError(f"Provider {self.cfg.kind} requires api_key_env")
+            raise MissingKeyError(f"Provider {self.cfg.kind} requires api_key_env")
 
     def api_key(self) -> str | None:
         """Read an injected snapshot, or retain the default environment behavior."""

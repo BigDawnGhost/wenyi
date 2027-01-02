@@ -83,6 +83,16 @@ wy.Draft(targets, conversation=None, indices=())
 ## PrecisionTranslator
 
 ```python
+wy.PrecisionTranslator(
+    model,
+    source,
+    target,
+    instructions="",
+    system=None,
+    genre="literary",
+    readings="hint",
+    max_workers=3,
+)
 wy.PrecisionTranslator.from_config(
     llm, config, recorder=None
 )  # -> PrecisionTranslator
