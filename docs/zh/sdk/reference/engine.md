@@ -11,6 +11,7 @@ wy.Engine(
     prompts=None,
     genre="literary",
     readings="hint",
+    max_workers=4,
 )
 wy.Engine.from_config(
     path="config.yaml",
@@ -18,6 +19,7 @@ wy.Engine.from_config(
     target=None,
     prompts=None,
     readings="hint",
+    max_workers=4,
 )  # -> Engine
 ```
 
@@ -29,6 +31,7 @@ wy.Engine.from_config(
 | `prompts` | 一个字典，从方法名对应到你的要求，或对应到 [`Prompt`](#prompt) |
 | `genre` | 内置提示词的版本：`"literary"` 或 `"academic"` |
 | `readings` | 如何处理[文字上方的读音](../manual/prompts.md#readings)：`"hint"`、`"ignore"`、`"inline"` 或 [`Readings`](#readings) 对象 |
+| `max_workers` | 一次调用最多同时发出几个请求，`align`、`revise`、`summarize` 和 `precise=True` 会用到。如果你[用多个线程调用引擎](../manual/concurrency.md#limits)，请设为 1。 |
 
 `models` 和 `prompts` 里可以使用的名称是 `translate`、`align`、`polish`、`review`、`verify`、
 `revise`、`extract_terms`、`summarize` 和 `describe_style`，其中 `align` 没有提示词。

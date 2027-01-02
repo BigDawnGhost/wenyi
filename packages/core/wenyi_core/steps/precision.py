@@ -7,7 +7,9 @@ from dataclasses import replace
 
 from ..concurrency import parallel
 from ..config import Config
+from ..i18n.genres import DEFAULT_GENRE
 from ..llm.base import LLMClient
+from ..llm.connection import ModelLike
 from ..text.markers import mark
 from ..text.richtext import RichText
 from ..text.ruby import strip_ruby_markers
@@ -20,6 +22,7 @@ from .agents.precision import (
 )
 from .agents.prompts import protected_object_guidance
 from .base import ModelStep, TermsLike, term_list
+from .customization import Readings
 
 __all__ = [
     "PrecisionCallRecorder",
@@ -39,6 +42,32 @@ class PrecisionTranslator(ModelStep):
     _templates = ("precision_generation_system",)
     _settings = {"translation_mode": "three_draft_synthesis"}
     _agents: tuple[PrecisionAgent]
+    _workers = 3
+
+    def __init__(
+        self,
+        model: ModelLike,
+        source: str,
+        target: str,
+        *,
+        instructions: str = "",
+        system: str | None = None,
+        genre: str = DEFAULT_GENRE,
+        readings: str | Readings = "hint",
+        max_workers: int = 3,
+    ) -> None:
+        if max_workers < 1:
+            raise ValueError("max_workers must be at least 1")
+        super().__init__(
+            model,
+            source,
+            target,
+            instructions=instructions,
+            system=system,
+            genre=genre,
+            readings=readings,
+        )
+        self._workers = min(max_workers, 3)  # There are only three drafts to write at once.
 
     @classmethod
     def from_config(
@@ -78,7 +107,10 @@ class PrecisionTranslator(ModelStep):
             following,
         )
         drafts = [
-            draft for _, draft in parallel(lambda _: self.draft(inputs), range(3), max_workers=3)
+            draft
+            for _, draft in parallel(
+                lambda _: self.draft(inputs), range(3), max_workers=self._workers
+            )
         ]
         return [
             replace(source, unresolved=(), readings=False)
