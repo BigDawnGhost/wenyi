@@ -943,7 +943,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users",
- "windows-sys 0.101.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5930,7 +5930,7 @@ dependencies = [
  "memchr",
  "nix",
  "typed-path",
- "windows-sys 0.101.0",
+ "windows-sys 0.61.2",
  "zeroize",
  "zopfli",
 ]
