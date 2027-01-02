@@ -27,10 +27,12 @@ if TYPE_CHECKING:
     from .editing.book import BookWorkspace
     from .editing.epub import Epub, TocEntry
     from .engine import Engine
+    from .errors import WenyiError
     from .formats.book_export import BookExport
     from .formats.documents import read, write
     from .formats.pdf_bridge.settings import PdfBridge
     from .llm.connection import Model, Reply
+    from .llm.retrying import ProviderRequestError
     from .pipeline.workflow import BookResult, BookWorkflow
     from .project import Batch, Project
     from .steps.aligner import Aligner
@@ -100,6 +102,7 @@ __all__ = [
     "PrecisionTranslator",
     "Project",
     "Prompt",
+    "ProviderRequestError",
     "ProvisionalPatch",
     "Readings",
     "Reply",
@@ -121,6 +124,7 @@ __all__ = [
     "TranslationError",
     "Translator",
     "Unit",
+    "WenyiError",
     "book_title",
     "chapter_texts",
     "detect_language",
@@ -164,6 +168,7 @@ _EXPORTS = {
     "PrecisionTranslator": "steps.precision",
     "Project": "project",
     "Prompt": "steps.customization",
+    "ProviderRequestError": "llm.retrying",
     "ProvisionalPatch": "steps.reviewer",
     "Readings": "steps.customization",
     "Reply": "llm.connection",
@@ -185,6 +190,7 @@ _EXPORTS = {
     "TranslationError": "steps.translator",
     "Translator": "steps.translator",
     "Unit": "text.units",
+    "WenyiError": "errors",
     "book_title": "formats.documents",
     "chapter_texts": "text.units",
     "detect_language": "steps.analyst",

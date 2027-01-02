@@ -6,6 +6,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any, ClassVar, TypeVar, cast
 
 from ..config import READING_TEMPLATES, Config, PipelineConfig
+from ..errors import UnsupportedLanguageError
 from ..i18n.genres import DEFAULT_GENRE
 from ..i18n.languages import require_source_language, require_target_language
 from ..i18n.policy.overrides import PromptOverride
@@ -53,7 +54,7 @@ class ModelStep:
     ) -> None:
         target = require_target_language(target)
         if require_source_language(source, allow_auto=True) == target:
-            raise ValueError(f"Source and target are both {target}")
+            raise UnsupportedLanguageError(f"Source and target are both {target}")
         overrides = self.prompt_overrides(Prompt(instructions, system))
         policy = Readings.resolve(readings)
         if policy is not None and not set(self._templates) & set(READING_TEMPLATES):

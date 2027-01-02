@@ -131,7 +131,9 @@ class Engine:
     ) -> Engine:
         """Use the models, languages and genre of a configuration file of the applications."""
         config = Config.load(fspath(path))
-        client = RoutedLLMClient(config.llm, custom_steps_like="translation.body")
+        client = RoutedLLMClient(
+            config.llm, custom_steps_like="translation.body", uniform_errors=True
+        )
         client.validate_credentials()
         return cls(
             client,

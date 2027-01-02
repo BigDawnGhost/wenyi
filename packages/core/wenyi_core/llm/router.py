@@ -18,7 +18,7 @@ from .errors import describe_provider_failure
 from .limits import RequestLimits
 from .operations import require_operation
 from .registry import provider_spec
-from .retrying import is_retryable_provider_error, safe_provider_error
+from .retrying import is_request_failure, is_retryable_provider_error, safe_provider_error
 from .routing import ResolvedRoute, model_route, operation_route, resolve_routes
 from .transport import ProviderAdapter, RequestContext
 from .usage import UsageSample
@@ -34,12 +34,17 @@ class RoutedLLMClient(LLMClient):
         credentials: Mapping[str, str | None] | None = None,
         adapters: Mapping[str, ProviderAdapter] | None = None,
         custom_steps_like: str | None = None,
+        uniform_errors: bool = False,
     ) -> None:
         """Route registered operations; unregistered ones are errors unless
         ``custom_steps_like`` names the operation whose model serves a caller's own steps.
         ``adapters`` supplies connections that configuration alone cannot construct.
+        Failed requests raise ProviderRequestError if there are ``credentials``, which the
+        provider's own error could repeat. ``uniform_errors`` does the same without them and
+        keeps that error as the cause, so that callers need not know every provider's classes.
         """
         super().__init__()
+        self._uniform_errors = uniform_errors
         self._custom_steps_like = custom_steps_like
         self.config = LLMConfig.model_validate(config.model_dump())
         self._credentials = dict(credentials) if credentials is not None else None
@@ -276,11 +281,21 @@ class RoutedLLMClient(LLMClient):
                 if position == len(routes) - 1 or not is_retryable_provider_error(
                     error, operation=operation
                 ):
-                    if self._credentials is None:
+                    adapter_type = provider_spec(route.provider_kind).adapter_type()
+                    own = adapter_type.runs_callers_code
+                    mistake = own and not is_request_failure(error)
+                    if self._credentials is None and (mistake or not self._uniform_errors):
                         raise
+                    # Words of the caller. Those of a provider may repeat the key it was sent.
+                    words = own and self._credentials is None
                     safe_error = safe_provider_error(
-                        error, provider=route.provider_kind, operation=operation
+                        error,
+                        provider=route.provider_kind,
+                        operation=operation,
+                        detail=f"{type(error).__name__}: {error}" if words else "",
                     )
+                    if self._credentials is None:
+                        raise safe_error from error
                 else:
                     emit("llm_model_failover", next_profile=routes[position + 1].profile)
             else:

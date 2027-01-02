@@ -25,5 +25,5 @@ Argument types are in the source files and in the hints of your editor.
 | [Reading and writing](documents.md) | `read`, `write`, `PdfBridge`, `book_title` |
 | [Editing and revisions](editing.md) | `Editor`, `Edits`, `Match`, `TextChange`, `Epub`, `TocEntry`, `BookWorkspace` |
 | [Built-in workflow](workflow.md) | `BookWorkflow`, `BookExport`, `BookResult` |
-| [Errors](errors.md) | `TranslationError`, `ReviewOutputError`, `PrecisionError`, `TitleOutputError` |
+| [Errors](errors.md) | `WenyiError`, `ProviderRequestError`, `TranslationError`, `ReviewOutputError`, `PrecisionError`, `TitleOutputError` |
 | [Steps](steps.md) | `ModelStep`, `Translator`, `PrecisionTranslator`, `Aligner`, `Polisher`, `Reviewer`, `EvidenceReviewer`, `Reviser`, `TermExtractor`, `TermNotes`, `Analyst`, `detect_language`, `Draft`, `PrecisionInputs`, `ProvisionalPatch`, `ReviewFixerProtocolError`, `NoteWindow`, `TranslatedSegmentEvidence` |

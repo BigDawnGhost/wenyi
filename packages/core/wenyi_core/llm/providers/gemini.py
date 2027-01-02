@@ -8,6 +8,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from ...errors import MissingKeyError
 from ..configuration import ProviderConfig
 from ..retrying import EmptyResponseError, InvalidCredentialError, TruncatedResponseError
 from ..thinking import ThinkingControl
@@ -176,7 +177,7 @@ class GeminiClient(ProviderAdapter):
             return
         api_key, target_env = get_api_key_from_env(self.cfg.api_key_env)
         if not api_key:
-            raise RuntimeError(
+            raise MissingKeyError(
                 f"Environment variable {target_env} (or {FALLBACK_API_KEY_ENV}) is not set"
             )
 

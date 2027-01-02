@@ -36,6 +36,7 @@ class FunctionOptions(BaseModel):
 
 class FunctionProvider(ProviderAdapter):
     requires_base_url = False
+    runs_callers_code = True
 
     def __init__(
         self,
